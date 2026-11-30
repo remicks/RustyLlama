@@ -89,11 +89,12 @@ public partial class MainWindow : Window
     {
         UpdateTokens();
         GamingButton.Content = app.Server.GamingMode ? "Gaming mode: On" : "Gaming mode: Off";
+        GenerateImageButton.IsEnabled = !app.Server.GamingMode && !app.Server.IsBusy;
         StatusText.Text = app.Server.State + " · " + app.Server.Compute;
         DetailText.Text = app.Server.GamingMode ? "Model starts are paused for gaming. Turn Gaming mode off, then press Start when ready." : app.Server.Detail;
         StartButton.IsEnabled = !app.Server.GamingMode && !app.Server.IsBusy && Selected is not null && !app.Server.IsReady;
         RestartButton.IsEnabled = !app.Server.GamingMode && !app.Server.IsBusy && app.Server.IsReady;
-        StopButton.IsEnabled = app.Server.State is "Ready" or "Starting";
+        StopButton.IsEnabled = app.Server.ImageBusy || app.Server.State is "Ready" or "Starting";
         ModelPicker.IsEnabled = !app.Server.IsBusy;
         if (!app.Server.IsReady && web is not null) { generation?.Cancel(); _ = NotifyChatStateAsync(); }
     }
@@ -109,9 +110,11 @@ public partial class MainWindow : Window
         SettingsPage.Visibility = page == "Settings" ? Visibility.Visible : Visibility.Collapsed;
         DownloadsPage.Visibility = page == "Downloads" ? Visibility.Visible : Visibility.Collapsed;
         PerformancePage.Visibility = page == "Performance" ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.Text = page switch { "Chat" => "Local chat", "Models" => "Your models", "Appearance" => "Make it yours", "Settings" => "App settings", "Downloads" => "Get models", "Performance" => "Performance history", _ => "Server logs" };
-        PageSubtitle.Text = page switch { "Chat" => "A dedicated space for your local coding assistant.", "Models" => "Keep your local models and runtimes in one place.", "Appearance" => "A familiar look, shared with Rusty's PC Toolkit.", "Settings" => "Choose how RustyLlama runs in the background.", "Downloads" => "Verified downloads from the official publisher.", "Performance" => "Session measurements for your in-app requests.", _ => "See what your local runtime is doing." };
-        foreach (var pair in new[] { (ChatNav, "Chat"), (ModelsNav, "Models"), (AppearanceNav, "Appearance"), (LogsNav, "Logs"), (SettingsNav, "Settings"), (DownloadsNav, "Downloads"), (PerformanceNav, "Performance") })
+        ImagesPage.Visibility = page == "Images" ? Visibility.Visible : Visibility.Collapsed;
+        UpdatesPage.Visibility = page == "Updates" ? Visibility.Visible : Visibility.Collapsed;
+        PageTitle.Text = page switch { "Chat" => "Local chat", "Images" => "Image studio", "Updates" => "App updates", "Models" => "Your models", "Appearance" => "Make it yours", "Settings" => "App settings", "Downloads" => "Get models", "Performance" => "Performance history", _ => "Server logs" };
+        PageSubtitle.Text = page switch { "Chat" => "A dedicated space for your local coding assistant.", "Images" => "Create images with your local GPU or CPU.", "Updates" => "Release checks and verified-download groundwork.", "Models" => "Keep your local models and runtimes in one place.", "Appearance" => "A familiar look, shared with Rusty's PC Toolkit.", "Settings" => "Choose how RustyLlama runs in the background.", "Downloads" => "Verified downloads from the official publisher.", "Performance" => "Session measurements for your in-app requests.", _ => "See what your local runtime is doing." };
+        foreach (var pair in new[] { (ChatNav, "Chat"), (ModelsNav, "Models"), (AppearanceNav, "Appearance"), (LogsNav, "Logs"), (SettingsNav, "Settings"), (DownloadsNav, "Downloads"), (PerformanceNav, "Performance"), (ImagesNav, "Images"), (UpdatesNav, "Updates") })
             pair.Item1.SetResourceReference(Control.BackgroundProperty, pair.Item2 == page ? "SelectionBrush" : "SurfaceBrush");
         if (page == "Models") LoadEditor();
         if (page == "Logs") RefreshLogs();
@@ -169,7 +172,7 @@ public partial class MainWindow : Window
     }
     private void NewProfileClick(object sender, RoutedEventArgs e)
     {
-        var p = new ModelProfile(); app.Settings.Profiles.Add(p); RefreshModels(p.Id);
+        var p = new ModelProfile { Executable = app.Settings.TextRuntime }; app.Settings.Profiles.Add(p); RefreshModels(p.Id);
     }
     private void DeleteProfileClick(object sender, RoutedEventArgs e)
     {

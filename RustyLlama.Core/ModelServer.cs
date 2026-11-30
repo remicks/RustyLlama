@@ -30,7 +30,7 @@ public sealed partial class ModelServer : IAsyncDisposable
     public string Endpoint { get; private set; } = "";
     public ModelProfile? ActiveProfile { get; private set; }
     public bool IsReady => State == "Ready";
-    public bool IsBusy => State is "Starting" or "Stopping";
+    public bool IsBusy => ImageBusy || State is "Starting" or "Stopping";
     private int gamingMode;
     public bool GamingMode => Volatile.Read(ref gamingMode) != 0;
     public string LogText => string.Join(Environment.NewLine, logs);
@@ -70,7 +70,7 @@ public sealed partial class ModelServer : IAsyncDisposable
     private void WriteStatus()
     {
         ProfileStore.WriteAtomic(store.StatusPath, JsonSerializer.Serialize(new {
-            app = "RustyLlama", version = "0.1.3", state = State, detail = GamingMode ? "Gaming mode is on. Turn it off to start a model." : Detail, compute = Compute, gamingMode = GamingMode,
+            app = "RustyLlama", version = "0.1.4", state = State, detail = GamingMode ? "Gaming mode is on. Turn it off to start a model." : Detail, compute = Compute, gamingMode = GamingMode,
             endpoint = IsReady ? Endpoint : null,
             protectedApiKey = IsReady ? Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(apiKey), null, DataProtectionScope.CurrentUser)) : null,
             model = ActiveProfile?.Name, processId = process is { HasExited: false } ? process.Id : (int?)null,
@@ -106,11 +106,13 @@ public sealed partial class ModelServer : IAsyncDisposable
     }
     public async Task StartAsync(ModelProfile profile)
     {
+        if (ImageBusy) throw new InvalidOperationException("Wait for image generation or cancel it before starting a text model.");
         if (GamingMode) throw new InvalidOperationException("Turn off Gaming mode before starting a model.");
         await gate.WaitAsync();
         try
         {
             await StopInternalAsync();
+            if (ImageBusy) throw new InvalidOperationException("Image generation has priority. Retry text startup afterward.");
             if (GamingMode) throw new InvalidOperationException("Turn off Gaming mode before starting a model.");
             profile.Validate();
             // A busy port is an error, never an invitation to attach to or terminate somebody else's service.
@@ -177,6 +179,7 @@ public sealed partial class ModelServer : IAsyncDisposable
     }
     public async Task StopAsync()
     {
+        CancelImage();
         try { starting?.Cancel(); } catch (ObjectDisposedException) { }
         await gate.WaitAsync();
         try { if (process is not null) SetState("Stopping", "Stopping the model."); await StopInternalAsync(); SetState("Stopped", "Model stopped. GPU memory released."); }

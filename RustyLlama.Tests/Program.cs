@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using RustyLlama;
 
+if (args.Contains("--prompt-file")) { await ImageTests.FakeImageAsync(args); return; }
 if (args.Contains("-m")) { await FakeServer.RunAsync(args); return; }
 var root = Path.Combine(Path.GetTempPath(), "RustyLlama-tests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
@@ -15,6 +16,7 @@ try
 {
     var store = new ProfileStore(root);
     var settings = store.Load();
+    if (settings.Profiles.Count == 0) settings.Profiles.Add(new ModelProfile());
     store.Save(settings);
     Check(store.Load().Profiles[0].Id == settings.Profiles[0].Id, "Profile settings round trip");
     settings.StartInTray = true; settings.MinimizeToTray = false; settings.CloseToTray = false; settings.AutoStartModel = true; settings.TrayNotifications = true;
@@ -25,7 +27,8 @@ try
     var encrypted = ProtectedData.Protect(Encoding.UTF8.GetBytes("test-key"), null, DataProtectionScope.CurrentUser);
     Check(Encoding.UTF8.GetString(ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser)) == "test-key", "Windows user-bound API-key encryption round trip");
     File.WriteAllText(store.SettingsPath, "{broken json");
-    Check(store.Load().Profiles.Count == 1 && Directory.GetFiles(root, "*.invalid").Length == 1, "Corrupt settings are preserved and recover safely");
+    _ = store.Load();
+    Check(Directory.GetFiles(root, "*.invalid").Length == 1, "Corrupt settings are preserved and recover safely");
     var exe = Path.Combine(root, "runtime with spaces.exe"); File.WriteAllText(exe, "");
     var model = Path.Combine(root, "model with spaces.gguf"); File.WriteAllText(model, "");
     var profile = new ModelProfile { Executable = exe, Model = model };
@@ -54,6 +57,8 @@ try
     await DownloadTests.RunAsync(Path.Combine(root, "downloads"), Check);
     TelemetryTests.Run(Check);
     await StreamingTests.RunAsync(Check);
+    await ImageTests.RunAsync(Path.Combine(root, "images"), Check);
+    await UpdateTests.RunAsync(Path.Combine(root, "updates"), Check);
     await FakeServer.TestLifecycleAsync(Path.Combine(root, "fake-lifecycle"), Check);
     if (args.Contains("--integration"))
     {

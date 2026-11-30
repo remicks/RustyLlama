@@ -10,9 +10,9 @@ public sealed class ModelProfile
     public string Runtime { get; set; } = "llama.cpp";
     public string Executable { get; set; } = "";
     public string Model { get; set; } = "";
-    public string Acceleration { get; set; } = "Vulkan";
-    public string Device { get; set; } = "Vulkan0";
-    public int Context { get; set; } = 8192;
+    public string Acceleration { get; set; } = "Auto";
+    public string Device { get; set; } = "";
+    public int Context { get; set; } = 4096;
     public int Port { get; set; } = 8088;
     public bool ExcludeOverlays { get; set; } = true;
     public override string ToString() => Name;
@@ -45,12 +45,14 @@ public sealed class Preferences
     public bool CloseToTray { get; set; } = true;
     public bool AutoStartModel { get; set; }
     public bool GamingMode { get; set; }
+    public string TextRuntime { get; set; } = "";
+    public ImageProfile Image { get; set; } = new();
     public bool ConfirmExit { get; set; } = true;
     public bool TrayNotifications { get; set; }
     public bool RememberWindowSize { get; set; } = true;
     public double WindowWidth { get; set; } = 1120;
     public double WindowHeight { get; set; } = 780;
-    public string DownloadFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ChatGPT", "Llama", "Models");
+    public string DownloadFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "RustyLlama", "Models");
 }
 
 public sealed class ProfileStore
@@ -78,6 +80,7 @@ public sealed class ProfileStore
             {
                 var settings = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(SettingsPath), Json) ?? throw new InvalidDataException("Empty settings.");
                 settings.Profiles ??= [];
+                settings.Image ??= new();
                 if (settings.Profiles.Count > 100 || settings.Profiles.Any(p => p is null || !Guid.TryParse(p.Id, out _)))
                     throw new InvalidDataException("Invalid model profiles.");
                 if (settings.Profiles.Select(p => p.Id).Distinct().Count() != settings.Profiles.Count) throw new InvalidDataException("Duplicate profile identifiers.");
@@ -88,11 +91,20 @@ public sealed class ProfileStore
                 File.Copy(SettingsPath, SettingsPath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + ".invalid", true);
             }
         }
-        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ChatGPT", "Llama");
+        return InitialSetup(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+    }
+    public static Preferences InitialSetup(string documents)
+    {
+        var root = Path.Combine(documents, "ChatGPT", "Llama");
         var runtime = Path.Combine(root, "llama-cpp-b12855-vulkan");
         var exe = Directory.Exists(runtime) ? Directory.EnumerateFiles(runtime, "llama-server.exe", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint }).FirstOrDefault() : null;
-        var profile = new ModelProfile { Name = "Qwen Coding · 14B", Executable = exe ?? Path.Combine(runtime, "llama-server.exe"), Model = Path.Combine(root, "coder.gguf") };
-        return new Preferences { Profiles = [profile], SelectedId = profile.Id };
+        var model = Path.Combine(root, "coder.gguf");
+        if (exe is not null && File.Exists(model))
+        {
+            var profile = new ModelProfile { Name = "Qwen Coding · 14B", Executable = exe, Model = model, Acceleration = "Vulkan", Device = "Vulkan0", Context = 8192 };
+            return new Preferences { Profiles = [profile], SelectedId = profile.Id, TextRuntime = exe };
+        }
+        return new Preferences { DownloadFolder = Path.Combine(documents, "RustyLlama", "Models") };
     }
     public void Save(Preferences settings) => WriteAtomic(SettingsPath, JsonSerializer.Serialize(settings, Json));
     public static void WriteAtomic(string path, string text)

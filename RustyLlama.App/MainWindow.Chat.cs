@@ -16,6 +16,11 @@ public partial class MainWindow
             if (command == "clear") { if (!chatBusy) { history.Clear(); partialResponse = ""; await RestoreChatAsync(); } return; }
             if (!doc.RootElement.TryGetProperty("text", out var input) || input.ValueKind != JsonValueKind.String) return;
             var text = input.GetString() ?? "";
+            if (command == "imagePrompt")
+            {
+                if (text.Length > 4000) { await ScriptAsync("showNotice", "This reply is too long for an image prompt. Copy and shorten the part you want."); return; }
+                ImagePromptBox.Text = text; await NavigateAsync("Images"); return;
+            }
             if (command == "draft") { if (text.Length <= 24000) draftText = text; return; }
             if (command == "copy")
             {

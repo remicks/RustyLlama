@@ -19,8 +19,10 @@ public partial class MainWindow
         NotificationsSwitch.IsChecked = p.TrayNotifications;
         WindowSizeSwitch.IsChecked = p.RememberWindowSize;
         DownloadFolderBox.Text = p.DownloadFolder;
-        CatalogPicker.ItemsSource = ModelCatalog.Offers;
-        CatalogPicker.SelectedIndex = 0;
+        TextRuntimeBox.Text = p.TextRuntime;
+        LoadImageEditor();
+        CatalogFilter.ItemsSource = new[] { "Text models", "Image models and components", "All models" };
+        CatalogFilter.SelectedIndex = 0;
         if (p.RememberWindowSize && double.IsFinite(p.WindowWidth) && double.IsFinite(p.WindowHeight))
         {
             Width = Math.Clamp(p.WindowWidth, MinWidth, Math.Max(MinWidth, SystemParameters.WorkArea.Width));
@@ -79,6 +81,9 @@ public partial class MainWindow
             p.TrayNotifications = NotificationsSwitch.IsChecked == true;
             p.RememberWindowSize = WindowSizeSwitch.IsChecked == true;
             p.DownloadFolder = Path.GetFullPath(folder);
+            var runtime = TextRuntimeBox.Text.Trim();
+            if (runtime.Length > 0 && (!Path.IsPathFullyQualified(runtime) || !File.Exists(runtime) || !runtime.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("Select an existing text runtime executable, or leave it blank until installed.");
+            p.TextRuntime = runtime;
             if (app.Save()) DetailText.Text = "Settings saved.";
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Settings"); }
@@ -94,16 +99,24 @@ public partial class MainWindow
         if (CatalogPicker.SelectedItem is not ModelOffer offer) return;
         CatalogSummary.Text = offer.Summary;
         PublisherUrl.Text = offer.Source.AbsoluteUri;
+        CatalogLicense.IsChecked = false;
+    }
+    private void CatalogFilterChanged(object sender, SelectionChangedEventArgs e)
+    {
+        var filter = CatalogFilter.SelectedIndex;
+        CatalogPicker.ItemsSource = ModelCatalog.Offers.Where(x => filter == 2 || (filter == 0 ? x.Kind == "Text" : x.Kind != "Text")).ToArray();
+        CatalogPicker.SelectedIndex = 0;
     }
     private void CopyPublisherClick(object sender, RoutedEventArgs e)
     {
         if (CatalogPicker.SelectedItem is not ModelOffer offer) return;
-        try { Clipboard.SetText(offer.Source.AbsoluteUri); DownloadStatus.Text = "Official publisher link copied."; }
+        try { Clipboard.SetText(offer.Source.AbsoluteUri); DownloadStatus.Text = "Model/distributor source link copied."; }
         catch (System.Runtime.InteropServices.COMException) { DownloadStatus.Text = "Clipboard is busy. You can select and copy the publisher address above."; }
     }
     private async void DownloadModelClick(object sender, RoutedEventArgs e)
     {
         if (activeDownload is { IsCompleted: false } || CatalogPicker.SelectedItem is not ModelOffer offer) return;
+        if (CatalogLicense.IsChecked != true) { DownloadStatus.Text = "Review the selected model card/license and check the confirmation first."; return; }
         downloadCancellation = new CancellationTokenSource();
         activeDownload = DownloadAndAddAsync(offer, downloadCancellation.Token);
         await activeDownload;
@@ -116,12 +129,20 @@ public partial class MainWindow
         {
             var progress = new Progress<DownloadProgress>(p => { DownloadBar.Value = p.Percent; DownloadStatus.Text = p.ToString(); });
             var path = await downloader.DownloadAsync(offer, app.Settings.DownloadFolder, progress, token);
+            if (offer.Kind != "Text")
+            {
+                var image = app.Settings.Image;
+                if (offer.Kind is "SDXL" or "FLUX2") { image.Family = offer.Kind == "SDXL" ? "SDXL" : "FLUX.2 Klein 4B"; image.Model = path; }
+                if (offer.Kind == "Encoder") image.Encoder = path;
+                if (offer.Kind == "VAE") image.Vae = path;
+                app.Save(); LoadImageEditor(); DownloadStatus.Text = "Verified image model/component saved. Review setup on Images; nothing was started."; return;
+            }
             var existing = app.Settings.Profiles.FirstOrDefault(p => string.Equals(p.Model, path, StringComparison.OrdinalIgnoreCase));
             if (existing is not null) { RefreshModels(existing.Id); DownloadStatus.Text = "Verified. The existing model profile was selected."; return; }
             var template = app.Settings.Profiles.FirstOrDefault(p => p.Runtime == "llama.cpp" && File.Exists(p.Executable));
             var profile = new ModelProfile {
-                Name = offer.Name, Model = path, Runtime = "llama.cpp", Executable = template?.Executable ?? "",
-                Device = template?.Device ?? "Vulkan0", Acceleration = "Vulkan", Context = 8192, Port = template?.Port ?? 8088
+                Name = offer.Name, Model = path, Runtime = "llama.cpp", Executable = template?.Executable ?? app.Settings.TextRuntime,
+                Device = template?.Device ?? "", Acceleration = template?.Acceleration ?? "Auto", Context = 4096, Port = template?.Port ?? 8088
             };
             app.Settings.Profiles.Add(profile); RefreshModels(profile.Id);
             DownloadStatus.Text = template is null ? "Verified and added. Select a native llama.cpp executable in Models before starting." : "Verified and added. Open Models to review it, then press Start when ready.";
@@ -139,10 +160,17 @@ public partial class MainWindow
     internal async Task PrepareExitAsync()
     {
         generation?.Cancel();
+        refineCancellation?.Cancel();
+        if (refineTask is not null) await refineTask;
+        imageTaskCancellation?.Cancel(); app.Server.CancelImage();
+        if (imageTask is not null) await imageTask;
+        updateCancellation?.Cancel();
+        if (updateTask is not null) await updateTask;
         if (activeChatTask is not null) await activeChatTask;
         downloadCancellation?.Cancel();
         if (activeDownload is not null) await activeDownload;
         downloader.Dispose();
+        updates.Dispose();
     }
     internal async Task RunUiTestAsync()
     {

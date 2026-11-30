@@ -48,7 +48,7 @@ public partial class App : Application
                     start.IsEnabled = !Server.GamingMode && !Server.IsBusy && !Server.IsReady && Settings.Profiles.Count > 0;
                     restart.IsEnabled = !Server.GamingMode && !Server.IsBusy && Server.IsReady;
                     gaming.IsCheckable = true; gaming.IsChecked = Server.GamingMode;
-                    stop.IsEnabled = Server.State is "Ready" or "Starting";
+                    stop.IsEnabled = Server.ImageBusy || Server.State is "Ready" or "Starting";
                     trayMenu.IsOpen = true;
                 });
             };
@@ -109,7 +109,7 @@ public partial class App : Application
     internal async Task ExitAsync(bool force = false)
     {
         if (exiting) return;
-        if (!force && Settings.ConfirmExit && Server.State is "Starting" or "Ready" &&
+        if (!force && Settings.ConfirmExit && (Server.ImageBusy || Server.State is "Starting" or "Ready") &&
             MessageBox.Show("Exit RustyLlama and stop its running model?", "RustyLlama", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         exiting = true;
         try { if (trayMenu is not null) trayMenu.IsOpen = false; Window.SaveWindowSize(); await Window.PrepareExitAsync(); Window.ReleaseChat(); await Server.DisposeAsync(); }

@@ -76,6 +76,15 @@ internal static class DownloadTests
         var collision = Path.Combine(root, "collision");
         using (var dl = new ModelDownloader(new Handler((_, _) => { File.WriteAllText(Path.Combine(collision, offer.FileName), "keep"); return Task.FromResult(Response(data)); })))
             check(await FailsAsync(() => dl.DownloadAsync(offer, collision, null, default)) && File.ReadAllText(Path.Combine(collision, offer.FileName)) == "keep" && Directory.GetFiles(collision, "*.partial").Length == 0, "A final-path collision preserves the other file and removes the partial");
-        check(ModelCatalog.Offers.Count == 3 && ModelCatalog.Offers.All(x => x.Repository.StartsWith("Qwen/") && x.Sha256.Length == 64 && x.Revision.Length == 40 && x.Bytes < 10_000_000_000), "Hardware catalog is pinned to official publisher files and checksums");
+        check(ModelCatalog.Offers.Count >= 10 && ModelCatalog.Offers.All(x => x.Sha256.Length == 64 && x.Revision.Length == 40 && x.Bytes < 10_000_000_000) && ModelCatalog.Offers.Any(x => x.Repository.StartsWith("microsoft/")) && ModelCatalog.Offers.Any(x => x.Kind == "SDXL"), "Text/image catalog pins publisher revisions, checksums and license metadata");
+        var safe = new byte[256]; BitConverter.GetBytes((ulong)2).CopyTo(safe, 0); Encoding.ASCII.GetBytes("{}").CopyTo(safe, 8);
+        var safeOffer = offer with { Repository = "stabilityai/test", FileName = "weights.safetensors", Bytes = safe.Length, Sha256 = Convert.ToHexString(SHA256.HashData(safe)).ToLowerInvariant() };
+        using (var dl = new ModelDownloader(new Handler((_, _) => Task.FromResult(Response(safe)))))
+        { var path = await dl.DownloadAsync(safeOffer, Path.Combine(root, "safetensors"), null, default); check(File.Exists(path), "Safetensors downloads pass pinned size/hash and header checks"); }
+        using (var dl = new ModelDownloader(new Handler((_, _) => Task.FromResult(Response(data)))))
+        {
+            check(await FailsAsync(() => dl.DownloadAsync(offer with { Repository = "unknown-publisher/model" }, root, null, default)), "Unapproved model publishers are rejected");
+            check(await FailsAsync(() => dl.DownloadAsync(offer with { RemotePath = "../" + offer.FileName }, root, null, default)), "Remote model path traversal is rejected");
+        }
     }
 }

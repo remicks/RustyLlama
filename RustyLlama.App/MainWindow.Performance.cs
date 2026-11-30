@@ -22,7 +22,7 @@ public partial class MainWindow
     {
         if (gamingChanging) return;
         bool enable = !app.Server.GamingMode;
-        if (enable && confirm && app.Server.State is "Ready" or "Starting" && MessageBox.Show(this,
+        if (enable && confirm && (app.Server.ImageBusy || app.Server.State is "Ready" or "Starting") && MessageBox.Show(this,
             "Gaming mode stops this app's model, cancels active requests, and blocks model starts until you turn it off. Continue?",
             "Gaming mode", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         gamingChanging = true; GamingButton.IsEnabled = false;

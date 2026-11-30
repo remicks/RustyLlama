@@ -11,10 +11,12 @@
      <TextBlock Text="Llama" FontSize="34" FontWeight="SemiBold" FontFamily="{DynamicResource HeadingFontFamily}" Margin="2,-2,0,3"/>
      <TextBlock Text="YOUR LOCAL AI, AT HAND" FontSize="10" Foreground="{DynamicResource MutedBrush}" Margin="4,0,0,28"/>
      <Button x:Name="ChatNav" Content="Chat" Click="ChatClick" HorizontalContentAlignment="Left" Margin="0,0,0,8"/>
+     <Button x:Name="ImagesNav" Content="Images" Click="ImagesClick" Margin="0,0,0,8"/>
      <Button x:Name="ModelsNav" Content="Models" Click="ModelsClick" Margin="0,0,0,8"/>
      <Button x:Name="DownloadsNav" Content="Get models" Click="DownloadsClick" Margin="0,0,0,8"/>
      <Button x:Name="PerformanceNav" Content="Performance" Click="PerformanceClick" Margin="0,0,0,8"/>
      <Button x:Name="SettingsNav" Content="Settings" Click="SettingsClick" Margin="0,0,0,8"/>
+     <Button x:Name="UpdatesNav" Content="Updates" Click="UpdatesClick" Margin="0,0,0,8"/>
      <Button x:Name="AppearanceNav" Content="Appearance" Click="AppearanceClick" Margin="0,0,0,8"/>
      <Button x:Name="LogsNav" Content="Logs" Click="LogsClick" Margin="0,0,0,8"/>
     </StackPanel></ScrollViewer>
@@ -23,7 +25,7 @@
      <Button x:Name="GamingButton" Content="Gaming mode: Off" Click="GamingClick" Margin="0,0,0,12" ToolTip="Stop the owned model and pause all model starts until you turn Gaming mode off."/>
      <TextBlock Text="Local chat stays on this PC.&#10;Window and tray behavior&#10;can be changed in Settings." Foreground="{DynamicResource MutedBrush}" FontSize="12" LineHeight="19" TextWrapping="Wrap" Margin="4,0,0,18"/>
      <Button Content="Exit and stop model" Click="ExitClick" Style="{StaticResource QuietButton}" Padding="8" FontSize="12"/>
-     <TextBlock Text="RustyLlama · v0.1.3" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="4,15,0,0"/>
+     <TextBlock Text="RustyLlama · v0.1.4" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="4,15,0,0"/>
     </StackPanel>
    </Grid>
   </Border>
@@ -98,6 +100,10 @@
     <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
      <StackPanel Margin="0,0,12,16">
       <TextBlock Text="Startup and window behavior" Style="{StaticResource HeadingText}" Margin="0,0,0,18"/>
+      <TextBlock Text="First-run setup" Style="{StaticResource HeadingText}" Margin="0,0,0,10"/>
+      <TextBlock Text="Install a trusted Windows x64 llama.cpp runtime, then select llama-server.exe here. Download a model under Get models or add one in Models. Image generation uses its own sd-cli.exe selected on Images. Runtimes and weights are not bundled." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+      <DockPanel Margin="0,0,0,8"><Button Content="Browse runtime" Click="BrowseTextRuntimeClick" DockPanel.Dock="Right"/><TextBox x:Name="TextRuntimeBox"/></DockPanel>
+      <Button Content="Copy official llama.cpp releases link" Click="CopyTextRuntimeLinkClick" HorizontalAlignment="Left" Margin="0,0,0,18"/>
       <CheckBox x:Name="StartupSwitch" Content="Run RustyLlama when I sign in to Windows" Style="{StaticResource SettingSwitch}" Click="StartupClick" Margin="0,0,0,10"/>
       <CheckBox x:Name="StartInTraySwitch" Content="Start in the system tray" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <CheckBox x:Name="MinimizeSwitch" Content="Minimize to tray instead of the taskbar" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
@@ -114,24 +120,64 @@
     </ScrollViewer>
     <ScrollViewer x:Name="DownloadsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
      <StackPanel Margin="0,0,12,16">
-      <TextBlock Text="Models selected for your PC" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
-      <TextBlock Text="Ryzen 7 9800X3D · RX 9070 XT, 16 GB VRAM · 32 GB RAM. Run one model at a time, starting at 8K context. Memory fit for additional models is an estimate; only the existing 14B model has been locally verified." Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,18"/>
+      <TextBlock Text="Verified model catalog" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
+      <TextBlock Text="Choose models for your own hardware. Download sizes are not total runtime memory requirements. Start text models at 4K context and images at 512x512; check your GPU/runtime support. Image and text workloads run one at a time." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,18"/>
+      <ComboBox x:Name="CatalogFilter" SelectionChanged="CatalogFilterChanged"/>
       <ComboBox x:Name="CatalogPicker" SelectionChanged="CatalogSelectionChanged"/>
       <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,18">
        <StackPanel>
         <TextBlock x:Name="CatalogSummary" LineHeight="23"/>
-        <TextBlock Text="Official publisher source" Foreground="{DynamicResource MutedBrush}" Margin="0,18,0,6"/>
+        <TextBlock Text="Model / distributor source" Foreground="{DynamicResource MutedBrush}" Margin="0,18,0,6"/>
         <TextBox x:Name="PublisherUrl" IsReadOnly="True" FontSize="12"/>
         <Button Content="Copy publisher link" Click="CopyPublisherClick" HorizontalAlignment="Left" Margin="0,10,0,0" Style="{StaticResource QuietButton}"/>
        </StackPanel>
       </Border>
-      <TextBlock Text="Downloads use a pinned publisher revision and are checked against its size, GGUF header, and SHA-256 digest. No runtime installers or executable code are downloaded. Verified files are added as profiles without starting them." Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,18"/>
+      <TextBlock Text="Downloads use pinned source revisions, format checks, size and SHA-256 verification. Community conversions identify their distributor; read the upstream model card and license. No executables are downloaded and no model starts automatically." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+      <CheckBox x:Name="CatalogLicense" Content="I have reviewed this model's card and license" Style="{StaticResource SettingSwitch}" Margin="0,0,0,14"/>
       <StackPanel Orientation="Horizontal">
        <Button x:Name="DownloadButton" Content="Download and add profile" Click="DownloadModelClick" Style="{StaticResource PrimaryButton}"/>
        <Button x:Name="CancelDownloadButton" Content="Cancel download" Click="CancelDownloadClick" IsEnabled="False"/>
       </StackPanel>
       <ProgressBar x:Name="DownloadBar" Minimum="0" Maximum="100" Margin="0,20,0,10"/>
       <TextBlock x:Name="DownloadStatus" Text="Choose a model to get started." Foreground="{DynamicResource MutedBrush}"/>
+     </StackPanel>
+    </ScrollViewer>
+    <ScrollViewer x:Name="ImagesPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+     <StackPanel Margin="0,0,12,12">
+      <TextBlock Text="Local image studio" Style="{StaticResource HeadingText}"/>
+      <TextBlock Text="Use a current stable-diffusion.cpp Windows Vulkan runtime. This app stops its owned text model before image generation, then releases the image runtime afterward. Other apps' models are unaffected. No image server or browser is opened." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,14"/>
+      <Button Content="Copy official image-runtime releases link" Click="CopyImageRuntimeLinkClick" HorizontalAlignment="Left"/>
+      <TextBlock Text="Image runtime (sd-cli.exe)" Margin="0,12,0,4"/>
+      <DockPanel><Button Content="Browse" DockPanel.Dock="Right" Click="BrowseImageRuntimeClick"/><TextBox x:Name="ImageRuntimeBox"/></DockPanel>
+      <TextBlock Text="Image family" Margin="0,12,0,4"/><ComboBox x:Name="ImageFamilyPicker"/>
+      <TextBlock Text="Image checkpoint / diffusion weights"/><DockPanel><Button Content="Browse" DockPanel.Dock="Right" Click="BrowseImageModelClick"/><TextBox x:Name="ImageModelBox"/></DockPanel>
+      <TextBlock Text="FLUX.2 Klein only: Qwen3 4B text encoder" Margin="0,12,0,4"/><DockPanel><Button Content="Browse" DockPanel.Dock="Right" Click="BrowseImageEncoderClick"/><TextBox x:Name="ImageEncoderBox"/></DockPanel>
+      <TextBlock Text="FLUX.2 Klein only: compatible VAE" Margin="0,12,0,4"/><DockPanel><Button Content="Browse" DockPanel.Dock="Right" Click="BrowseImageVaeClick"/><TextBox x:Name="ImageVaeBox"/></DockPanel>
+      <TextBlock Text="Compute" Margin="0,12,0,4"/><ComboBox x:Name="ImageBackendPicker"/>
+      <Button Content="Save image setup" Click="SaveImageSetupClick" HorizontalAlignment="Left" Margin="0,0,0,16"/>
+      <TextBlock Text="Prompt"/><TextBox x:Name="ImagePromptBox" AcceptsReturn="True" TextWrapping="Wrap" Height="110" MaxLength="4000" Margin="0,6,0,10"/>
+      <Button x:Name="RefineImagePromptButton" Content="Refine prompt with running LLM" Click="RefineImagePromptClick" HorizontalAlignment="Left"/>
+      <Grid Margin="0,14,0,12"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <StackPanel Margin="0,0,8,0"><TextBlock Text="Width"/><TextBox x:Name="ImageWidthBox" Text="512"/></StackPanel>
+       <StackPanel Grid.Column="1" Margin="0,0,8,0"><TextBlock Text="Height"/><TextBox x:Name="ImageHeightBox" Text="512"/></StackPanel>
+       <StackPanel Grid.Column="2" Margin="0,0,8,0"><TextBlock Text="Steps"/><TextBox x:Name="ImageStepsBox" Text="20"/></StackPanel>
+       <StackPanel Grid.Column="3"><TextBlock Text="Seed (-1 random)"/><TextBox x:Name="ImageSeedBox" Text="-1"/></StackPanel>
+      </Grid>
+      <StackPanel Orientation="Horizontal"><Button x:Name="GenerateImageButton" Content="Generate image" Click="GenerateImageClick" Style="{StaticResource PrimaryButton}"/><Button x:Name="CancelImageButton" Content="Cancel" Click="CancelImageClick" IsEnabled="False"/><Button x:Name="SaveImageButton" Content="Save PNG" Click="SaveGeneratedImageClick" IsEnabled="False"/></StackPanel>
+      <TextBlock x:Name="ImageStatus" Text="Choose a model and runtime to begin. Klein needs all three catalog components and normally 4 steps." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,12,0,12"/>
+      <Image x:Name="ImagePreview" MaxHeight="600" Stretch="Uniform"/>
+      <TextBlock Text="Session gallery (generated PNGs stay in your private app data; Save PNG copies an image elsewhere)" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,14,0,6"/>
+      <ComboBox x:Name="ImageGallery" SelectionChanged="ImageGalleryChanged"/>
+     </StackPanel>
+    </ScrollViewer>
+    <ScrollViewer x:Name="UpdatesPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+     <StackPanel Margin="0,0,12,12">
+      <TextBlock Text="App updates" Style="{StaticResource HeadingText}"/>
+      <TextBlock Text="Checks run only when you click. No personal information, prompts or hardware details are sent. Private releases need your own GitHub access; no shared token is embedded." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,10,0,18"/>
+      <StackPanel Orientation="Horizontal"><Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="CheckUpdatesClick"/><Button Content="Copy releases link" Click="CopyReleasesLinkClick"/></StackPanel>
+      <TextBlock x:Name="UpdateStatus" Text="Current version: 0.1.4" TextWrapping="Wrap" Margin="0,16,0,16"/>
+      <StackPanel Orientation="Horizontal"><Button x:Name="StageUpdateButton" Content="Download and verify ZIP" Click="StageUpdateClick" IsEnabled="False"/><Button x:Name="CancelUpdateButton" Content="Cancel" Click="CancelUpdateClick" IsEnabled="False"/></StackPanel>
+      <TextBlock Text="Installation framework: ZIPs are checksum-verified and checked for unsafe archive paths before staging. Automatic installation is disabled until publisher signing and a rollback installer are configured. Checksums verify transfer integrity; they are not publisher signatures. Staging never runs or replaces app binaries." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,18,0,0"/>
      </StackPanel>
     </ScrollViewer>
     <Grid x:Name="LogsPage" Visibility="Collapsed">

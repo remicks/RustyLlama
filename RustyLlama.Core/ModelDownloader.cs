@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Buffers.Binary;
 namespace RustyLlama;
 
 public sealed record DownloadProgress(long Received, long Total, string Stage)
@@ -23,10 +24,24 @@ public sealed class ModelDownloader : IDisposable
          uri.Host.EndsWith(".hf.co", StringComparison.OrdinalIgnoreCase));
     private static void ValidateOffer(ModelOffer offer)
     {
-        if (!Regex.IsMatch(offer.Repository, @"^Qwen/[A-Za-z0-9._-]+$") || !Regex.IsMatch(offer.Revision, "^[a-f0-9]{40}$") ||
+        var publishers = new[] { "Qwen", "microsoft", "ibm-granite", "bartowski", "stabilityai", "leejet", "Comfy-Org", "unsloth" };
+        var remote = offer.RemotePath.Length > 0 ? offer.RemotePath : offer.FileName;
+        if (!Regex.IsMatch(offer.Repository, @"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$") || !publishers.Contains(offer.Repository.Split('/')[0], StringComparer.Ordinal) || !Regex.IsMatch(offer.Revision, "^[a-f0-9]{40}$") ||
             !Regex.IsMatch(offer.Sha256, "^[a-f0-9]{64}$") || offer.Bytes < 4 ||
-            !Regex.IsMatch(offer.FileName, @"^[A-Za-z0-9._-]+\.gguf$") || !TrustedAddress(offer.Download))
+            !Regex.IsMatch(offer.FileName, @"^[A-Za-z0-9._-]+\.(gguf|safetensors)$") || !Regex.IsMatch(remote, @"^[A-Za-z0-9._/-]+$") ||
+            remote.Split('/').Any(p => p is "" or "." or "..") || !remote.EndsWith(offer.FileName, StringComparison.Ordinal) || !TrustedAddress(offer.Download))
             throw new ArgumentException("Invalid publisher model metadata.");
+    }
+    private static void VerifyHeader(ReadOnlySpan<byte> header, ModelOffer offer)
+    {
+        if (offer.FileName.EndsWith(".gguf", StringComparison.Ordinal))
+        { if (header.Length < 4 || Encoding.ASCII.GetString(header[..4]) != "GGUF") throw new IOException("The downloaded file is not GGUF."); }
+        else
+        {
+            if (header.Length < 8) throw new IOException("Invalid safetensors header.");
+            var length = BinaryPrimitives.ReadUInt64LittleEndian(header[..8]);
+            if (length < 2 || length > 16_777_216 || length > (ulong)(offer.Bytes - 8)) throw new IOException("Invalid safetensors header length.");
+        }
     }
     private async Task<HttpResponseMessage> OpenAsync(Uri uri, CancellationToken token)
     {
@@ -54,9 +69,9 @@ public sealed class ModelDownloader : IDisposable
     {
         await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, FileOptions.Asynchronous | FileOptions.SequentialScan);
         if (file.Length != offer.Bytes) throw new IOException("The model size does not match its publisher metadata.");
-        var magic = new byte[4];
+        var magic = new byte[Math.Min(8, file.Length)];
         await file.ReadExactlyAsync(magic, token).ConfigureAwait(false);
-        if (Encoding.ASCII.GetString(magic) != "GGUF") throw new IOException("The downloaded file is not a GGUF model.");
+        VerifyHeader(magic, offer);
         file.Position = 0;
         var hash = Convert.ToHexString(await SHA256.HashDataAsync(file, token).ConfigureAwait(false));
         if (!hash.Equals(offer.Sha256, StringComparison.OrdinalIgnoreCase)) throw new IOException("Model SHA-256 verification failed. No profile was added.");
@@ -91,7 +106,7 @@ public sealed class ModelDownloader : IDisposable
             {
                 long received = 0;
                 var buffer = new byte[131072];
-                var magic = new byte[4];
+                var magic = new byte[8];
                 int magicBytes = 0;
                 var reportAt = Environment.TickCount64;
                 while (true)
@@ -100,14 +115,15 @@ public sealed class ModelDownloader : IDisposable
                     readTimeout.CancelAfter(TimeSpan.FromSeconds(60));
                     int count = await input.ReadAsync(buffer, readTimeout.Token).ConfigureAwait(false);
                     if (count == 0) break;
-                    if (magicBytes < 4) { int copy = Math.Min(4 - magicBytes, count); Array.Copy(buffer, 0, magic, magicBytes, copy); magicBytes += copy; }
+                    if (magicBytes < 8) { int copy = Math.Min(8 - magicBytes, count); Array.Copy(buffer, 0, magic, magicBytes, copy); magicBytes += copy; }
                     received += count;
                     if (received > offer.Bytes) throw new IOException("The model download exceeded the expected size.");
                     sha.AppendData(buffer, 0, count);
                     await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
                     if (Environment.TickCount64 - reportAt >= 250) { progress?.Report(new(received, offer.Bytes, "Downloading and verifying")); reportAt = Environment.TickCount64; }
                 }
-                if (received != offer.Bytes || magicBytes != 4 || Encoding.ASCII.GetString(magic) != "GGUF") throw new IOException("The model download was truncated or is not a GGUF file.");
+                if (received != offer.Bytes) throw new IOException("The model download was truncated.");
+                VerifyHeader(magic.AsSpan(0, magicBytes), offer);
                 if (!Convert.ToHexString(sha.GetHashAndReset()).Equals(offer.Sha256, StringComparison.OrdinalIgnoreCase)) throw new IOException("Model SHA-256 verification failed. No profile was added.");
                 await output.FlushAsync(token).ConfigureAwait(false);
             }

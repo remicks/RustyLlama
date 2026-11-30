@@ -38,7 +38,9 @@ function addMessage(role,text){
   const label=document.createElement('div');label.className='role';label.textContent=role==='user'?'You':'Local assistant';
   const bubble=document.createElement('div');bubble.className='bubble';
   if(role==='user')bubble.textContent=text;else renderContent(bubble,text);
-  row.append(label,bubble);messages.append(row);return bubble;
+  row.append(label,bubble);
+  if(role!=='user') { const use=document.createElement('button');use.className='image-prompt';use.textContent='Use as image prompt';use.type='button';use.addEventListener('click',()=>post({type:'imagePrompt',text:bubble.textContent}));row.append(use); }
+  messages.append(row);return bubble;
 }
 function restoreMessages(items){liveBubble=null;messages.replaceChildren();if(!items.length)messages.append(welcome.cloneNode(true));for(const item of items)addMessage(item.role,item.content);messages.scrollTop=messages.scrollHeight;}
 function updateAssistant(text){if(!liveBubble)liveBubble=addMessage('assistant','');renderContent(liveBubble,text);messages.scrollTop=messages.scrollHeight;}

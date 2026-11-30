@@ -1,0 +1,66 @@
+name: Publish RustyLlama v0.1.3
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/release-v0.1.3.yml]
+  workflow_dispatch:
+concurrency:
+  group: release-v0.1.3
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: remicks/RustyLlama
+    steps:
+      - name: Verify private repository and tested source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/remicks/RustyLlama --jq '.private')" = true
+          gh api repos/remicks/RustyLlama/actions/runs/46524362661 > run.json
+          jq -e '.head_sha == "6cd9ad12a1bdfd0db2027f77a116993127c0f3d3" and .status == "completed" and .conclusion == "success"' run.json
+      - name: Retrieve the tested portable build
+        uses: actions/download-artifact@v4
+        with:
+          name: RustyLlama-0.1.3-win-x64
+          path: release
+          github-token: ${{ github.token }}
+          repository: remicks/RustyLlama
+          run-id: 46524362661
+      - name: Publish release and portable assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s release/RustyLlama-0.1.3-win-x64.zip
+          unzip -t release/RustyLlama-0.1.3-win-x64.zip
+          (cd release && sha256sum RustyLlama-0.1.3-win-x64.zip > SHA256SUMS.txt)
+          cat > notes.md <<'NOTES'
+          Streaming chat, Gaming mode, performance history, and background-chat fixes.
+
+          - Replies stream into inert code blocks with basic syntax highlighting and Copy code controls.
+          - Chat continues while hidden to tray, and drafts survive hide/reopen and context-limit rejection.
+          - Persistent Gaming mode unloads the owned model and blocks all starts until explicitly disabled.
+          - Performance history keeps the last 200 in-app measurements in memory: model, speed, first-token latency, elapsed time, outcome and process RAM. It stores no prompts or replies. External coding requests still update live token speed; they are not added to request history. Process RAM is not GPU VRAM or peak memory.
+          - Removed the redundant Hide to tray button and made the sidebar scroll at smaller window sizes.
+
+          **Install:** exit the previous app when convenient, extract the entire portable ZIP to a permanent folder, and run RustyLlama.exe. Profiles and models are retained. Model weights/runtime are not bundled. WebView2 Evergreen Runtime is required; .NET is included. Gaming mode remains on across restarts until explicitly disabled; turning it off does not load a model automatically.
+
+          **Validation:** 71 local automated checks passed, plus isolated WPF/WebView checks for themes, background streaming, draft preservation, inert code rendering, history and Gaming mode. Live streaming through the existing Qwen/native Vulkan server passed at approximately 64 generated tokens/sec; performance varies by workload. The attached ZIP comes from successful GitHub build 46524362661 of 6cd9ad12a1bdfd0db2027f77a116993127c0f3d3. See SECURITY-REVIEW.md for scope and remaining limits.
+          NOTES
+          if gh release view v0.1.3 --json isDraft > existing.json 2>/dev/null; then
+            if ! jq -e '.isDraft == true' existing.json; then
+              echo "v0.1.3 is already published; preserving existing assets."
+              exit 0
+            fi
+          else
+            gh release create v0.1.3 --draft --target 6cd9ad12a1bdfd0db2027f77a116993127c0f3d3 --title "RustyLlama v0.1.3" --notes-file notes.md
+          fi
+          gh release upload v0.1.3 release/RustyLlama-0.1.3-win-x64.zip release/SHA256SUMS.txt --clobber
+          gh release edit v0.1.3 --draft=false --latest --notes-file notes.md

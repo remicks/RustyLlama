@@ -19,11 +19,11 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: remicks/RustyLlama
     steps:
-      - name: Verify private repository and tested source
+      - name: Verify authorized public repository and tested source
         shell: bash
         run: |
           set -euo pipefail
-          test "$(gh api repos/remicks/RustyLlama --jq '.private')" = true
+          test "$(gh api repos/remicks/RustyLlama --jq '.visibility')" = public
           gh api repos/remicks/RustyLlama/actions/runs/46533505967 > run.json
           jq -e '.head_sha == "afa9c82e97679eeb23a2d95721a61186ba57a516" and .status == "completed" and .conclusion == "success"' run.json
       - name: Retrieve the tested portable build

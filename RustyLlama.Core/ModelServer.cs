@@ -15,7 +15,7 @@ public sealed class ModelServer : IAsyncDisposable
     private readonly ProfileStore store;
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly ConcurrentQueue<string> logs = new();
-    private readonly HttpClient http = new(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
+    private readonly HttpClient http = new(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 4_194_304 };
     private Process? process;
     private ProcessJob? job;
     private string apiKey = "";
@@ -33,16 +33,17 @@ public sealed class ModelServer : IAsyncDisposable
     public bool IsBusy => State is "Starting" or "Stopping";
     public string LogText => string.Join(Environment.NewLine, logs);
     public ModelServer(ProfileStore store) { this.store = store; WriteStatus(); }
-    private void CaptureRuntimeOutput(string line)
+    private void CaptureRuntimeOutput(Process owner, string line)
     {
         // Verbose startup verifies offload. Request/token output can contain
         // private chat text, so capture runtime output only before readiness.
-        if (State == "Starting") Log(line);
+        if (ReferenceEquals(process, owner) && State == "Starting") Log(line);
     }
     public void Log(string line)
     {
         if (string.IsNullOrWhiteSpace(line)) return;
         line = line.Replace(apiKey.Length > 0 ? apiKey : "\0", "[redacted]");
+        if (line.Length > 8192) line = line[..8192] + " [truncated]";
         logs.Enqueue(line);
         while (logs.Count > 600) logs.TryDequeue(out _);
         var match = Regex.Match(line, @"offloaded\s+(\d+)/\d+\s+layers\s+to\s+GPU", RegexOptions.IgnoreCase);
@@ -59,7 +60,7 @@ public sealed class ModelServer : IAsyncDisposable
     private void WriteStatus()
     {
         ProfileStore.WriteAtomic(store.StatusPath, JsonSerializer.Serialize(new {
-            app = "RustyLlama", version = "0.1.0", state = State, detail = Detail, compute = Compute,
+            app = "RustyLlama", version = "0.1.1", state = State, detail = Detail, compute = Compute,
             endpoint = IsReady ? Endpoint : null,
             protectedApiKey = IsReady ? Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(apiKey), null, DataProtectionScope.CurrentUser)) : null,
             model = ActiveProfile?.Name, processId = process is { HasExited: false } ? process.Id : (int?)null,
@@ -115,8 +116,8 @@ public sealed class ModelServer : IAsyncDisposable
             SetState("Starting", "Loading model. The first start may take a little longer.");
             process = new Process { StartInfo = BuildStartInfo(profile, apiKey), EnableRaisingEvents = true };
             var owned = process;
-            owned.OutputDataReceived += (_, e) => { if (e.Data is not null) CaptureRuntimeOutput(e.Data); };
-            owned.ErrorDataReceived += (_, e) => { if (e.Data is not null) CaptureRuntimeOutput(e.Data); };
+            owned.OutputDataReceived += (_, e) => { if (e.Data is not null) CaptureRuntimeOutput(owned, e.Data); };
+            owned.ErrorDataReceived += (_, e) => { if (e.Data is not null) CaptureRuntimeOutput(owned, e.Data); };
             owned.Exited += (_, _) => _ = Task.Run(async () => {
                 await gate.WaitAsync();
                 try { if (ReferenceEquals(process, owned) && State == "Ready") { var code = owned.ExitCode; await StopInternalAsync(); SetState("Failed", $"The model process exited (code {code}). See Logs."); } }
@@ -161,9 +162,9 @@ public sealed class ModelServer : IAsyncDisposable
     }
     public async Task StopAsync()
     {
-        starting?.Cancel();
+        try { starting?.Cancel(); } catch (ObjectDisposedException) { }
         await gate.WaitAsync();
-        try { await StopInternalAsync(); SetState("Stopped", "Model stopped. GPU memory released."); }
+        try { if (process is not null) SetState("Stopping", "Stopping the model."); await StopInternalAsync(); SetState("Stopped", "Model stopped. GPU memory released."); }
         finally { gate.Release(); }
     }
     private async Task StopInternalAsync()
@@ -184,7 +185,8 @@ public sealed class ModelServer : IAsyncDisposable
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint + "/v1/chat/completions");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-        var body = new { messages = messages.Select(m => new { role = m.Role, content = m.Content }), max_tokens = 2048, temperature = 0.3, stream = false };
+        var outputLimit = Math.Clamp((ActiveProfile?.Context ?? 8192) / 4, 128, 2048);
+        var body = new { messages = messages.Select(m => new { role = m.Role, content = m.Content }), max_tokens = outputLimit, temperature = 0.3, stream = false };
         request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         using var response = await http.SendAsync(request, timeout.Token);
         var text = await response.Content.ReadAsStringAsync(timeout.Token);

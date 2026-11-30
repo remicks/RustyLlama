@@ -1,6 +1,10 @@
 param([switch]$IncludeApiKey)
 $ErrorActionPreference = 'Stop'
 $path = Join-Path $env:LOCALAPPDATA 'RustyLlama\connection.json'
+if (-not (Test-Path -LiteralPath $path)) {
+    $actualUserPath = Join-Path $env:USERPROFILE 'AppData\Local\RustyLlama\connection.json'
+    if (Test-Path -LiteralPath $actualUserPath) { $path = $actualUserPath }
+}
 if (-not (Test-Path -LiteralPath $path)) { [pscustomobject]@{ Ready=$false; Reason='Launch RustyLlama and start a model.' }; return }
 $status = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
 if ($status.state -ne 'Ready') { [pscustomobject]@{ Ready=$false; Reason=$status.detail }; return }

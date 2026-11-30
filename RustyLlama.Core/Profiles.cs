@@ -40,6 +40,16 @@ public sealed class Preferences
     public string AccentName { get; set; } = "Midnight Purple";
     public string CustomAccent { get; set; } = "#D58AFF";
     public string UiFont { get; set; } = "Barlow";
+    public bool StartInTray { get; set; }
+    public bool MinimizeToTray { get; set; } = true;
+    public bool CloseToTray { get; set; } = true;
+    public bool AutoStartModel { get; set; }
+    public bool ConfirmExit { get; set; } = true;
+    public bool TrayNotifications { get; set; }
+    public bool RememberWindowSize { get; set; } = true;
+    public double WindowWidth { get; set; } = 1120;
+    public double WindowHeight { get; set; } = 780;
+    public string DownloadFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ChatGPT", "Llama", "Models");
 }
 
 public sealed class ProfileStore
@@ -67,6 +77,8 @@ public sealed class ProfileStore
             {
                 var settings = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(SettingsPath), Json) ?? throw new InvalidDataException("Empty settings.");
                 settings.Profiles ??= [];
+                if (settings.Profiles.Count > 100 || settings.Profiles.Any(p => p is null || !Guid.TryParse(p.Id, out _)))
+                    throw new InvalidDataException("Invalid model profiles.");
                 if (settings.Profiles.Select(p => p.Id).Distinct().Count() != settings.Profiles.Count) throw new InvalidDataException("Duplicate profile identifiers.");
                 return settings;
             }
@@ -77,7 +89,7 @@ public sealed class ProfileStore
         }
         var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ChatGPT", "Llama");
         var runtime = Path.Combine(root, "llama-cpp-b12855-vulkan");
-        var exe = Directory.Exists(runtime) ? Directory.GetFiles(runtime, "llama-server.exe", SearchOption.AllDirectories).FirstOrDefault() : null;
+        var exe = Directory.Exists(runtime) ? Directory.EnumerateFiles(runtime, "llama-server.exe", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint }).FirstOrDefault() : null;
         var profile = new ModelProfile { Name = "Qwen Coding · 14B", Executable = exe ?? Path.Combine(runtime, "llama-server.exe"), Model = Path.Combine(root, "coder.gguf") };
         return new Preferences { Profiles = [profile], SelectedId = profile.Id };
     }

@@ -1,8 +1,8 @@
 # RustyLlama
 
-A lightweight Windows tray manager for local language models. Version **0.1.0**.
+A lightweight Windows tray manager for local language models. Version **0.1.1**.
 
-## First build
+## Features
 
 - Starts, stops, and restarts one local model at a time.
 - Supports native llama.cpp and llamafile executables with external GGUF models.
@@ -11,10 +11,14 @@ A lightweight Windows tray manager for local language models. Version **0.1.0**.
 - Provides model profiles, runtime logs, GPU offload verification, and optional sign-in startup.
 - Keeps model servers on 127.0.0.1, authenticates the API, and confines chat content to local resources.
 - Stops its managed model on exit. A Windows job object also cleans up model processes if the app crashes.
+- Custom llama application icon and theme-aware tray icon with model-state colors.
+- Single-click tray show/hide; configurable startup, start in tray, minimize/close to tray, model autostart, notifications, exit confirmation, and window-size memory.
+- Consistent themed backgrounds, text, controls, progress bars, and embedded chat.
+- Official Qwen model catalog with cancellable downloads, pinned publisher revisions, exact sizes, GGUF checks, and SHA-256 verification before adding a profile.
 
 ## Run
 
-Extract the entire portable ZIP to a permanent folder and run **RustyLlama.exe**. A tray icon remains after the window closes. Double-click the tray icon to reopen it.
+Extract the entire portable ZIP to a permanent folder and run **RustyLlama.exe**. Single-click the tray icon to show or hide the window; right-click for commands. **Settings** controls startup and tray behavior. Closing hides to tray by default; disabling that setting makes closing exit the app and stop its managed model.
 
 The first profile automatically looks for the existing Qwen setup under Documents\ChatGPT\Llama. If your installation is elsewhere, open **Models**, choose the runtime .exe and .gguf, save, and press **Start**.
 
@@ -22,7 +26,21 @@ Select the runtime's GPU device name (for example Vulkan0) in Models. Vulkan req
 
 The model runtime and model weights are not bundled. This app does not download or execute new model runtimes automatically.
 
-Requires Windows 10/11 x64 and the Microsoft Edge WebView2 Evergreen Runtime. The self-contained portable build includes .NET; the framework-dependent build requires .NET 10 Desktop Runtime. Closing the app window does not stop the model; use **Stop** or **Exit and stop model**.
+Requires Windows 10/11 x64 and the Microsoft Edge WebView2 Evergreen Runtime. The self-contained portable build includes .NET; the framework-dependent build requires .NET 10 Desktop Runtime. Use **Stop** or **Exit and stop model** to release model resources. Automatic model startup is off by default.
+
+## Get models
+
+The **Get models** page includes official publisher links (with a copy button) and downloads these Q4_K_M GGUF files:
+
+| Model | Download | Intended use |
+| --- | --- | --- |
+| [Qwen2.5-Coder 7B](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF) | 4.68 GB | Lighter coding option |
+| [Qwen2.5-Coder 14B](https://huggingface.co/Qwen/Qwen2.5-Coder-14B-Instruct-GGUF) | 8.99 GB | Existing coding setup |
+| [Qwen3 8B](https://huggingface.co/Qwen/Qwen3-8B-GGUF) | 5.03 GB | General chat and reasoning |
+
+These are capacity-based recommendations for a Ryzen 7 9800X3D, Radeon RX 9070 XT with 16 GB VRAM, and 32 GB RAM at an 8192-token context. Only the existing 14B setup has been tested locally on the GPU. Driver/runtime support and actual memory use determine compatibility; the other catalog models have not been benchmarked on this PC. CPU mode is available but slower. Model licenses are Apache-2.0; review each publisher's model card.
+
+Choose the download folder in Settings and save it before downloading. Downloads use trusted Hugging Face HTTPS hosts, verify publisher-pinned content, preserve existing files, and never start a model automatically. A native llama.cpp executable is reused from an existing profile when available; otherwise select one in Models. Other local GGUF files can still be added manually. Downloads currently restart after cancellation rather than resume.
 
 ## Local coding tools
 
@@ -45,7 +63,7 @@ Add -- --integration to the test command for a real GPU/model lifecycle and auth
 
 ## Limitations
 
-- Chat responses are delivered when complete, with cancellation available. Token streaming, attachments, rich Markdown rendering, and model downloads are future work.
+- Chat responses are delivered when complete, with cancellation available. Token streaming, attachments, and rich Markdown rendering are future work.
 - Other compatible external GGUF models can be added as profiles. Only the existing Qwen/native Vulkan setup has been integration-tested for this initial build.
 - No API key can protect against malicious software already running as the same Windows user.
 - Theme/font resources are shared from RMPCS; changes are independent settings in RustyLlama.

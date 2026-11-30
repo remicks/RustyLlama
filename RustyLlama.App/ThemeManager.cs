@@ -5,6 +5,7 @@ namespace RustyLlama;
 
 internal static class ThemeManager
 {
+    public static event Action? Applied;
     public static ThemePalette Palette { get; private set; } = ThemeCatalog.Surfaces("Midnight Purple", true);
     public static string Accent { get; private set; } = "#D58AFF";
     public static bool Dark { get; private set; } = true;
@@ -31,6 +32,7 @@ internal static class ThemeManager
             foreach (var name in new[] { "OnAccentBrush", "SelectedTextBrush" }) Application.Current.Resources[name] = SystemColors.HighlightTextBrush;
         }
         foreach (Window window in Application.Current.Windows) TitleBar(window);
+        Applied?.Invoke();
     }
     public static void TitleBar(Window window)
     {

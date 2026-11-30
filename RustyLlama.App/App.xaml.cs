@@ -8,19 +8,24 @@ public partial class App : Application
     private Mutex? singleton;
     private Forms.NotifyIcon? tray;
     private ContextMenu? trayMenu;
+    private System.Drawing.Icon? trayImage;
     internal MainWindow Window { get; private set; } = null!;
     internal ProfileStore Store { get; private set; } = null!;
     internal Preferences Settings { get; private set; } = null!;
     internal ModelServer Server { get; private set; } = null!;
     private bool exiting;
+    internal bool IsUiTest { get; private set; }
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        singleton = new Mutex(true, @"Local\RustyLlama-" + WindowsIdentity.GetCurrent().User!.Value, out var created);
+        bool uiTest = e.Args.Contains("--ui-test");
+        IsUiTest = uiTest;
+        singleton = new Mutex(true, @"Local\RustyLlama-" + WindowsIdentity.GetCurrent().User!.Value + (uiTest ? "-ui-test" : ""), out var created);
         if (!created) { MessageBox.Show("RustyLlama is already running. Open it from the system tray.", "RustyLlama"); Shutdown(); return; }
         try
         {
             var dataIndex = Array.IndexOf(e.Args, "--data-dir");
+            if (uiTest && (dataIndex < 0 || dataIndex + 1 >= e.Args.Length)) throw new ArgumentException("UI-only tests require an isolated --data-dir.");
             Store = new ProfileStore(dataIndex >= 0 && dataIndex + 1 < e.Args.Length ? Path.GetFullPath(e.Args[dataIndex + 1]) : null);
             Settings = Store.Load();
             Server = new ModelServer(Store);
@@ -29,7 +34,7 @@ public partial class App : Application
             MainWindow = Window;
             trayMenu = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
             MenuItem Item(string title, Action action) { var item = new MenuItem { Header = title }; item.Click += (_, _) => action(); trayMenu.Items.Add(item); return item; }
-            Item("Open chat", () => Window.Reveal());
+            Item("Open RustyLlama", () => Window.Reveal());
             var start = Item("Start selected model", async () => await Window.StartSelectedAsync());
             var restart = Item("Restart model", async () => await Window.StartSelectedAsync());
             var stop = Item("Stop model", async () => await Window.StopModelAsync());
@@ -37,6 +42,7 @@ public partial class App : Application
             Item("Exit and stop model", async () => await ExitAsync());
             tray = new Forms.NotifyIcon { Text = "RustyLlama · Stopped", Icon = System.Drawing.SystemIcons.Application, Visible = true };
             tray.MouseUp += (_, args) => {
+                if (args.Button == Forms.MouseButtons.Left) Dispatcher.Invoke(() => { trayMenu.IsOpen = false; Window.ToggleFromTray(); });
                 if (args.Button == Forms.MouseButtons.Right) Dispatcher.Invoke(() => {
                     start.IsEnabled = !Server.IsBusy && !Server.IsReady && Settings.Profiles.Count > 0;
                     restart.IsEnabled = !Server.IsBusy && Server.IsReady;
@@ -44,31 +50,63 @@ public partial class App : Application
                     trayMenu.IsOpen = true;
                 });
             };
-            tray.DoubleClick += (_, _) => Dispatcher.Invoke(() => Window.Reveal());
+            ThemeManager.Applied += RefreshTrayIcon;
+            Server.Changed += TrayStateChanged;
+            RefreshTrayIcon();
             Server.Changed += () => Dispatcher.BeginInvoke(() => { if (tray is not null) tray.Text = "RustyLlama · " + Server.State; });
-            SessionEnding += async (_, _) => await ExitAsync();
-            if (!e.Args.Contains("--tray")) Window.Reveal();
+            SessionEnding += async (_, _) => await ExitAsync(true);
+            if (!e.Args.Contains("--tray") && !Settings.StartInTray || uiTest) Window.Reveal();
+            if (Settings.AutoStartModel && !uiTest && !e.Args.Contains("--smoke-test")) _ = Window.StartSelectedAsync();
+            if (uiTest)
+                Dispatcher.BeginInvoke(async () => {
+                    try { await Window.RunUiTestAsync(); File.WriteAllText(Path.Combine(Store.Folder, "ui-result.txt"), "PASS: all palettes, settings persistence, tray toggle, minimize/close behavior, app/tray icons. No model loaded."); }
+                    catch (Exception ex) { File.WriteAllText(Path.Combine(Store.Folder, "ui-result.txt"), "FAIL: " + ex); }
+                    finally { await ExitAsync(true); }
+                });
             if (e.Args.Contains("--smoke-test"))
                 Dispatcher.BeginInvoke(async () => {
                     try { await Window.RunSmokeTestAsync(); File.WriteAllText(Path.Combine(Store.Folder, "smoke-result.txt"), "PASS: Embedded chat, authenticated generation, theme/font update, hide/reopen, and model stop."); }
                     catch (Exception ex) { File.WriteAllText(Path.Combine(Store.Folder, "smoke-result.txt"), "FAIL: " + ex); }
-                    finally { await ExitAsync(); }
+                    finally { await ExitAsync(true); }
                 });
         }
         catch (Exception ex)
         {
             try { File.WriteAllText(Path.Combine(Store?.Folder ?? Path.GetTempPath(), "rustyllama-startup-error.log"), ex.ToString()); } catch { }
-            if (!e.Args.Contains("--smoke-test")) MessageBox.Show(ex.Message, "RustyLlama startup failed");
+            if (!e.Args.Contains("--smoke-test") && !uiTest) MessageBox.Show(ex.Message, "RustyLlama startup failed");
             Shutdown(1);
         }
     }
-    internal void Save() => Store.Save(Settings);
-    internal async Task ExitAsync()
+    internal bool Save()
+    {
+        try { Store.Save(Settings); return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Server.Log("Settings could not be saved: " + ex.Message);
+            MessageBox.Show("Settings could not be saved. Check free space and folder access.\n" + ex.Message, "RustyLlama");
+            return false;
+        }
+    }
+    private void RefreshTrayIcon()
+    {
+        if (tray is null || exiting) return;
+        var next = TrayIconFactory.Create(Server.State);
+        tray.Icon = next;
+        var previous = trayImage; trayImage = next; previous?.Dispose();
+    }
+    private void TrayStateChanged() => Dispatcher.BeginInvoke(() => {
+        RefreshTrayIcon();
+        if (Settings.TrayNotifications && !Window.IsVisible && Server.State is "Ready" or "Failed")
+            tray?.ShowBalloonTip(3000, "RustyLlama - " + Server.State, Server.Detail, Forms.ToolTipIcon.Info);
+    });
+    internal async Task ExitAsync(bool force = false)
     {
         if (exiting) return;
+        if (!force && Settings.ConfirmExit && Server.State is "Starting" or "Ready" &&
+            MessageBox.Show("Exit RustyLlama and stop its running model?", "RustyLlama", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         exiting = true;
-        try { if (trayMenu is not null) trayMenu.IsOpen = false; Window.ReleaseChat(); await Server.DisposeAsync(); }
-        finally { tray?.Dispose(); Window.AllowClose = true; Window.Close(); Shutdown(); }
+        try { if (trayMenu is not null) trayMenu.IsOpen = false; Window.SaveWindowSize(); await Window.PrepareExitAsync(); Window.ReleaseChat(); await Server.DisposeAsync(); }
+        finally { ThemeManager.Applied -= RefreshTrayIcon; Server.Changed -= TrayStateChanged; tray?.Dispose(); trayImage?.Dispose(); Window.AllowClose = true; Window.Close(); Shutdown(); }
     }
     protected override void OnExit(ExitEventArgs e) { tray?.Dispose(); singleton?.Dispose(); base.OnExit(e); }
 }

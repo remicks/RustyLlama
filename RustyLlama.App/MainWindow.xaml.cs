@@ -43,12 +43,14 @@ public partial class MainWindow : Window
         catch (System.Security.SecurityException) { StartupSwitch.IsChecked = false; }
         catch (UnauthorizedAccessException) { StartupSwitch.IsChecked = false; }
         LoadEditor();
+        LoadWindowPreferences();
         initializing = false;
         app.Server.Changed += ServerChanged;
         SourceInitialized += (_, _) => ThemeManager.TitleBar(this);
         Closing += ClosingWindow;
+        StateChanged += (_, _) => { if (WindowState == WindowState.Minimized && app.Settings.MinimizeToTray) HideToTray(); };
         logTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        IsVisibleChanged += (_, _) => { if (IsVisible) logTimer.Start(); else logTimer.Stop(); };
+        IsVisibleChanged += (_, _) => UpdateLogTimer();
         logTimer.Tick += (_, _) => { if (currentPage == "Logs") RefreshLogs(); };
         SystemEvents.UserPreferenceChanged += WindowsPreferenceChanged;
         UpdateState();
@@ -63,7 +65,12 @@ public partial class MainWindow : Window
     }
     private void ClosingWindow(object? sender, CancelEventArgs e)
     {
-        if (!AllowClose) { e.Cancel = true; Hide(); ReleaseChat(); }
+        if (!AllowClose)
+        {
+            e.Cancel = true; SaveWindowSize();
+            if (app.Settings.CloseToTray) HideToTray();
+            else _ = app.ExitAsync();
+        }
         else { SystemEvents.UserPreferenceChanged -= WindowsPreferenceChanged; app.Server.Changed -= ServerChanged; }
     }
     internal void ReleaseChat()
@@ -91,26 +98,30 @@ public partial class MainWindow : Window
         ModelsPage.Visibility = page == "Models" ? Visibility.Visible : Visibility.Collapsed;
         AppearancePage.Visibility = page == "Appearance" ? Visibility.Visible : Visibility.Collapsed;
         LogsPage.Visibility = page == "Logs" ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.Text = page switch { "Chat" => "Local chat", "Models" => "Your models", "Appearance" => "Make it yours", _ => "Server logs" };
-        PageSubtitle.Text = page switch { "Chat" => "A dedicated space for your local coding assistant.", "Models" => "Keep your local models and runtimes in one place.", "Appearance" => "A familiar look, shared with Rusty's PC Toolkit.", _ => "See what your local runtime is doing." };
-        foreach (var pair in new[] { (ChatNav, "Chat"), (ModelsNav, "Models"), (AppearanceNav, "Appearance"), (LogsNav, "Logs") })
+        SettingsPage.Visibility = page == "Settings" ? Visibility.Visible : Visibility.Collapsed;
+        DownloadsPage.Visibility = page == "Downloads" ? Visibility.Visible : Visibility.Collapsed;
+        PageTitle.Text = page switch { "Chat" => "Local chat", "Models" => "Your models", "Appearance" => "Make it yours", "Settings" => "App settings", "Downloads" => "Get models", _ => "Server logs" };
+        PageSubtitle.Text = page switch { "Chat" => "A dedicated space for your local coding assistant.", "Models" => "Keep your local models and runtimes in one place.", "Appearance" => "A familiar look, shared with Rusty's PC Toolkit.", "Settings" => "Choose how RustyLlama runs in the background.", "Downloads" => "Verified downloads from the official publisher.", _ => "See what your local runtime is doing." };
+        foreach (var pair in new[] { (ChatNav, "Chat"), (ModelsNav, "Models"), (AppearanceNav, "Appearance"), (LogsNav, "Logs"), (SettingsNav, "Settings"), (DownloadsNav, "Downloads") })
             pair.Item1.SetResourceReference(Control.BackgroundProperty, pair.Item2 == page ? "SelectionBrush" : "SurfaceBrush");
         if (page == "Models") LoadEditor();
         if (page == "Logs") RefreshLogs();
         if (page == "Chat" && app.Server.IsReady) await EnsureChatAsync();
+        UpdateLogTimer();
     }
     private async void ChatClick(object sender, RoutedEventArgs e) => await NavigateAsync("Chat");
     private async void ModelsClick(object sender, RoutedEventArgs e) => await NavigateAsync("Models");
     private async void AppearanceClick(object sender, RoutedEventArgs e) => await NavigateAsync("Appearance");
     private async void LogsClick(object sender, RoutedEventArgs e) => await NavigateAsync("Logs");
-    private void HideClick(object sender, RoutedEventArgs e) { Hide(); ReleaseChat(); }
+    private void HideClick(object sender, RoutedEventArgs e) => HideToTray();
     private async void ExitClick(object sender, RoutedEventArgs e) => await app.ExitAsync();
     private async void StartClick(object sender, RoutedEventArgs e) => await StartSelectedAsync();
     private async void RestartClick(object sender, RoutedEventArgs e) => await StartSelectedAsync();
     private async void StopClick(object sender, RoutedEventArgs e) => await StopModelAsync();
     internal async Task StartSelectedAsync()
     {
-        if (Selected is null || app.Server.IsBusy) return;
+        if (app.IsUiTest) return;
+            if (Selected is null || app.Server.IsBusy) return;
         try
         {
             generation?.Cancel(); history.Clear(); ReleaseChat();
@@ -235,7 +246,8 @@ public partial class MainWindow : Window
     private Task SendThemeAsync()
     {
         var p = ThemeManager.Palette;
-        return ScriptAsync("applyTheme", new { window = p.Window, surface = p.Surface, raised = p.Raised, text = p.Text, muted = p.Muted, border = p.SubtleBorder, accent = ThemeManager.Accent, onAccent = ThemeCatalog.OnAccent(ThemeManager.Accent), font = app.Settings.UiFont == "Windows system" ? "Segoe UI" : app.Settings.UiFont });
+        string Brush(string name) { var c = ((SolidColorBrush)Application.Current.Resources[name]).Color; return $"#{c.R:X2}{c.G:X2}{c.B:X2}"; }
+        return ScriptAsync("applyTheme", new { window = Brush("WindowBrush"), surface = Brush("SurfaceBrush"), raised = Brush("RaisedBrush"), text = Brush("TextBrush"), muted = Brush("MutedBrush"), border = Brush("SubtleBorderBrush"), accent = Brush("AccentBrush"), accentText = Brush("AccentTextBrush"), onAccent = Brush("OnAccentBrush"), dark = ThemeManager.Dark, font = app.Settings.UiFont == "Windows system" ? "Segoe UI" : app.Settings.UiFont });
     }
     private Task RestoreChatAsync() => ScriptAsync("restoreMessages", history.Select(m => new { role = m.Role, content = m.Content }).ToArray());
     private Task NotifyChatStateAsync() => ScriptAsync("setReady", app.Server.IsReady);
@@ -250,20 +262,30 @@ public partial class MainWindow : Window
         try
         {
             using var doc = JsonDocument.Parse(e.WebMessageAsJson);
-            var command = doc.RootElement.GetProperty("type").GetString();
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String) return;
+            var command = type.GetString();
             if (command == "cancel") { generation?.Cancel(); return; }
             if (command == "clear") { if (!chatBusy) { history.Clear(); await RestoreChatAsync(); } return; }
             if (command != "send" || chatBusy || !app.Server.IsReady) return;
-            var text = doc.RootElement.GetProperty("text").GetString()?.Trim() ?? "";
+            if (!doc.RootElement.TryGetProperty("text", out var input) || input.ValueKind != JsonValueKind.String) return;
+            var text = input.GetString()?.Trim() ?? "";
             if (text.Length == 0 || text.Length > 24000) return;
+            int context = app.Server.ActiveProfile?.Context ?? 8192;
+            int output = Math.Clamp(context / 4, 128, 2048);
+            int budget = Math.Clamp((context - output - 256) * 2, 256, 100000);
+            if (text.Length > budget) { await ScriptAsync("showNotice", "This message is too long for the selected context. Shorten it or increase context in Models."); await ScriptAsync("setBusy", false); return; }
             chatBusy = true;
             generation = new CancellationTokenSource();
             var user = new ChatMessage("user", text);
             history.Add(user);
+            while (history.Count > 80 || history.Sum(m => m.Content.Length) > 160000) history.RemoveRange(0, Math.Min(2, history.Count - 1));
             await RestoreChatAsync(); await ScriptAsync("setBusy", true);
             try
             {
-                var messages = new[] { new ChatMessage("system", "You are a helpful local coding assistant. Give accurate, concise explanations and code. State uncertainty clearly.") }.Concat(history.TakeLast(20)).ToArray();
+                var recent = history.TakeLast(20).ToList();
+                while (recent.Count > 1 && recent.Sum(m => m.Content.Length) > budget) recent.RemoveAt(0);
+                while (recent.Count > 1 && recent[0].Role != "user") recent.RemoveAt(0);
+                var messages = new[] { new ChatMessage("system", "You are a helpful local coding assistant. Give accurate, concise explanations and code. State uncertainty clearly.") }.Concat(recent).ToArray();
                 var answer = await app.Server.ChatAsync(messages, generation.Token);
                 history.Add(new ChatMessage("assistant", answer));
             }

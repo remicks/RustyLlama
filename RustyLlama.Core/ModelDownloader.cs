@@ -1,0 +1,127 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+namespace RustyLlama;
+
+public sealed record DownloadProgress(long Received, long Total, string Stage)
+{
+    public double Percent => Total > 0 ? Math.Clamp(Received * 100d / Total, 0, 100) : 0;
+    public override string ToString() => $"{Stage} · {Percent:0.0}% · {Received / 1_000_000_000d:0.00} / {Total / 1_000_000_000d:0.00} GB";
+}
+public sealed class ModelDownloader : IDisposable
+{
+    private readonly HttpClient http;
+    private readonly SemaphoreSlim gate = new(1, 1);
+    public bool PartialFileRetained { get; private set; }
+    public ModelDownloader(HttpMessageHandler? handler = null) =>
+        http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
+    public static bool TrustedAddress(Uri uri) =>
+        uri.IsAbsoluteUri && uri.Scheme == "https" && uri.IsDefaultPort && string.IsNullOrEmpty(uri.UserInfo) &&
+        (uri.Host.Equals("huggingface.co", StringComparison.OrdinalIgnoreCase) ||
+         uri.Host.EndsWith(".huggingface.co", StringComparison.OrdinalIgnoreCase) ||
+         uri.Host.EndsWith(".hf.co", StringComparison.OrdinalIgnoreCase));
+    private static void ValidateOffer(ModelOffer offer)
+    {
+        if (!Regex.IsMatch(offer.Repository, @"^Qwen/[A-Za-z0-9._-]+$") || !Regex.IsMatch(offer.Revision, "^[a-f0-9]{40}$") ||
+            !Regex.IsMatch(offer.Sha256, "^[a-f0-9]{64}$") || offer.Bytes < 4 ||
+            !Regex.IsMatch(offer.FileName, @"^[A-Za-z0-9._-]+\.gguf$") || !TrustedAddress(offer.Download))
+            throw new ArgumentException("Invalid publisher model metadata.");
+    }
+    private async Task<HttpResponseMessage> OpenAsync(Uri uri, CancellationToken token)
+    {
+        for (int redirects = 0; redirects <= 5; redirects++)
+        {
+            if (!TrustedAddress(uri)) throw new InvalidOperationException("The download redirected outside the trusted HTTPS model hosts.");
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+            if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308)
+            {
+                var location = response.Headers.Location;
+                response.Dispose();
+                if (location is null) throw new IOException("Missing model download redirect.");
+                uri = location.IsAbsoluteUri ? location : new Uri(uri, location);
+                continue;
+            }
+            if (response.StatusCode != HttpStatusCode.OK) { var code = (int)response.StatusCode; response.Dispose(); throw new IOException($"Model download returned HTTP {code}. No profile was added."); }
+            return response;
+        }
+        throw new IOException("Too many model download redirects.");
+    }
+    public static async Task VerifyFileAsync(string path, ModelOffer offer, CancellationToken token)
+    {
+        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (file.Length != offer.Bytes) throw new IOException("The model size does not match its publisher metadata.");
+        var magic = new byte[4];
+        await file.ReadExactlyAsync(magic, token).ConfigureAwait(false);
+        if (Encoding.ASCII.GetString(magic) != "GGUF") throw new IOException("The downloaded file is not a GGUF model.");
+        file.Position = 0;
+        var hash = Convert.ToHexString(await SHA256.HashDataAsync(file, token).ConfigureAwait(false));
+        if (!hash.Equals(offer.Sha256, StringComparison.OrdinalIgnoreCase)) throw new IOException("Model SHA-256 verification failed. No profile was added.");
+    }
+    public async Task<string> DownloadAsync(ModelOffer offer, string folder, IProgress<DownloadProgress>? progress, CancellationToken token)
+    {
+        ValidateOffer(offer);
+        if (!await gate.WaitAsync(0, token).ConfigureAwait(false)) throw new InvalidOperationException("One model download is already in progress.");
+        string? partial = null;
+        PartialFileRetained = false;
+        try
+        {
+            if (!Path.IsPathFullyQualified(folder) || folder.StartsWith(@"\\", StringComparison.Ordinal)) throw new ArgumentException("Choose an absolute folder on a local drive.");
+            folder = Path.GetFullPath(folder);
+            Directory.CreateDirectory(folder);
+            var target = Path.Combine(folder, offer.FileName);
+            if (File.Exists(target))
+            {
+                progress?.Report(new(0, offer.Bytes, "Verifying existing file"));
+                await VerifyFileAsync(target, offer, token).ConfigureAwait(false);
+                progress?.Report(new(offer.Bytes, offer.Bytes, "Verified"));
+                return target;
+            }
+            var drive = new DriveInfo(Path.GetPathRoot(folder)!);
+            if (drive.AvailableFreeSpace < offer.Bytes + 536870912) throw new IOException("There is not enough free space for the model plus 512 MB of headroom.");
+            partial = target + "." + Guid.NewGuid().ToString("N") + ".partial";
+            using var response = await OpenAsync(offer.Download, token).ConfigureAwait(false);
+            if (response.Content.Headers.ContentLength is long size && size != offer.Bytes) throw new IOException("The server returned an unexpected model size.");
+            await using (var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
+            await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            using (var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+            {
+                long received = 0;
+                var buffer = new byte[131072];
+                var magic = new byte[4];
+                int magicBytes = 0;
+                var reportAt = Environment.TickCount64;
+                while (true)
+                {
+                    using var readTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    readTimeout.CancelAfter(TimeSpan.FromSeconds(60));
+                    int count = await input.ReadAsync(buffer, readTimeout.Token).ConfigureAwait(false);
+                    if (count == 0) break;
+                    if (magicBytes < 4) { int copy = Math.Min(4 - magicBytes, count); Array.Copy(buffer, 0, magic, magicBytes, copy); magicBytes += copy; }
+                    received += count;
+                    if (received > offer.Bytes) throw new IOException("The model download exceeded the expected size.");
+                    sha.AppendData(buffer, 0, count);
+                    await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+                    if (Environment.TickCount64 - reportAt >= 250) { progress?.Report(new(received, offer.Bytes, "Downloading and verifying")); reportAt = Environment.TickCount64; }
+                }
+                if (received != offer.Bytes || magicBytes != 4 || Encoding.ASCII.GetString(magic) != "GGUF") throw new IOException("The model download was truncated or is not a GGUF file.");
+                if (!Convert.ToHexString(sha.GetHashAndReset()).Equals(offer.Sha256, StringComparison.OrdinalIgnoreCase)) throw new IOException("Model SHA-256 verification failed. No profile was added.");
+                await output.FlushAsync(token).ConfigureAwait(false);
+            }
+            token.ThrowIfCancellationRequested();
+            File.Move(partial, target, false);
+            partial = null;
+            progress?.Report(new(offer.Bytes, offer.Bytes, "Verified"));
+            return target;
+        }
+        finally
+        {
+            if (partial is not null) { try { File.Delete(partial); } catch (IOException) { PartialFileRetained = true; } catch (UnauthorizedAccessException) { PartialFileRetained = true; } }
+            gate.Release();
+        }
+    }
+    public void Dispose() => http.Dispose();
+}

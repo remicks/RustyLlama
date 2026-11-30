@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using RustyLlama;
 
+if (args.Contains("-m")) { await FakeServer.RunAsync(args); return; }
 var root = Path.Combine(Path.GetTempPath(), "RustyLlama-tests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 int passed = 0;
@@ -16,6 +17,10 @@ try
     var settings = store.Load();
     store.Save(settings);
     Check(store.Load().Profiles[0].Id == settings.Profiles[0].Id, "Profile settings round trip");
+    settings.StartInTray = true; settings.MinimizeToTray = false; settings.CloseToTray = false; settings.AutoStartModel = true; settings.TrayNotifications = true;
+    store.Save(settings);
+    var restored = store.Load();
+    Check(restored.StartInTray && !restored.MinimizeToTray && !restored.CloseToTray && restored.AutoStartModel && restored.TrayNotifications, "Window and startup preferences persist independently");
     Console.WriteLine("Directory permission hardening available: " + new DirectoryInfo(root).GetAccessControl().AreAccessRulesProtected);
     var encrypted = ProtectedData.Protect(Encoding.UTF8.GetBytes("test-key"), null, DataProtectionScope.CurrentUser);
     Check(Encoding.UTF8.GetString(ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser)) == "test-key", "Windows user-bound API-key encryption round trip");
@@ -46,6 +51,8 @@ try
         using var status = JsonDocument.Parse(File.ReadAllText(store.StatusPath));
         Check(status.RootElement.GetProperty("protectedApiKey").ValueKind == JsonValueKind.Null, "Stopped state clears the API key");
     }
+    await DownloadTests.RunAsync(Path.Combine(root, "downloads"), Check);
+    await FakeServer.TestLifecycleAsync(Path.Combine(root, "fake-lifecycle"), Check);
     if (args.Contains("--integration"))
     {
         var actualStore = new ProfileStore(Path.Combine(root, "integration"));

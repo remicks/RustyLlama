@@ -1,9 +1,27 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Web.WebView2.Core;
 namespace RustyLlama;
 
 public partial class MainWindow
 {
     private Task? activeChatTask;
+    internal static readonly (string Key, string Label)[] ChatStyles =
+        [("bubbles", "Bubbles (text message)"), ("discord", "Discord"), ("classic", "Classic (document)"), ("compact", "Compact (IRC / terminal)")];
+    // Send times live beside the history (by reference) so ChatMessage stays exactly what the model API receives.
+    private readonly ConditionalWeakTable<ChatMessage, StrongBox<DateTime>> chatTimes = new();
+    private ChatMessage Stamp(ChatMessage message) { chatTimes.AddOrUpdate(message, new StrongBox<DateTime>(DateTime.Now)); return message; }
+    private void ReadChatView()
+    {
+        app.Settings.ChatStyle = ChatStyles[Math.Max(0, ChatStylePicker.SelectedIndex)].Key;
+        app.Settings.ChatDensity = ChatDensityPicker.SelectedIndex == 1 ? "compact" : "comfortable";
+        app.Settings.ChatTimestamps = ChatTimestampsSwitch.IsChecked == true;
+        app.Settings.ChatAvatars = ChatAvatarsSwitch.IsChecked == true;
+    }
+    private Task SendChatViewAsync() => ScriptAsync("applyChatView", new
+    {
+        style = app.Settings.ChatStyle, timestamps = app.Settings.ChatTimestamps, avatars = app.Settings.ChatAvatars, density = app.Settings.ChatDensity,
+        assistantName = app.Server.ActiveProfile?.Name is { Length: > 0 } name ? name : "Local assistant",
+    });
     private async void ChatMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (!ReferenceEquals(sender, web?.CoreWebView2) || !e.Source.StartsWith("https://rustyllama.local/", StringComparison.Ordinal)) return;
@@ -25,7 +43,7 @@ public partial class MainWindow
             if (command == "copy")
             {
                 if (text.Length > 1_048_576) return;
-                try { Clipboard.SetText(text); await ScriptAsync("showNotice", "Code copied."); }
+                try { Clipboard.SetText(text); await ScriptAsync("showNotice", "Copied."); }
                 catch (System.Runtime.InteropServices.COMException) { await ScriptAsync("showNotice", "Clipboard is busy. Try again."); }
                 return;
             }
@@ -49,7 +67,7 @@ public partial class MainWindow
         bool finished = false;
         if (draftText.Trim() == text) draftText = "";
         await ScriptAsync("acceptDraft", text);
-        history.Add(new ChatMessage("user", text));
+        history.Add(Stamp(new ChatMessage("user", text)));
         TrimHistory();
         await RestoreChatAsync();
         var progress = new Progress<string>(value => {
@@ -65,7 +83,7 @@ public partial class MainWindow
             while (recent.Count > 1 && recent[0].Role != "user") recent.RemoveAt(0);
             var messages = new[] { new ChatMessage("system", "You are a helpful local coding assistant. Give accurate, concise explanations and code. State uncertainty clearly. Use fenced code blocks for code.") }.Concat(recent).ToArray();
             var answer = await app.Server.ChatStreamAsync(messages, progress, requestCancellation.Token);
-            if (session == chatSession) history.Add(new ChatMessage("assistant", answer));
+            if (session == chatSession) history.Add(Stamp(new ChatMessage("assistant", answer)));
         }
         catch (OperationCanceledException) { notice = "Generation stopped. Any received text has been kept."; KeepPartial(); }
         catch (Exception ex) { notice = ex.Message; KeepPartial(); }
@@ -78,7 +96,7 @@ public partial class MainWindow
             await RestoreChatAsync();
             if (notice is not null && session == chatSession) await ScriptAsync("showNotice", notice);
         }
-        void KeepPartial() { if (session == chatSession && partialResponse.Length > 0) history.Add(new ChatMessage("assistant", partialResponse)); }
+        void KeepPartial() { if (session == chatSession && partialResponse.Length > 0) history.Add(Stamp(new ChatMessage("assistant", partialResponse))); }
     }
     private void TrimHistory()
     {

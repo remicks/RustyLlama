@@ -51,6 +51,15 @@ public sealed class Preferences
     public bool TrayNotifications { get; set; }
     public bool CheckUpdatesOnStart { get; set; } = true;
     public bool ShowInTaskbar { get; set; } = true;
+    public string ChatStyle { get; set; } = "bubbles";
+    public bool ChatTimestamps { get; set; } = true;
+    public bool ChatAvatars { get; set; } = true;
+    public string ChatDensity { get; set; } = "comfortable";
+    public bool SidebarEnabled { get; set; }
+    public bool SidebarReserveSpace { get; set; }
+    public string SidebarEdge { get; set; } = "Right";
+    public string SidebarMonitor { get; set; } = "Current";
+    public int SidebarWidth { get; set; } = 400;
     public DateTime LastUpdateCheck { get; set; }
     public bool RememberWindowSize { get; set; } = true;
     public double WindowWidth { get; set; } = 1120;

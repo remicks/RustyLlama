@@ -47,6 +47,7 @@ public partial class App : Application
             var restart = Item("Restart model", async () => await Window.StartSelectedAsync());
             var stop = Item("Stop model", async () => await Window.StopModelAsync());
             var gaming = Item("Gaming mode", async () => await Window.ToggleGamingModeAsync());
+            var sidebar = Item("Sidebar mode", () => Window.ToggleSidebar());
             trayMenu.Items.Add(new Separator());
             Item("Exit and stop model", async () => await ExitAsync());
             tray = new Forms.NotifyIcon { Text = "RustyLlama · Stopped", Icon = System.Drawing.SystemIcons.Application, Visible = true };
@@ -56,6 +57,7 @@ public partial class App : Application
                     start.IsEnabled = !Server.GamingMode && !Server.IsBusy && !Server.IsReady && Settings.Profiles.Count > 0;
                     restart.IsEnabled = !Server.GamingMode && !Server.IsBusy && Server.IsReady;
                     gaming.IsCheckable = true; gaming.IsChecked = Server.GamingMode;
+                    sidebar.IsCheckable = true; sidebar.IsChecked = Window.SidebarActive;
                     stop.IsEnabled = Server.ImageBusy || Server.State is "Ready" or "Starting";
                     trayMenu.IsOpen = true;
                 });

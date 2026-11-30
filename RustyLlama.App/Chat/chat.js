@@ -1,9 +1,21 @@
 'use strict';
 const promptBox=document.getElementById('prompt'),send=document.getElementById('send'),cancel=document.getElementById('cancel'),clear=document.getElementById('clear'),messages=document.getElementById('messages');
 const welcome=messages.firstElementChild.cloneNode(true);
-let ready=false,busy=false,liveBubble=null;
+let ready=false,busy=false,liveRow=null;
+const view={style:'bubbles',timestamps:true,avatars:true,density:'comfortable',assistantName:'Local assistant'};
+const styles=['bubbles','discord','classic','compact'];
 function post(data){window.chrome.webview.postMessage(data)}
 function applyTheme(theme){for(const key of ['window','surface','raised','text','muted','border','accent','accentText','onAccent'])document.documentElement.style.setProperty('--'+key,theme[key]);document.documentElement.style.colorScheme=theme.dark?'dark':'light';document.documentElement.style.fontFamily='"'+theme.font.replaceAll('"','')+'", "Segoe UI", sans-serif';}
+function applyChatView(options){
+  view.style=styles.includes(options.style)?options.style:'bubbles';
+  view.timestamps=options.timestamps!==false;view.avatars=options.avatars!==false;
+  view.density=options.density==='compact'?'compact':'comfortable';
+  view.assistantName=String(options.assistantName||'Local assistant').slice(0,60);
+  const body=document.body;body.dataset.style=view.style;
+  body.classList.toggle('no-time',!view.timestamps);body.classList.toggle('no-avatar',!view.avatars);body.classList.toggle('dense',view.density==='compact');
+  for(const row of messages.querySelectorAll('.message.assistant .name'))row.textContent=view.assistantName;
+  for(const row of messages.querySelectorAll('.message'))setHeader(row);
+}
 function highlight(code,text){
   if(text.length>100000){code.textContent=text;return;}
   const pattern=/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\n]*|#[^\n]*|\b(?:using|namespace|class|public|private|internal|static|async|await|return|new|if|else|for|foreach|while|try|catch|finally|throw|var|const|let|function|def|import|from|true|false|null|None|True|False|int|string|bool|void)\b|\b\d+(?:\.\d+)?\b/g;
@@ -33,17 +45,34 @@ function renderContent(bubble,text){
   }
   bubble.append(document.createTextNode(text.slice(cursor)));
 }
-function addMessage(role,text){
-  const row=document.createElement('article');row.className='message '+(role==='user'?'user':'assistant');
-  const label=document.createElement('div');label.className='role';label.textContent=role==='user'?'You':'Local assistant';
-  const bubble=document.createElement('div');bubble.className='bubble';
-  if(role==='user')bubble.textContent=text;else renderContent(bubble,text);
-  row.append(label,bubble);
-  if(role!=='user') { const use=document.createElement('button');use.className='image-prompt';use.textContent='Use as image prompt';use.type='button';use.addEventListener('click',()=>post({type:'imagePrompt',text:bubble.textContent}));row.append(use); }
-  messages.append(row);return bubble;
+function clock(value){const d=value?new Date(value):new Date();return isNaN(d)?'':d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});}
+function setHeader(row){
+  // Compact (IRC) style shows "[12:04] <you>"; other styles show the plain name and time.
+  const irc=view.style==='compact',name=row.querySelector('.name'),time=row.querySelector('time');
+  const base=row.classList.contains('user')?'You':view.assistantName;
+  name.textContent=irc?'<'+(row.classList.contains('user')?'you':base)+'>':base;
+  time.textContent=irc?'['+row.dataset.clock+']':row.dataset.clock;
 }
-function restoreMessages(items){liveBubble=null;messages.replaceChildren();if(!items.length)messages.append(welcome.cloneNode(true));for(const item of items)addMessage(item.role,item.content);messages.scrollTop=messages.scrollHeight;}
-function updateAssistant(text){if(!liveBubble)liveBubble=addMessage('assistant','');renderContent(liveBubble,text);messages.scrollTop=messages.scrollHeight;}
+function button(text,title,action){const b=document.createElement('button');b.type='button';b.className='action';b.textContent=text;b.title=title;b.addEventListener('click',action);return b;}
+function addMessage(role,text,time){
+  const user=role==='user',previous=messages.lastElementChild;
+  const row=document.createElement('article');row.className='message '+(user?'user':'assistant');row.dataset.clock=clock(time);
+  if(previous&&previous.classList.contains('message')&&previous.classList.contains(user?'user':'assistant'))row.classList.add('grouped');
+  const avatar=document.createElement('div');avatar.className='avatar';avatar.setAttribute('aria-hidden','true');
+  if(user)avatar.textContent='You';else{const img=document.createElement('img');img.src='llama.png';img.alt='';avatar.append(img);}
+  const content=document.createElement('div');content.className='content';
+  const header=document.createElement('header');const name=document.createElement('span');name.className='name';const stamp=document.createElement('time');header.append(name,stamp);
+  const bubble=document.createElement('div');bubble.className='bubble';
+  if(user)bubble.textContent=text;else renderContent(bubble,text);
+  row.rawText=text;
+  const actions=document.createElement('div');actions.className='actions';
+  actions.append(button('Copy','Copy this message',()=>post({type:'copy',text:row.rawText})));
+  if(!user)actions.append(button('Use as image prompt','Send this reply to the image studio',()=>post({type:'imagePrompt',text:row.rawText})));
+  content.append(header,bubble,actions);row.append(avatar,content);setHeader(row);
+  messages.append(row);return row;
+}
+function restoreMessages(items){liveRow=null;messages.replaceChildren();if(!items.length)messages.append(welcome.cloneNode(true));for(const item of items)addMessage(item.role,item.content,item.time);messages.scrollTop=messages.scrollHeight;}
+function updateAssistant(text){if(!liveRow)liveRow=addMessage('assistant','');liveRow.rawText=text;renderContent(liveRow.querySelector('.bubble'),text);messages.scrollTop=messages.scrollHeight;}
 function setDraft(text){if(promptBox.value!==text)promptBox.value=text;}
 function acceptDraft(text){if(promptBox.value.trim()===text){promptBox.value='';post({type:'draft',text:''});}}
 function setReady(value){ready=value;updateControls()}
@@ -54,3 +83,4 @@ function submit(){const text=promptBox.value.trim();if(!text||!ready||busy)retur
 promptBox.addEventListener('input',()=>post({type:'draft',text:promptBox.value}));
 send.addEventListener('click',submit);promptBox.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();submit()}});
 cancel.addEventListener('click',()=>post({type:'cancel'}));clear.addEventListener('click',()=>{showNotice('');post({type:'clear'})});updateControls();
+applyChatView(view);

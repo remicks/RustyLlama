@@ -36,6 +36,9 @@ public partial class MainWindow : Window
         ModePicker.SelectedItem = app.Settings.ThemeMode;
         ThemePicker.SelectedItem = app.Settings.AccentName;
         FontPicker.SelectedItem = FontCatalog.Normalize(app.Settings.UiFont);
+        ChatStylePicker.ItemsSource = ChatStyles.Select(s => s.Label).ToArray(); ChatStylePicker.SelectedIndex = Math.Max(0, Array.FindIndex(ChatStyles, s => s.Key == app.Settings.ChatStyle));
+        ChatDensityPicker.ItemsSource = new[] { "Comfortable", "Compact" }; ChatDensityPicker.SelectedIndex = app.Settings.ChatDensity == "compact" ? 1 : 0;
+        ChatTimestampsSwitch.IsChecked = app.Settings.ChatTimestamps; ChatAvatarsSwitch.IsChecked = app.Settings.ChatAvatars;
         CustomAccent.Text = app.Settings.CustomAccent;
         try
         {
@@ -51,7 +54,7 @@ public partial class MainWindow : Window
         app.Server.Changed += ServerChanged;
         app.Server.TelemetryChanged += TokensChanged;
         app.Server.Performance.Changed += PerformanceChanged;
-        SourceInitialized += (_, _) => ThemeManager.TitleBar(this);
+        SourceInitialized += (_, _) => { ThemeManager.TitleBar(this); InitializeSidebar(); };
         Closing += ClosingWindow;
         StateChanged += (_, _) => { if (WindowState == WindowState.Minimized && (app.Settings.MinimizeToTray || !app.Settings.ShowInTaskbar)) HideToTray(); };
         logTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -76,7 +79,7 @@ public partial class MainWindow : Window
             if (app.Settings.CloseToTray) HideToTray();
             else _ = app.ExitAsync();
         }
-        else { SystemEvents.UserPreferenceChanged -= WindowsPreferenceChanged; app.Server.Changed -= ServerChanged; app.Server.TelemetryChanged -= TokensChanged; app.Server.Performance.Changed -= PerformanceChanged; }
+        else { DisposeSidebar(); SystemEvents.UserPreferenceChanged -= WindowsPreferenceChanged; app.Server.Changed -= ServerChanged; app.Server.TelemetryChanged -= TokensChanged; app.Server.Performance.Changed -= PerformanceChanged; }
     }
     internal void ReleaseChat(bool cancelRequest = true)
     {
@@ -117,6 +120,7 @@ public partial class MainWindow : Window
         PageSubtitle.Text = page switch { "Chat" => "A dedicated space for your local coding assistant.", "Images" => "Create images with your local GPU or CPU.", "Updates" => "Release checks and verified-download groundwork.", "Models" => "Keep your local models and runtimes in one place.", "Appearance" => "A familiar look, shared with Rusty's PC Toolkit.", "Settings" => "Choose how RustyLlama runs in the background.", "Downloads" => "Verified downloads from the official publisher.", "Performance" => "Session measurements for your in-app requests.", _ => "See what your local runtime is doing." };
         foreach (var pair in new[] { (ChatNav, "Chat"), (ModelsNav, "Models"), (AppearanceNav, "Appearance"), (LogsNav, "Logs"), (SettingsNav, "Settings"), (DownloadsNav, "Downloads"), (PerformanceNav, "Performance"), (ImagesNav, "Images"), (UpdatesNav, "Updates") })
             pair.Item1.SetResourceReference(Control.BackgroundProperty, pair.Item2 == page ? "SelectionBrush" : "SurfaceBrush");
+        SyncSidebarPage();
         if (page == "Models") LoadEditor();
         if (page == "Logs") RefreshLogs();
         if (page == "Performance") RefreshPerformance();
@@ -203,7 +207,8 @@ public partial class MainWindow : Window
         app.Settings.AccentName = ThemePicker.SelectedItem as string ?? "Midnight Purple";
         app.Settings.CustomAccent = ThemeCatalog.NormalizeHex(CustomAccent.Text);
         app.Settings.UiFont = FontPicker.SelectedItem as string ?? "Barlow";
-        ThemeManager.Apply(app.Settings); app.Save(); await SendThemeAsync();
+        ReadChatView();
+        ThemeManager.Apply(app.Settings); app.Save(); await SendThemeAsync(); await SendChatViewAsync();
     }
     private void StartupClick(object sender, RoutedEventArgs e)
     {
@@ -247,7 +252,7 @@ public partial class MainWindow : Window
                 if (!ReferenceEquals(web, view)) return;
                 if (!e.IsSuccess) { ChatError.Text = "Chat could not load: " + e.WebErrorStatus; return; }
                 ChatPlaceholder.Visibility = Visibility.Collapsed;
-                await SendThemeAsync(); await RestoreChatAsync(); await NotifyChatStateAsync();
+                await SendThemeAsync(); await SendChatViewAsync(); await RestoreChatAsync(); await NotifyChatStateAsync();
             };
             view.Source = new Uri("https://rustyllama.local/index.html");
         }
@@ -264,7 +269,7 @@ public partial class MainWindow : Window
     }
     private async Task RestoreChatAsync()
     {
-        await ScriptAsync("restoreMessages", history.Select(m => new { role = m.Role, content = m.Content }).ToArray());
+        await ScriptAsync("restoreMessages", history.Select(m => new { role = m.Role, content = m.Content, time = chatTimes.TryGetValue(m, out var t) ? t.Value.ToString("o") : null }).ToArray());
         if (partialResponse.Length > 0) await ScriptAsync("updateAssistant", partialResponse);
         await ScriptAsync("setDraft", draftText);
         await ScriptAsync("setBusy", chatBusy);

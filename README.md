@@ -1,6 +1,6 @@
 # RustyLlama
 
-Version **0.1.6** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **0.1.7** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
 ## First run
 
@@ -34,7 +34,11 @@ Install a current trusted **stable-diffusion.cpp** Windows Vulkan runtime from [
 
 Single-click the tray icon to show/hide the window; right-click for commands. The tray llama is white while idle (dimmed when no model is loaded), full colour while busy (loading, processing, generating or making an image) and red after a failure. Startup, start-in-tray, minimize/close behavior, showing or hiding the taskbar button (when hidden, minimizing always goes to the tray), exit confirmation, notifications and size memory are configurable. Gaming mode persists across app restarts, stops owned inference and blocks starts until disabled; disabling it does not auto-load a model. Hiding to tray preserves drafts and lets streamed chat finish.
 
-Chat supports streamed text, inert fenced code blocks, basic highlighting and copy-code buttons. Generated content never executes commands, HTML or scripts. Rejected prompts preserve the draft. Chat stays in bounded session memory and clears on model restart/app exit. WebView2 maintains normal local browser data. No conversation export or attachments are provided.
+Chat supports streamed text, inert fenced code blocks, basic highlighting and copy-code buttons. Every message has a **Copy** button (a reply that is still streaming copies what has arrived so far). In **Appearance > Chat**, choose a conversation style — **Bubbles** (text-message style), **Discord**, **Classic** (full-width document blocks) or **Compact** (IRC/terminal lines) — plus message times, avatars and comfortable or compact spacing.
+
+**Sidebar mode** docks RustyLlama to the left or right edge of a screen as a narrow, full-height, always-on-top panel with a page picker in place of the left navigation. Turn it on with **Sidebar mode** at the top of the window or from the tray menu, and return with **Full window** (your normal window size and position come back). In **Settings > Sidebar mode** choose the edge, display, width (360–480, scaled for DPI and never more than half the screen) and whether to **reserve desktop space** so maximized apps leave room (off by default; uses the Windows appbar service for this window only, released when hidden or minimized). Ported from Rusty's PC Toolkit.
+
+Generated chat content never executes commands, HTML or scripts. Generated content never executes commands, HTML or scripts. Rejected prompts preserve the draft. Chat stays in bounded session memory and clears on model restart/app exit. WebView2 maintains normal local browser data. No conversation export or attachments are provided.
 
 In-app and tray hover show sampled token speed/count/activity and the last runtime timing, including external coding clients on the owned server. Unsupported telemetry is labeled unavailable. Performance retains the last 200 **in-app** request measurements in memory: model, compute, context, outcome, generation speed, first-token latency, total elapsed time and process working-set RAM at completion. RAM is not GPU VRAM or a peak; missing readings remain unavailable. Clear history at any time.
 

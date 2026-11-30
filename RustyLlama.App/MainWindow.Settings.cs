@@ -33,7 +33,7 @@ public partial class MainWindow
     }
     internal void SaveWindowSize()
     {
-        if (!app.Settings.RememberWindowSize) return;
+        if (!app.Settings.RememberWindowSize || app.Settings.SidebarEnabled) return; // the docked size is not the window size to remember
         var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
         if (double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height) && bounds.Width >= MinWidth && bounds.Height >= MinHeight)
         {
@@ -210,6 +210,21 @@ public partial class MainWindow
         app.Settings.MinimizeToTray = savedMinimize; Reveal();
         TaskbarSwitch.IsChecked = true; SaveSettingsClick(this, new RoutedEventArgs());
         if (!ShowInTaskbar || !app.Store.Load().ShowInTaskbar) throw new InvalidOperationException("Restoring the taskbar button failed.");
+        Reveal(); WindowState = WindowState.Normal; Width = 1000; Height = 700; await Task.Delay(50);
+        var fullWidth = ActualWidth;
+        SetSidebar(true); await Task.Delay(400);
+        if (NavPane.Visibility == Visibility.Visible || SidebarBar.Visibility != Visibility.Visible || ActualWidth > 520 || !Topmost || !app.Store.Load().SidebarEnabled)
+            throw new InvalidOperationException($"Entering sidebar mode failed (width {ActualWidth}, topmost {Topmost}). {SidebarStatus.Text}");
+        if (SystemParameters.WorkArea.Height - ActualHeight > 40) throw new InvalidOperationException("Sidebar is not full height: " + ActualHeight);
+        SaveUiSnapshot("sidebar-chat.png");
+        SidebarPagePicker.SelectedIndex = Array.FindIndex(SidebarPages, p => p.Key == "Settings"); await Task.Delay(20);
+        SaveUiSnapshot("sidebar-settings.png");
+        if (currentPage != "Settings") throw new InvalidOperationException("Sidebar page picker did not navigate.");
+        await NavigateAsync("Chat");
+        if (SidebarPagePicker.SelectedIndex != 0) throw new InvalidOperationException("Sidebar page picker did not follow navigation.");
+        SetSidebar(false); await Task.Delay(400);
+        if (NavPane.Visibility != Visibility.Visible || Math.Abs(ActualWidth - fullWidth) > 2 || app.Store.Load().SidebarEnabled)
+            throw new InvalidOperationException($"Leaving sidebar mode did not restore the window ({ActualWidth} vs {fullWidth}).");
         Reveal(); ToggleFromTray(); if (IsVisible) throw new InvalidOperationException("Tray click did not hide the window.");
         ToggleFromTray(); if (!IsVisible) throw new InvalidOperationException("Tray click did not show the window.");
         app.Settings.MinimizeToTray = true; WindowState = WindowState.Minimized; await Task.Delay(20);

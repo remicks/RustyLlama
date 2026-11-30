@@ -36,8 +36,23 @@ public partial class MainWindow
             Reveal(); await EnsureChatAsync();
             await Wait(() => Js("document.querySelector('.assistant .bubble')?.textContent==='Simulated streamed response.' && !busy"), "reopened stream restoration");
             await ScriptAsync("restoreMessages", new[] { new { role = "assistant", content = "```html\n<img src=x onerror=alert(1)>\n```\n<script>alert(2)</script>" } });
-            if (!await Js("document.querySelectorAll('#messages img,#messages script').length===0 && document.querySelector('code').textContent.includes('<img') && document.querySelector('.code-bar button').textContent==='Copy code'")) throw new InvalidOperationException("Code rendering is not inert or copy controls are missing.");
+            if (!await Js("document.querySelectorAll('#messages .bubble img,#messages script').length===0 && document.querySelectorAll('#messages .avatar img').length===1 && document.querySelector('code').textContent.includes('<img') && document.querySelector('.code-bar button').textContent==='Copy code'")) throw new InvalidOperationException("Code rendering is not inert or copy controls are missing.");
             await RestoreChatAsync();
+            if (!await Js("document.querySelectorAll('.message').length===2 && document.querySelectorAll('.message .actions .action').length===3 && document.querySelector('.message.user time').textContent.length>0"))
+                throw new InvalidOperationException("Messages are missing copy buttons or times.");
+            foreach (var (key, _) in ChatStyles)
+            {
+                app.Settings.ChatStyle = key; await SendChatViewAsync();
+                if (!await Js($"document.body.dataset.style==='{key}' && getComputedStyle(document.querySelector('.message.user .bubble')).display!=='none'")) throw new InvalidOperationException("Chat style did not apply: " + key);
+            }
+            if (!await Js("document.querySelector('.message.user .name').textContent==='<you>' && /^\\[.+\\]$/.test(document.querySelector('.message.user time').textContent)")) throw new InvalidOperationException("Compact style header failed.");
+            app.Settings.ChatStyle = "bubbles"; app.Settings.ChatTimestamps = false; app.Settings.ChatAvatars = false; await SendChatViewAsync();
+            if (!await Js("getComputedStyle(document.querySelector('time')).display==='none' && getComputedStyle(document.querySelector('.avatar')).display==='none' && document.querySelector('.message.assistant .name').textContent==='Simulated UI test'"))
+                throw new InvalidOperationException("Chat time/avatar options or assistant name failed.");
+            app.Settings.ChatTimestamps = true; app.Settings.ChatAvatars = true; await SendChatViewAsync();
+            Clipboard.Clear();
+            await web!.CoreWebView2.ExecuteScriptAsync("document.querySelector('.message.assistant .action').click()");
+            await Wait(() => Task.FromResult(Clipboard.ContainsText() && Clipboard.GetText() == "Simulated streamed response."), "per-message copy");
             await NavigateAsync("Performance");
             if (PerformanceRows.Items.Count != 1) throw new InvalidOperationException("Streaming performance record was not displayed.");
             await ToggleGamingModeAsync(false);

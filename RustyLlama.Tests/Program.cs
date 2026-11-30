@@ -59,6 +59,7 @@ try
     await StreamingTests.RunAsync(Check);
     await ImageTests.RunAsync(Path.Combine(root, "images"), Check);
     await UpdateTests.RunAsync(Path.Combine(root, "updates"), Check);
+    LayoutTests.Run(Path.Combine(root, "layout"), Check);
     await FakeServer.TestLifecycleAsync(Path.Combine(root, "fake-lifecycle"), Check);
     if (args.Contains("--integration"))
     {

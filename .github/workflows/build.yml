@@ -23,5 +23,5 @@ jobs:
         run: ./Build-Release.ps1
       - uses: actions/upload-artifact@v6
         with:
-          name: RustyLlama-0.1.6-win-x64
+          name: RustyLlama-0.1.7-win-x64
           path: artifacts/*.zip

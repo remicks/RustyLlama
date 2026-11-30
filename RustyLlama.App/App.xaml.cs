@@ -28,7 +28,7 @@ public partial class App : Application
             if (uiTest && (dataIndex < 0 || dataIndex + 1 >= e.Args.Length)) throw new ArgumentException("UI-only tests require an isolated --data-dir.");
             Store = new ProfileStore(dataIndex >= 0 && dataIndex + 1 < e.Args.Length ? Path.GetFullPath(e.Args[dataIndex + 1]) : null);
             Settings = Store.Load();
-            Server = new ModelServer(Store);
+            Server = new ModelServer(Store, Settings.GamingMode);
             ThemeManager.Apply(Settings);
             Window = new MainWindow(this);
             MainWindow = Window;
@@ -38,14 +38,16 @@ public partial class App : Application
             var start = Item("Start selected model", async () => await Window.StartSelectedAsync());
             var restart = Item("Restart model", async () => await Window.StartSelectedAsync());
             var stop = Item("Stop model", async () => await Window.StopModelAsync());
+            var gaming = Item("Gaming mode", async () => await Window.ToggleGamingModeAsync());
             trayMenu.Items.Add(new Separator());
             Item("Exit and stop model", async () => await ExitAsync());
             tray = new Forms.NotifyIcon { Text = "RustyLlama · Stopped", Icon = System.Drawing.SystemIcons.Application, Visible = true };
             tray.MouseUp += (_, args) => {
                 if (args.Button == Forms.MouseButtons.Left) Dispatcher.Invoke(() => { trayMenu.IsOpen = false; Window.ToggleFromTray(); });
                 if (args.Button == Forms.MouseButtons.Right) Dispatcher.Invoke(() => {
-                    start.IsEnabled = !Server.IsBusy && !Server.IsReady && Settings.Profiles.Count > 0;
-                    restart.IsEnabled = !Server.IsBusy && Server.IsReady;
+                    start.IsEnabled = !Server.GamingMode && !Server.IsBusy && !Server.IsReady && Settings.Profiles.Count > 0;
+                    restart.IsEnabled = !Server.GamingMode && !Server.IsBusy && Server.IsReady;
+                    gaming.IsCheckable = true; gaming.IsChecked = Server.GamingMode;
                     stop.IsEnabled = Server.State is "Ready" or "Starting";
                     trayMenu.IsOpen = true;
                 });
@@ -54,13 +56,14 @@ public partial class App : Application
             Server.Changed += TrayStateChanged;
             Server.TelemetryChanged += TrayTokensChanged;
             RefreshTrayIcon();
+            TrayTokensChanged();
             Server.Changed += TrayTokensChanged;
             SessionEnding += async (_, _) => await ExitAsync(true);
             if (!e.Args.Contains("--tray") && !Settings.StartInTray || uiTest) Window.Reveal();
-            if (Settings.AutoStartModel && !uiTest && !e.Args.Contains("--smoke-test")) _ = Window.StartSelectedAsync();
+            if (Settings.AutoStartModel && !Settings.GamingMode && !uiTest && !e.Args.Contains("--smoke-test")) _ = Window.StartSelectedAsync();
             if (uiTest)
                 Dispatcher.BeginInvoke(async () => {
-                    try { await Window.RunUiTestAsync(); File.WriteAllText(Path.Combine(Store.Folder, "ui-result.txt"), "PASS: all palettes, settings persistence, tray toggle, minimize/close behavior, app/tray icons. No model loaded."); }
+                    try { await Window.RunUiTestAsync(); File.WriteAllText(Path.Combine(Store.Folder, "ui-result.txt"), "PASS: themes, tray/window behavior, rejected drafts, streaming while hidden, safe code blocks, performance history and Gaming mode. Simulated backend only; no model loaded."); }
                     catch (Exception ex) { File.WriteAllText(Path.Combine(Store.Folder, "ui-result.txt"), "FAIL: " + ex); }
                     finally { await ExitAsync(true); }
                 });
@@ -101,7 +104,7 @@ public partial class App : Application
             tray?.ShowBalloonTip(3000, "RustyLlama - " + Server.State, Server.Detail, Forms.ToolTipIcon.Info);
     });
     private void TrayTokensChanged() => Dispatcher.BeginInvoke(() => {
-        if (tray is not null && !exiting) tray.Text = Server.IsReady ? Server.Tokens.Tooltip : "RustyLlama | " + Server.State;
+        if (tray is not null && !exiting) tray.Text = Server.GamingMode ? "RustyLlama | Gaming mode - model starts paused" : Server.IsReady ? Server.Tokens.Tooltip : "RustyLlama | " + Server.State;
     });
     internal async Task ExitAsync(bool force = false)
     {

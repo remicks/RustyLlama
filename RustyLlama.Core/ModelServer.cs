@@ -31,8 +31,16 @@ public sealed partial class ModelServer : IAsyncDisposable
     public ModelProfile? ActiveProfile { get; private set; }
     public bool IsReady => State == "Ready";
     public bool IsBusy => State is "Starting" or "Stopping";
+    private int gamingMode;
+    public bool GamingMode => Volatile.Read(ref gamingMode) != 0;
     public string LogText => string.Join(Environment.NewLine, logs);
-    public ModelServer(ProfileStore store) { this.store = store; WriteStatus(); }
+    public ModelServer(ProfileStore store, bool gamingMode = false) { this.store = store; this.gamingMode = gamingMode ? 1 : 0; WriteStatus(); }
+    public async Task SetGamingModeAsync(bool enabled)
+    {
+        Interlocked.Exchange(ref gamingMode, enabled ? 1 : 0);
+        if (enabled) await StopAsync();
+        else { WriteStatus(); Changed?.Invoke(); }
+    }
     private void CaptureRuntimeOutput(Process owner, string line)
     {
         // Verbose startup verifies offload. Request/token output can contain
@@ -62,7 +70,7 @@ public sealed partial class ModelServer : IAsyncDisposable
     private void WriteStatus()
     {
         ProfileStore.WriteAtomic(store.StatusPath, JsonSerializer.Serialize(new {
-            app = "RustyLlama", version = "0.1.2", state = State, detail = Detail, compute = Compute,
+            app = "RustyLlama", version = "0.1.3", state = State, detail = GamingMode ? "Gaming mode is on. Turn it off to start a model." : Detail, compute = Compute, gamingMode = GamingMode,
             endpoint = IsReady ? Endpoint : null,
             protectedApiKey = IsReady ? Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(apiKey), null, DataProtectionScope.CurrentUser)) : null,
             model = ActiveProfile?.Name, processId = process is { HasExited: false } ? process.Id : (int?)null,
@@ -98,10 +106,12 @@ public sealed partial class ModelServer : IAsyncDisposable
     }
     public async Task StartAsync(ModelProfile profile)
     {
+        if (GamingMode) throw new InvalidOperationException("Turn off Gaming mode before starting a model.");
         await gate.WaitAsync();
         try
         {
             await StopInternalAsync();
+            if (GamingMode) throw new InvalidOperationException("Turn off Gaming mode before starting a model.");
             profile.Validate();
             // A busy port is an error, never an invitation to attach to or terminate somebody else's service.
             var listener = new TcpListener(IPAddress.Loopback, profile.Port);
@@ -184,26 +194,6 @@ public sealed partial class ModelServer : IAsyncDisposable
         else { job?.Dispose(); job = null; }
         Endpoint = ""; apiKey = ""; Compute = "Not running"; ActiveProfile = null;
         telemetry.Reset("Stopped"); TelemetryChanged?.Invoke();
-    }
-    public async Task<string> ChatAsync(IReadOnlyList<ChatMessage> messages, CancellationToken token)
-    {
-        if (!IsReady) throw new InvalidOperationException("Start a model before sending a message.");
-        var owner = process;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromMinutes(5));
-        using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint + "/v1/chat/completions");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-        var outputLimit = Math.Clamp((ActiveProfile?.Context ?? 8192) / 4, 128, 2048);
-        var body = new { messages = messages.Select(m => new { role = m.Role, content = m.Content }), max_tokens = outputLimit, temperature = 0.3, stream = false };
-        request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
-        using var response = await http.SendAsync(request, timeout.Token);
-        var text = await response.Content.ReadAsStringAsync(timeout.Token);
-        if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Local model returned HTTP {(int)response.StatusCode}. The context may be full; clear chat and retry.");
-        using var json = JsonDocument.Parse(text);
-        if (ReferenceEquals(process, owner) && IsReady && json.RootElement.TryGetProperty("timings", out var timing) && timing.ValueKind == JsonValueKind.Object &&
-            timing.TryGetProperty("predicted_n", out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var count) &&
-            timing.TryGetProperty("predicted_per_second", out var speed) && speed.ValueKind == JsonValueKind.Number && speed.TryGetDouble(out var rate) && telemetry.Complete(count, rate)) TelemetryChanged?.Invoke();
-        return json.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? "";
     }
     public async ValueTask DisposeAsync() { await StopAsync(); http.Dispose(); }
 }

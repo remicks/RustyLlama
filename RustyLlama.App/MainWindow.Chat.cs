@@ -1,0 +1,86 @@
+using Microsoft.Web.WebView2.Core;
+namespace RustyLlama;
+
+public partial class MainWindow
+{
+    private Task? activeChatTask;
+    private async void ChatMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if (!ReferenceEquals(sender, web?.CoreWebView2) || !e.Source.StartsWith("https://rustyllama.local/", StringComparison.Ordinal)) return;
+        try
+        {
+            using var doc = JsonDocument.Parse(e.WebMessageAsJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String) return;
+            var command = type.GetString();
+            if (command == "cancel") { generation?.Cancel(); return; }
+            if (command == "clear") { if (!chatBusy) { history.Clear(); partialResponse = ""; await RestoreChatAsync(); } return; }
+            if (!doc.RootElement.TryGetProperty("text", out var input) || input.ValueKind != JsonValueKind.String) return;
+            var text = input.GetString() ?? "";
+            if (command == "draft") { if (text.Length <= 24000) draftText = text; return; }
+            if (command == "copy")
+            {
+                if (text.Length > 1_048_576) return;
+                try { Clipboard.SetText(text); await ScriptAsync("showNotice", "Code copied."); }
+                catch (System.Runtime.InteropServices.COMException) { await ScriptAsync("showNotice", "Clipboard is busy. Try again."); }
+                return;
+            }
+            if (command == "send" && !chatBusy) { activeChatTask = SubmitChatAsync(text.Trim()); await activeChatTask; }
+        }
+        catch (JsonException) { }
+    }
+    private async Task SubmitChatAsync(string text)
+    {
+        if (chatBusy) return;
+        if (!app.Server.IsReady || app.Server.GamingMode)
+        { await ScriptAsync("showNotice", "Turn off Gaming mode and start a model before sending."); await ScriptAsync("setBusy", false); return; }
+        int context = app.Server.ActiveProfile?.Context ?? 8192;
+        int output = Math.Clamp(context / 4, 128, 2048);
+        int budget = Math.Clamp((context - output - 256) * 2, 256, 100000);
+        if (text.Length == 0 || text.Length > 24000 || text.Length > budget)
+        { await ScriptAsync("showNotice", "This message is too long for the selected context. Your draft has been kept; shorten it or increase context in Models."); await ScriptAsync("setBusy", false); return; }
+        chatBusy = true; partialResponse = "";
+        var session = chatSession;
+        var requestCancellation = new CancellationTokenSource(); generation = requestCancellation;
+        bool finished = false;
+        if (draftText.Trim() == text) draftText = "";
+        await ScriptAsync("acceptDraft", text);
+        history.Add(new ChatMessage("user", text));
+        TrimHistory();
+        await RestoreChatAsync();
+        var progress = new Progress<string>(value => {
+            if (finished || session != chatSession) return;
+            partialResponse = value;
+            if (IsVisible) _ = ScriptAsync("updateAssistant", value);
+        });
+        string? notice = null;
+        try
+        {
+            var recent = history.TakeLast(20).ToList();
+            while (recent.Count > 1 && recent.Sum(m => m.Content.Length) > budget) recent.RemoveAt(0);
+            while (recent.Count > 1 && recent[0].Role != "user") recent.RemoveAt(0);
+            var messages = new[] { new ChatMessage("system", "You are a helpful local coding assistant. Give accurate, concise explanations and code. State uncertainty clearly. Use fenced code blocks for code.") }.Concat(recent).ToArray();
+            var answer = await app.Server.ChatStreamAsync(messages, progress, requestCancellation.Token);
+            if (session == chatSession) history.Add(new ChatMessage("assistant", answer));
+        }
+        catch (OperationCanceledException) { notice = "Generation stopped. Any received text has been kept."; KeepPartial(); }
+        catch (Exception ex) { notice = ex.Message; KeepPartial(); }
+        finally
+        {
+            finished = true; requestCancellation.Dispose();
+            if (ReferenceEquals(generation, requestCancellation)) generation = null;
+            chatBusy = false;
+            if (session == chatSession) { partialResponse = ""; TrimHistory(); }
+            await RestoreChatAsync();
+            if (notice is not null && session == chatSession) await ScriptAsync("showNotice", notice);
+        }
+        void KeepPartial() { if (session == chatSession && partialResponse.Length > 0) history.Add(new ChatMessage("assistant", partialResponse)); }
+    }
+    private void TrimHistory()
+    {
+        while (history.Count > 80 || history.Sum(m => m.Content.Length) > 160000)
+        {
+            if (history.Count <= 1) break;
+            history.RemoveRange(0, Math.Min(2, history.Count - 1));
+        }
+    }
+}

@@ -44,6 +44,7 @@ public sealed class Preferences
     public bool MinimizeToTray { get; set; } = true;
     public bool CloseToTray { get; set; } = true;
     public bool AutoStartModel { get; set; }
+    public bool GamingMode { get; set; }
     public bool ConfirmExit { get; set; } = true;
     public bool TrayNotifications { get; set; }
     public bool RememberWindowSize { get; set; } = true;

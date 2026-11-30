@@ -53,6 +53,7 @@ try
     }
     await DownloadTests.RunAsync(Path.Combine(root, "downloads"), Check);
     TelemetryTests.Run(Check);
+    await StreamingTests.RunAsync(Check);
     await FakeServer.TestLifecycleAsync(Path.Combine(root, "fake-lifecycle"), Check);
     if (args.Contains("--integration"))
     {

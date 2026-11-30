@@ -1,6 +1,6 @@
 # RustyLlama
 
-A lightweight Windows tray manager for local language models. Version **0.1.2**.
+A lightweight Windows tray manager for local language models. Version **0.1.3**.
 
 ## Features
 
@@ -16,6 +16,9 @@ A lightweight Windows tray manager for local language models. Version **0.1.2**.
 - Consistent themed backgrounds, text, controls, progress bars, and embedded chat.
 - Official Qwen model catalog with cancellable downloads, pinned publisher revisions, exact sizes, GGUF checks, and SHA-256 verification before adding a profile.
 - In-app and tray-hover generation speed, current token count, activity phase, and the last response's speed for both embedded chat and external coding clients.
+- Streaming embedded chat with inert fenced code blocks, basic syntax highlighting, and copy-code buttons. Hiding to tray preserves drafts and lets an active response finish.
+- Persistent Gaming mode stops only this app's owned runtime and blocks all model starts until explicitly disabled. Disabling it does not automatically load a model.
+- Session-only performance history for the last 200 in-app requests, including model/runtime/context, outcome, token speed, time to first token, total elapsed time, and process RAM at completion. Clear it at any time; no prompts or replies are recorded in these measurements.
 
 ## Run
 
@@ -28,6 +31,10 @@ Select the runtime's GPU device name (for example Vulkan0) in Models. Vulkan req
 The model runtime and model weights are not bundled. This app does not download or execute new model runtimes automatically.
 
 Requires Windows 10/11 x64 and the Microsoft Edge WebView2 Evergreen Runtime. The self-contained portable build includes .NET; the framework-dependent build requires .NET 10 Desktop Runtime. Use **Stop** or **Exit and stop model** to release model resources. Automatic model startup is off by default.
+
+**Gaming mode** is available in the sidebar and tray menu. Enabling it asks before interrupting a running model, releases its resources, and persists the pause across app restarts. It cannot stop independently launched servers. Turn it off, then press Start when you want the model again. This is a model-resource control; it does not detect games or change game/system settings.
+
+The **Performance** page compares your in-app request measurements across model switches. First-token latency includes prompt/queue time; buffered runtimes show it as unavailable. Process RAM is not dedicated GPU VRAM and is measured at completion, not as a peak. Sampled/observed rates are labeled. External coding clients continue to update the live token display but are not included in request history. History and chat drafts stay in memory and clear on app exit.
 
 ## Get models
 
@@ -51,7 +58,7 @@ The status panel and tray hover show Idle, Processing prompt, Generating, or Spe
 
 Monitoring covers all clients using this app's owned model server, including coding tools, without sending extra inference requests. It uses authenticated loopback GET /slots requests, a two-second timeout, bounded 64 KB responses, and cancellation on stop/restart. Numeric runtime timing lines are recognized without retaining verbose runtime output. Missing/unsupported telemetry is shown honestly; short requests may finish between samples and older runtimes may provide only final timing. Data resets when the managed model stops. Other standalone servers are not monitored. The display does not identify which external client submitted a request.
 
-The implementation follows the [official llama.cpp server API](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md). Runtime versions differ, so live hardware validation remains pending for this update; the user's local inference was kept disabled during development.
+The implementation follows the [official llama.cpp server API](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md). Runtime versions differ. Streaming is validated against the existing local Qwen/native Vulkan setup and simulated runtimes. Buffered JSON responses remain supported when a runtime ignores streaming; no duplicate request is sent automatically.
 
 While RustyLlama is running, its current state is available at **%LOCALAPPDATA%\RustyLlama\connection.json**.
 
@@ -72,7 +79,7 @@ Add -- --integration to the test command for a real GPU/model lifecycle and auth
 
 ## Limitations
 
-- Chat responses are delivered when complete, with cancellation available. Token streaming, attachments, and rich Markdown rendering are future work.
+- Streaming includes cancellation and fenced code blocks. Full Markdown, attachments, and automatic code execution are not provided; model text and HTML remain inert.
 - Other compatible external GGUF models can be added as profiles. Only the existing Qwen/native Vulkan setup has been integration-tested for this initial build.
 - No API key can protect against malicious software already running as the same Windows user.
 - Theme/font resources are shared from RMPCS; changes are independent settings in RustyLlama.

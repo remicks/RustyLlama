@@ -1,0 +1,97 @@
+using System.Diagnostics;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+namespace RustyLlama;
+
+public sealed partial class ModelServer
+{
+    public PerformanceHistory Performance { get; } = new();
+    public Task<string> ChatAsync(IReadOnlyList<ChatMessage> messages, CancellationToken token) => GenerateAsync(messages, null, false, token);
+    public Task<string> ChatStreamAsync(IReadOnlyList<ChatMessage> messages, IProgress<string>? progress, CancellationToken token) => GenerateAsync(messages, progress, true, token);
+    private async Task<string> GenerateAsync(IReadOnlyList<ChatMessage> messages, IProgress<string>? progress, bool streaming, CancellationToken token)
+    {
+        if (GamingMode) throw new InvalidOperationException("Turn off Gaming mode before using a model.");
+        if (!IsReady) throw new InvalidOperationException("Start a model before sending a message.");
+        var owner = process; var profile = ActiveProfile!; var compute = Compute;
+        var clock = Stopwatch.StartNew();
+        double? first = null, rate = null; int? tokens = null;
+        string outcome = "Failed"; bool sampled = false;
+        var output = new StringBuilder();
+        void Timing(JsonElement root)
+        {
+            if (root.TryGetProperty("timings", out var t) && t.ValueKind == JsonValueKind.Object)
+            {
+                if (t.TryGetProperty("predicted_n", out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var value) && value >= 0) tokens = value;
+                if (t.TryGetProperty("predicted_per_second", out var s) && s.ValueKind == JsonValueKind.Number && s.TryGetDouble(out var speed) && double.IsFinite(speed) && speed > 0) rate = speed;
+            }
+            if (tokens is null && root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object &&
+                usage.TryGetProperty("completion_tokens", out var c) && c.ValueKind == JsonValueKind.Number && c.TryGetInt32(out var count) && count >= 0) tokens = count;
+        }
+        void Append(string? text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            first ??= clock.Elapsed.TotalMilliseconds;
+            if (output.Length + text.Length > 1_048_576) throw new IOException("The generated response exceeded its limit.");
+            output.Append(text);
+        }
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromMinutes(5));
+            using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint + "/v1/chat/completions");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+            var body = new Dictionary<string, object> {
+                ["messages"] = messages.Select(m => new { role = m.Role, content = m.Content }),
+                ["max_tokens"] = Math.Clamp(profile.Context / 4, 128, 2048), ["temperature"] = 0.3, ["stream"] = streaming
+            };
+            if (streaming) { body["stream_options"] = new { include_usage = true }; body["timings_per_token"] = true; }
+            request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Local model returned HTTP {(int)response.StatusCode}. Check context size and runtime support.");
+            await using var input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            if (streaming && response.Content.Headers.ContentType?.MediaType == "text/event-stream")
+            {
+                bool finished = false, done = false; long reportedAt = 0;
+                await foreach (var data in SseReader.ReadAsync(input, timeout.Token).ConfigureAwait(false))
+                {
+                    if (data == "[DONE]") { done = true; break; }
+                    using var doc = JsonDocument.Parse(data); var root = doc.RootElement;
+                    if (root.ValueKind != JsonValueKind.Object || root.TryGetProperty("error", out _)) throw new IOException("The runtime returned an invalid streaming event.");
+                    Timing(root);
+                    if (root.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array)
+                    foreach (var choice in choices.EnumerateArray())
+                    {
+                        if (choice.ValueKind != JsonValueKind.Object) throw new JsonException("Invalid stream choice.");
+                        if (choice.TryGetProperty("finish_reason", out var finish) && finish.ValueKind == JsonValueKind.String) finished = true;
+                        if (choice.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object && delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String) Append(content.GetString());
+                    }
+                    if (output.Length > 0 && clock.ElapsedMilliseconds - reportedAt >= 75) { progress?.Report(output.ToString()); reportedAt = clock.ElapsedMilliseconds; }
+                }
+                if (!done && !finished) throw new IOException("The response stopped before completion. Retry when ready.");
+            }
+            else
+            {
+                using var bytes = new MemoryStream(); var buffer = new byte[8192]; int count;
+                while ((count = await input.ReadAsync(buffer, timeout.Token).ConfigureAwait(false)) > 0)
+                { if (bytes.Length + count > 4_194_304) throw new IOException("Response size limit exceeded."); bytes.Write(buffer, 0, count); }
+                using var doc = JsonDocument.Parse(bytes.ToArray()); var root = doc.RootElement;
+                Timing(root); Append(root.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString());
+                first = null; // A buffered response cannot measure time to first token.
+            }
+            if (rate is null && tokens is > 1 && first is double ms && clock.Elapsed.TotalMilliseconds > ms)
+            { rate = (tokens.Value - 1) * 1000d / (clock.Elapsed.TotalMilliseconds - ms); sampled = true; }
+            if (ReferenceEquals(process, owner) && IsReady && tokens is int n && rate is double r && !sampled && telemetry.Complete(n, r)) TelemetryChanged?.Invoke();
+            progress?.Report(output.ToString()); outcome = "Completed";
+            return output.ToString();
+        }
+        catch (OperationCanceledException) { outcome = token.IsCancellationRequested ? "Cancelled" : "Timed out"; throw; }
+        finally
+        {
+            long? memory = null;
+            try { if (ReferenceEquals(process, owner) && owner is { HasExited: false }) { owner.Refresh(); memory = owner.WorkingSet64; } } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            Performance.Add(new(DateTimeOffset.UtcNow, profile.Name, profile.Runtime, compute, profile.Context, outcome,
+                tokens, rate, sampled, first, clock.Elapsed.TotalMilliseconds, memory));
+        }
+    }
+}

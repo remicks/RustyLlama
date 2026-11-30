@@ -36,7 +36,22 @@ public partial class MainWindow
             app.Settings.WindowWidth = bounds.Width; app.Settings.WindowHeight = bounds.Height; app.Save();
         }
     }
-    internal void HideToTray() { Hide(); ReleaseChat(); }
+    internal void HideToTray() { Hide(); _ = DetachHiddenChatAsync(); }
+    private async Task DetachHiddenChatAsync()
+    {
+        var view = web;
+        if (view?.CoreWebView2 is not { } core) { ReleaseChat(false); return; }
+        try
+        {
+            var draft = JsonSerializer.Deserialize<string>(await core.ExecuteScriptAsync("document.getElementById('prompt').value"));
+            if (ReferenceEquals(web, view) && !IsVisible)
+            {
+                if (draft is { Length: <= 24000 }) draftText = draft;
+                ReleaseChat(false);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException or JsonException) { }
+    }
     internal void ToggleFromTray()
     {
         if (IsVisible && WindowState != WindowState.Minimized) HideToTray();
@@ -123,6 +138,8 @@ public partial class MainWindow
     private void CancelDownloadClick(object sender, RoutedEventArgs e) => downloadCancellation?.Cancel();
     internal async Task PrepareExitAsync()
     {
+        generation?.Cancel();
+        if (activeChatTask is not null) await activeChatTask;
         downloadCancellation?.Cancel();
         if (activeDownload is not null) await activeDownload;
         downloader.Dispose();
@@ -159,6 +176,7 @@ public partial class MainWindow
         Reveal(); app.Settings.CloseToTray = true; Close();
         if (IsVisible) throw new InvalidOperationException("Close-to-tray failed.");
         Reveal();
+        await RunChatUiTestsAsync();
         if (app.Server.State != "Stopped") throw new InvalidOperationException("UI test unexpectedly loaded a model.");
     }
 }

@@ -24,7 +24,9 @@ internal static class FakeServer
                 if (line.Equals("Authorization: Bearer " + Value("--api-key"), StringComparison.OrdinalIgnoreCase)) authorized = true;
                 if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)) int.TryParse(line[15..].Trim(), out length);
             }
-            if (length > 0 && await reader.ReadBlockAsync(new char[length], 0, length) != length) throw new IOException("Truncated test request.");
+            var chars = new char[length];
+            if (length > 0 && await reader.ReadBlockAsync(chars, 0, length) != length) throw new IOException("Truncated test request.");
+            bool streaming = length > 0 && new string(chars).Contains("\"stream\":true", StringComparison.Ordinal);
             var path = first.Split(' ').ElementAtOrDefault(1) ?? "";
             if (authorized && path == "/activity") activity = DateTime.UtcNow;
             int code = path == "/health" || authorized ? 200 : 401;
@@ -42,6 +44,25 @@ internal static class FakeServer
                 }
             }
             var payload = Encoding.UTF8.GetBytes(body);
+            if (streaming && authorized)
+            {
+                var events = new[] {
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"Simulated \"}}]}\n\n",
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"streamed \"}}]}\n\n",
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"response.\"}}]}\n\n",
+                    "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"timings\":{\"predicted_n\":3,\"predicted_per_second\":10.0}}\n\n",
+                    "data: [DONE]\n\n"
+                };
+                if (Path.GetFileName(Value("-m")) == "truncated.gguf") events = events[..2];
+                var size = events.Sum(x => Encoding.UTF8.GetByteCount(x));
+                try
+                {
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n"));
+                    foreach (var chunk in events) { await stream.WriteAsync(Encoding.UTF8.GetBytes(chunk)); await stream.FlushAsync(); await Task.Delay(100); }
+                }
+                catch (IOException) { }
+                continue;
+            }
             var headers = Encoding.ASCII.GetBytes($"HTTP/1.1 {code} {(code == 200 ? "OK" : "Unauthorized")}\r\nContent-Type: application/json\r\nContent-Length: {payload.Length}\r\nConnection: close\r\n\r\n");
             await stream.WriteAsync(headers); await stream.WriteAsync(payload); await stream.FlushAsync();
             if (path == "/exit") Environment.Exit(13);
@@ -61,6 +82,17 @@ internal static class FakeServer
         var answer = await server.ChatAsync([new("user", "test")], default);
         check(answer.Contains("Simulated response"), "Chat requests use the authenticated owned backend");
         check(server.Tokens.LastRate == 42 && server.Tokens.LastTokens == 42, "Embedded chat completion timing reaches telemetry");
+        var chunks = new List<string>();
+        var streamed = await server.ChatStreamAsync([new("user", "stream test")], new StreamingTests.InlineProgress<string>(chunks.Add), default);
+        check(streamed == "Simulated streamed response." && chunks.Count > 1 && chunks[0].Length < streamed.Length, "Streaming delivers partial text before the final response");
+        var measured = server.Performance.Entries.Last();
+        check(measured.FirstTokenMs is not null && measured.Tokens == 3 && measured.TokensPerSecond == 10 && measured.ProcessRamBytes > 0, "Performance history records measured streaming latency, speed and process RAM");
+        using (var cancelStream = new CancellationTokenSource())
+        {
+            bool cancelled = false;
+            try { await server.ChatStreamAsync([new("user", "cancel")], new StreamingTests.InlineProgress<string>(_ => cancelStream.Cancel()), cancelStream.Token); } catch (OperationCanceledException) { cancelled = true; }
+            check(cancelled && server.Performance.Entries.Last().Outcome == "Cancelled", "Cancelling a stream records its outcome without continuing generation");
+        }
         using (var external = new HttpClient(new HttpClientHandler { UseProxy = false }))
         {
             using var connection = System.Text.Json.JsonDocument.Parse(File.ReadAllText(store.StatusPath));
@@ -85,6 +117,28 @@ internal static class FakeServer
         await server.StopAsync();
         try { await starting; } catch (OperationCanceledException) { }
         check(server.State == "Stopped", "Stopping during startup cancels and cleans up the child process");
+        profile.Model = slow; profile.Port = Port();
+        var loadingForGaming = server.StartAsync(profile);
+        await Task.Delay(30);
+        await server.SetGamingModeAsync(true);
+        try { await loadingForGaming; } catch (OperationCanceledException) { }
+        check(server.GamingMode && server.State == "Stopped", "Gaming mode cancels an in-progress model startup");
+        await server.SetGamingModeAsync(false);
+        await server.SetGamingModeAsync(true);
+        bool blocked = false; try { await server.StartAsync(profile); } catch (InvalidOperationException) { blocked = true; }
+        check(blocked && server.GamingMode && server.State == "Stopped", "Gaming mode blocks model starts at the server boundary");
+        var prefs = store.Load(); prefs.GamingMode = true; store.Save(prefs);
+        check(store.Load().GamingMode, "Gaming mode persists across app restarts");
+        await server.SetGamingModeAsync(false);
+        check(!server.IsReady && !server.GamingMode, "Leaving Gaming mode does not automatically load a model");
+        var truncated = Path.Combine(root, "truncated.gguf"); await File.WriteAllTextAsync(truncated, "test");
+        profile.Model = truncated; profile.Port = Port(); await server.StartAsync(profile);
+        bool failedStream = false;
+        try { await server.ChatStreamAsync([new("user", "truncated")], null, default); } catch (IOException) { failedStream = true; }
+        check(failedStream && server.Performance.Entries.Last().Outcome == "Failed", "A truncated stream is reported as failed rather than a completed answer");
+        await server.SetGamingModeAsync(true);
+        check(server.State == "Stopped" && server.Endpoint.Length == 0, "Gaming mode stops and clears only its owned backend");
+        await server.SetGamingModeAsync(false);
         var unsupported = Path.Combine(root, "unsupported.gguf"); await File.WriteAllTextAsync(unsupported, "test");
         profile.Model = unsupported; profile.Port = Port();
         await server.StartAsync(profile);

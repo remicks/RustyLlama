@@ -1,0 +1,79 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Security.AccessControl;
+using System.Text.Json;
+using System.Security.Cryptography;
+using System.Text;
+using RustyLlama;
+
+var root = Path.Combine(Path.GetTempPath(), "RustyLlama-tests-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(root);
+int passed = 0;
+void Check(bool condition, string name) { if (!condition) throw new Exception("FAIL: " + name); Console.WriteLine("PASS: " + name); passed++; }
+try
+{
+    var store = new ProfileStore(root);
+    var settings = store.Load();
+    store.Save(settings);
+    Check(store.Load().Profiles[0].Id == settings.Profiles[0].Id, "Profile settings round trip");
+    Console.WriteLine("Directory permission hardening available: " + new DirectoryInfo(root).GetAccessControl().AreAccessRulesProtected);
+    var encrypted = ProtectedData.Protect(Encoding.UTF8.GetBytes("test-key"), null, DataProtectionScope.CurrentUser);
+    Check(Encoding.UTF8.GetString(ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser)) == "test-key", "Windows user-bound API-key encryption round trip");
+    File.WriteAllText(store.SettingsPath, "{broken json");
+    Check(store.Load().Profiles.Count == 1 && Directory.GetFiles(root, "*.invalid").Length == 1, "Corrupt settings are preserved and recover safely");
+    var exe = Path.Combine(root, "runtime with spaces.exe"); File.WriteAllText(exe, "");
+    var model = Path.Combine(root, "model with spaces.gguf"); File.WriteAllText(model, "");
+    var profile = new ModelProfile { Executable = exe, Model = model };
+    var info = ModelServer.BuildStartInfo(profile, "test-key");
+    Check(!info.UseShellExecute && info.CreateNoWindow, "Model process has no terminal or shell");
+    var hostIndex = info.ArgumentList.IndexOf("--host");
+    Check(hostIndex >= 0 && info.ArgumentList[hostIndex + 1] == "127.0.0.1", "Model binds only to loopback");
+    Check(info.ArgumentList.Contains(model) && !info.Arguments.Contains(model), "Paths with spaces use structured process arguments");
+    Check(info.Environment["VK_LOADER_LAYERS_DISABLE"] == "~implicit~", "Overlay exclusion is scoped to child environment");
+    var invalid = new ModelProfile { Executable = exe, Model = model, Port = 80 };
+    bool rejected = false; try { invalid.Validate(); } catch (ArgumentException) { rejected = true; }
+    Check(rejected, "Invalid server port is rejected");
+    profile.Acceleration = "CPU"; info = ModelServer.BuildStartInfo(profile, "key");
+    Check(info.ArgumentList.Contains("none") && info.ArgumentList.Contains("0"), "Explicit CPU mode disables offloading");
+    await using (var server = new ModelServer(store))
+    {
+        using var blocker = new TcpListener(IPAddress.Loopback, 0);
+        blocker.Start();
+        profile.Port = ((IPEndPoint)blocker.LocalEndpoint).Port;
+        rejected = false; try { await server.StartAsync(profile); } catch (InvalidOperationException) { rejected = true; }
+        Check(rejected && server.State == "Failed", "Busy ports fail without attaching to another service");
+        await server.StopAsync();
+        using var status = JsonDocument.Parse(File.ReadAllText(store.StatusPath));
+        Check(status.RootElement.GetProperty("protectedApiKey").ValueKind == JsonValueKind.Null, "Stopped state clears the API key");
+    }
+    if (args.Contains("--integration"))
+    {
+        var actualStore = new ProfileStore(Path.Combine(root, "integration"));
+        var actual = actualStore.Load().Profiles[0];
+        actual.Port = 18649;
+        await using var server = new ModelServer(actualStore);
+        await server.StartAsync(actual);
+        Check(server.IsReady && server.Compute.StartsWith("GPU"), "Real Qwen model starts with verified GPU offload");
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+        var unauthorized = await http.GetAsync(server.Endpoint + "/v1/models");
+        Check(unauthorized.StatusCode == HttpStatusCode.Unauthorized, "Unauthenticated API calls are rejected");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var privacyMarker = "PRIVATE_CHAT_" + Guid.NewGuid().ToString("N");
+        var answer = await server.ChatAsync([new ChatMessage("user", privacyMarker + "\nGive three concise edge cases to test when building a Windows tray app that starts and stops local model servers. Do not write code.")], timeout.Token);
+        Check(answer.Length > 20, "Authenticated local chat returns a response");
+        Check(!server.LogText.Contains(privacyMarker) && !File.ReadAllText(Path.Combine(actualStore.Folder, "latest-server.log")).Contains(privacyMarker), "Private chat prompts are excluded from persisted and in-app logs");
+        Console.WriteLine("Local model test suggestions:\n" + answer);
+        using var connection = JsonDocument.Parse(File.ReadAllText(actualStore.StatusPath));
+        var rawKey = Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(connection.RootElement.GetProperty("protectedApiKey").GetString()!), null, DataProtectionScope.CurrentUser));
+        Check(!File.ReadAllText(actualStore.StatusPath).Contains(rawKey), "Discovery file does not store the API key in plaintext");
+        server.Log("Probe secret: " + rawKey);
+        Check(!server.LogText.Contains(rawKey), "API key is redacted from logs");
+        await server.StopAsync();
+        Check(server.State == "Stopped" && server.Endpoint == "", "Real model stop releases the owned process");
+    }
+    Console.WriteLine($"All {passed} checks passed.");
+}
+finally
+{
+    if (Path.GetFileName(root).StartsWith("RustyLlama-tests-")) Directory.Delete(root, true);
+}

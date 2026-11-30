@@ -1,0 +1,12 @@
+# RustyLlama project instructions
+
+- Keep updates to the third version component unless explicitly instructed otherwise.
+- Before coding, check the current local model endpoint and its /health status. Prefer Get-LocalModelStatus.ps1 and the live connection metadata; never assume an old port is still active.
+- If the local model is unavailable, prompt the user to open RustyLlama and start the model, or use Start-Llama-Coder-GPU.cmd if the tray app is not yet available. Honor explicit instructions to work without the local model.
+- Use the reachable local model for suitable routine subtasks; review its output before applying changes. Do not send credentials or secrets to it.
+- Preserve the working native llama.cpp Vulkan path. Never silently substitute CPU mode for a Vulkan profile.
+- Never launch a terminal or default browser as part of the normal app flow. Keep chat in WebView2 and model processes hidden.
+- Model servers must bind to loopback and use per-session API authentication. Never persist decrypted API keys or verbose private chat requests in logs.
+- Only stop processes owned by this app. Preserve job-object cleanup on exit and crash.
+- Keep RMPCS theme/font resources and their licenses intact.
+- For changes to process management, authentication, or chat integration, run the relevant lifecycle/security tests. Use the real GPU integration test when its model/runtime is available.

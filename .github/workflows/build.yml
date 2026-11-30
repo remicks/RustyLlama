@@ -1,0 +1,27 @@
+name: Build RustyLlama
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        run: dotnet build RustyLlama.App/RustyLlama.App.csproj -c Release
+      - name: Verify profiles, lifecycle safeguards, and permissions
+        run: dotnet run --project RustyLlama.Tests -c Release
+      - name: Publish portable Windows build
+        shell: pwsh
+        run: ./Build-Release.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RustyLlama-0.1.0-win-x64
+          path: artifacts/*.zip

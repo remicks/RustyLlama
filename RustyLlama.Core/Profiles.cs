@@ -1,0 +1,91 @@
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text.Json;
+namespace RustyLlama;
+
+public sealed class ModelProfile
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "New model";
+    public string Runtime { get; set; } = "llama.cpp";
+    public string Executable { get; set; } = "";
+    public string Model { get; set; } = "";
+    public string Acceleration { get; set; } = "Vulkan";
+    public string Device { get; set; } = "Vulkan0";
+    public int Context { get; set; } = 8192;
+    public int Port { get; set; } = 8088;
+    public bool ExcludeOverlays { get; set; } = true;
+    public override string ToString() => Name;
+    public void Validate()
+    {
+        if (string.IsNullOrWhiteSpace(Name) || Name.Length > 100) throw new ArgumentException("Enter a model name of 1–100 characters.");
+        if (Runtime is not ("llama.cpp" or "llamafile")) throw new ArgumentException("Choose llama.cpp or llamafile.");
+        if (!Path.IsPathFullyQualified(Executable) || !File.Exists(Executable) || !Executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Select an existing runtime .exe file.");
+        if (!Path.IsPathFullyQualified(Model) || !File.Exists(Model) || !Model.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Select an existing GGUF model file.");
+        if (Acceleration is not ("Vulkan" or "Auto" or "CPU")) throw new ArgumentException("Choose Vulkan, Auto, or CPU.");
+        if (Context < 512 || Context > 131072) throw new ArgumentException("Context must be between 512 and 131072.");
+        if (Port < 1024 || Port > 65535) throw new ArgumentException("Port must be between 1024 and 65535.");
+        if (!System.Text.RegularExpressions.Regex.IsMatch(Device, @"^(Vulkan|CUDA|ROCm|HIP)\d+$") && Device != "")
+            throw new ArgumentException("Device must be a name such as Vulkan0, or blank for automatic selection.");
+    }
+}
+
+public sealed class Preferences
+{
+    public List<ModelProfile> Profiles { get; set; } = [];
+    public string SelectedId { get; set; } = "";
+    public string ThemeMode { get; set; } = "Dark";
+    public string AccentName { get; set; } = "Midnight Purple";
+    public string CustomAccent { get; set; } = "#D58AFF";
+    public string UiFont { get; set; } = "Barlow";
+}
+
+public sealed class ProfileStore
+{
+    public string Folder { get; }
+    public string SettingsPath => Path.Combine(Folder, "settings.json");
+    public string StatusPath => Path.Combine(Folder, "connection.json");
+    public static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
+    public ProfileStore(string? folder = null)
+    {
+        Folder = folder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RustyLlama");
+        Directory.CreateDirectory(Folder);
+        // Connection metadata includes a short-lived local API key. Restrict this directory to this user and SYSTEM.
+        var security = new DirectorySecurity();
+        security.SetAccessRuleProtection(true, false);
+        foreach (var sid in new[] { WindowsIdentity.GetCurrent().User!, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) })
+            security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        new DirectoryInfo(Folder).SetAccessControl(security);
+    }
+    public Preferences Load()
+    {
+        if (File.Exists(SettingsPath))
+        {
+            try
+            {
+                var settings = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(SettingsPath), Json) ?? throw new InvalidDataException("Empty settings.");
+                settings.Profiles ??= [];
+                if (settings.Profiles.Select(p => p.Id).Distinct().Count() != settings.Profiles.Count) throw new InvalidDataException("Duplicate profile identifiers.");
+                return settings;
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException)
+            {
+                File.Copy(SettingsPath, SettingsPath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + ".invalid", true);
+            }
+        }
+        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ChatGPT", "Llama");
+        var runtime = Path.Combine(root, "llama-cpp-b12855-vulkan");
+        var exe = Directory.Exists(runtime) ? Directory.GetFiles(runtime, "llama-server.exe", SearchOption.AllDirectories).FirstOrDefault() : null;
+        var profile = new ModelProfile { Name = "Qwen Coding · 14B", Executable = exe ?? Path.Combine(runtime, "llama-server.exe"), Model = Path.Combine(root, "coder.gguf") };
+        return new Preferences { Profiles = [profile], SelectedId = profile.Id };
+    }
+    public void Save(Preferences settings) => WriteAtomic(SettingsPath, JsonSerializer.Serialize(settings, Json));
+    public static void WriteAtomic(string path, string text)
+    {
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try { File.WriteAllText(temp, text); File.Move(temp, path, true); }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+}

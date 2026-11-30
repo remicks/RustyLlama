@@ -1,0 +1,9 @@
+# Third-party notices
+
+The WPF theme styles, color palette catalog, font catalog, and embedded font assets are reused from remicks/RMPCS-Windows with the owner's authorization. Catalogs and styles were retrieved from the current main branch during initial implementation. Original namespace references have been adapted for RustyLlama.
+
+The bundled fonts retain their original names and licenses. See Fonts/OFL-*.txt in the application folder. Font families: Barlow, Rajdhani, Atkinson Hyperlegible, Lato, Poppins, Hind, PT Sans, Oxygen, Outfit, Sora, IBM Plex Sans, Source Sans 3, and Montserrat.
+
+Microsoft.Web.WebView2 SDK is distributed under Microsoft's package license: https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4370.26/License
+
+WebView2 Runtime is supplied by Microsoft separately. llama.cpp/llamafile and model weights are user-provided and subject to their respective licenses; they are not included in RustyLlama.

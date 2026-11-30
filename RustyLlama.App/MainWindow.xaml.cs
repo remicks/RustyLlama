@@ -46,6 +46,7 @@ public partial class MainWindow : Window
         LoadWindowPreferences();
         initializing = false;
         app.Server.Changed += ServerChanged;
+        app.Server.TelemetryChanged += TokensChanged;
         SourceInitialized += (_, _) => ThemeManager.TitleBar(this);
         Closing += ClosingWindow;
         StateChanged += (_, _) => { if (WindowState == WindowState.Minimized && app.Settings.MinimizeToTray) HideToTray(); };
@@ -71,7 +72,7 @@ public partial class MainWindow : Window
             if (app.Settings.CloseToTray) HideToTray();
             else _ = app.ExitAsync();
         }
-        else { SystemEvents.UserPreferenceChanged -= WindowsPreferenceChanged; app.Server.Changed -= ServerChanged; }
+        else { SystemEvents.UserPreferenceChanged -= WindowsPreferenceChanged; app.Server.Changed -= ServerChanged; app.Server.TelemetryChanged -= TokensChanged; }
     }
     internal void ReleaseChat()
     {
@@ -83,6 +84,7 @@ public partial class MainWindow : Window
     private void ServerChanged() => Dispatcher.BeginInvoke(() => { UpdateState(); if (IsVisible && currentPage == "Chat" && app.Server.IsReady) _ = EnsureChatAsync(); });
     private void UpdateState()
     {
+        UpdateTokens();
         StatusText.Text = app.Server.State + " · " + app.Server.Compute;
         DetailText.Text = app.Server.Detail;
         StartButton.IsEnabled = !app.Server.IsBusy && Selected is not null && !app.Server.IsReady;
@@ -91,6 +93,8 @@ public partial class MainWindow : Window
         ModelPicker.IsEnabled = !app.Server.IsBusy;
         if (!app.Server.IsReady && web is not null) { generation?.Cancel(); _ = NotifyChatStateAsync(); }
     }
+    private void TokensChanged() => Dispatcher.BeginInvoke(UpdateTokens);
+    private void UpdateTokens() => TokenText.Text = app.Server.IsReady ? app.Server.Tokens.Display : app.Server.State;
     private async Task NavigateAsync(string page)
     {
         currentPage = page;

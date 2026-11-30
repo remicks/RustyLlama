@@ -1,6 +1,6 @@
 # RustyLlama
 
-A lightweight Windows tray manager for local language models. Version **0.1.1**.
+A lightweight Windows tray manager for local language models. Version **0.1.2**.
 
 ## Features
 
@@ -15,6 +15,7 @@ A lightweight Windows tray manager for local language models. Version **0.1.1**.
 - Single-click tray show/hide; configurable startup, start in tray, minimize/close to tray, model autostart, notifications, exit confirmation, and window-size memory.
 - Consistent themed backgrounds, text, controls, progress bars, and embedded chat.
 - Official Qwen model catalog with cancellable downloads, pinned publisher revisions, exact sizes, GGUF checks, and SHA-256 verification before adding a profile.
+- In-app and tray-hover generation speed, current token count, activity phase, and the last response's speed for both embedded chat and external coding clients.
 
 ## Run
 
@@ -43,6 +44,14 @@ These are capacity-based recommendations for a Ryzen 7 9800X3D, Radeon RX 9070 X
 Choose the download folder in Settings and save it before downloading. Downloads use trusted Hugging Face HTTPS hosts, verify publisher-pinned content, preserve existing files, and never start a model automatically. A native llama.cpp executable is reused from an existing profile when available; otherwise select one in Models. Other local GGUF files can still be added manually. Downloads currently restart after cancellation rather than resume.
 
 ## Local coding tools
+
+### Token speed display
+
+The status panel and tray hover show Idle, Processing prompt, Generating, or Speed unavailable. While generating, `tok/s (sampled)` is the change in generated tokens between approximately one-second observations, excluding initial prompt processing. The first observation establishes a baseline. `Last` uses the runtime's completed generation timing; if that is unavailable but a live rate was observed, the retained reading is explicitly marked sampled. Token counts use runtime tokens, not words or character estimates.
+
+Monitoring covers all clients using this app's owned model server, including coding tools, without sending extra inference requests. It uses authenticated loopback GET /slots requests, a two-second timeout, bounded 64 KB responses, and cancellation on stop/restart. Numeric runtime timing lines are recognized without retaining verbose runtime output. Missing/unsupported telemetry is shown honestly; short requests may finish between samples and older runtimes may provide only final timing. Data resets when the managed model stops. Other standalone servers are not monitored. The display does not identify which external client submitted a request.
+
+The implementation follows the [official llama.cpp server API](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md). Runtime versions differ, so live hardware validation remains pending for this update; the user's local inference was kept disabled during development.
 
 While RustyLlama is running, its current state is available at **%LOCALAPPDATA%\RustyLlama\connection.json**.
 

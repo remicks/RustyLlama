@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 namespace RustyLlama;
 
 public sealed record ChatMessage(string Role, string Content);
-public sealed class ModelServer : IAsyncDisposable
+public sealed partial class ModelServer : IAsyncDisposable
 {
     private readonly ProfileStore store;
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -37,7 +37,9 @@ public sealed class ModelServer : IAsyncDisposable
     {
         // Verbose startup verifies offload. Request/token output can contain
         // private chat text, so capture runtime output only before readiness.
-        if (ReferenceEquals(process, owner) && State == "Starting") Log(line);
+        if (!ReferenceEquals(process, owner)) return;
+        if (State == "Starting") Log(line);
+        else if (State == "Ready" && telemetry.ObserveTiming(line)) TelemetryChanged?.Invoke();
     }
     public void Log(string line)
     {
@@ -60,7 +62,7 @@ public sealed class ModelServer : IAsyncDisposable
     private void WriteStatus()
     {
         ProfileStore.WriteAtomic(store.StatusPath, JsonSerializer.Serialize(new {
-            app = "RustyLlama", version = "0.1.1", state = State, detail = Detail, compute = Compute,
+            app = "RustyLlama", version = "0.1.2", state = State, detail = Detail, compute = Compute,
             endpoint = IsReady ? Endpoint : null,
             protectedApiKey = IsReady ? Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(apiKey), null, DataProtectionScope.CurrentUser)) : null,
             model = ActiveProfile?.Name, processId = process is { HasExited: false } ? process.Id : (int?)null,
@@ -144,7 +146,10 @@ public sealed class ModelServer : IAsyncDisposable
                         if (profile.Acceleration == "Vulkan" && gpuLayers <= 0)
                             throw new InvalidOperationException("The server is ready but GPU offloading was not verified. See Logs or explicitly choose CPU.");
                         Compute = gpuLayers > 0 ? $"GPU · {gpuLayers} layers offloaded" : "CPU";
+                        telemetry.Reset("Idle");
                         SetState("Ready", profile.Name + " is ready.");
+                        monitoring = new CancellationTokenSource();
+                        monitorTask = MonitorAsync(Endpoint, apiKey, monitoring.Token);
                         return;
                     }
                 }
@@ -169,6 +174,7 @@ public sealed class ModelServer : IAsyncDisposable
     }
     private async Task StopInternalAsync()
     {
+        await StopMonitoringAsync();
         var owned = process; process = null;
         if (owned is not null)
         {
@@ -177,10 +183,12 @@ public sealed class ModelServer : IAsyncDisposable
         }
         else { job?.Dispose(); job = null; }
         Endpoint = ""; apiKey = ""; Compute = "Not running"; ActiveProfile = null;
+        telemetry.Reset("Stopped"); TelemetryChanged?.Invoke();
     }
     public async Task<string> ChatAsync(IReadOnlyList<ChatMessage> messages, CancellationToken token)
     {
         if (!IsReady) throw new InvalidOperationException("Start a model before sending a message.");
+        var owner = process;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint + "/v1/chat/completions");
@@ -192,6 +200,9 @@ public sealed class ModelServer : IAsyncDisposable
         var text = await response.Content.ReadAsStringAsync(timeout.Token);
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Local model returned HTTP {(int)response.StatusCode}. The context may be full; clear chat and retry.");
         using var json = JsonDocument.Parse(text);
+        if (ReferenceEquals(process, owner) && IsReady && json.RootElement.TryGetProperty("timings", out var timing) && timing.ValueKind == JsonValueKind.Object &&
+            timing.TryGetProperty("predicted_n", out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var count) &&
+            timing.TryGetProperty("predicted_per_second", out var speed) && speed.ValueKind == JsonValueKind.Number && speed.TryGetDouble(out var rate) && telemetry.Complete(count, rate)) TelemetryChanged?.Invoke();
         return json.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? "";
     }
     public async ValueTask DisposeAsync() { await StopAsync(); http.Dispose(); }

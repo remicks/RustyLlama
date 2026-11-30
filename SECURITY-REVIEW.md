@@ -1,6 +1,12 @@
-# RustyLlama 0.1.1 review
+# RustyLlama 0.1.2 review
 
 Reviewed 2026-11-30. This is an implementation review and focused regression check, not an independent security certification.
+
+## 0.1.2 telemetry review
+
+Authenticated loopback monitoring adds no listening port, proxy, inference request, or new runtime command-line flag. One cancellable sampler runs per owned model, approximately once per second, with a two-second request deadline and a 64 KB body limit. Sampling stops before process teardown and does not follow redirects. Unsupported telemetry remains unavailable instead of being reported as zero throughput. Runtime timings and chat response timings are numeric only; private stdout/stderr is still excluded from persisted logs after startup. Slot JSON is parsed transiently and never saved or passed to the UI; only phase/count/rate are retained. Some runtime versions include prompt text in this response, so it shares the existing authenticated local API trust boundary.
+
+Regression checks cover both slot formats, task changes, prompt/generation distinction, invalid numeric/JSON values, completed timing precedence, legacy timings, reset, tooltip length, simulated external activity, authenticated embedded chat timings, stop/cleanup and private-log exclusion. Live GPU/runtime validation remains deferred by user instruction. Existing safeguards and limitations below continue to apply.
 
 ## Changes and safeguards
 
@@ -14,7 +20,7 @@ Reviewed 2026-11-30. This is an implementation review and focused regression che
 
 ## Validation
 
-- 32 automated checks passed, including download integrity, trusted-host rejection, cancellation and concurrent downloads, preservation of existing files, settings/DPAPI handling, and simulated server authentication, chat, startup cancellation and process failure.
+- 54 automated checks passed, including token telemetry parsing and simulated external requests, download integrity, trusted-host rejection, cancellation and concurrent downloads, preservation of existing files, settings/DPAPI handling, and simulated server authentication, chat, startup cancellation and process failure.
 - Isolated UI-only checks passed for all 19 palettes in light and dark modes, themed headings/backgrounds, settings persistence, app/tray icons, single-click window toggling, minimize behavior and close-to-tray.
 - Windows portable publish completed with no compilation warnings or errors.
 - No local model was loaded for these update checks. Real inference/GPU tests were deliberately omitted at the user's request to keep gaming resources available.

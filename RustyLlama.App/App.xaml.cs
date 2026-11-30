@@ -52,8 +52,9 @@ public partial class App : Application
             };
             ThemeManager.Applied += RefreshTrayIcon;
             Server.Changed += TrayStateChanged;
+            Server.TelemetryChanged += TrayTokensChanged;
             RefreshTrayIcon();
-            Server.Changed += () => Dispatcher.BeginInvoke(() => { if (tray is not null) tray.Text = "RustyLlama · " + Server.State; });
+            Server.Changed += TrayTokensChanged;
             SessionEnding += async (_, _) => await ExitAsync(true);
             if (!e.Args.Contains("--tray") && !Settings.StartInTray || uiTest) Window.Reveal();
             if (Settings.AutoStartModel && !uiTest && !e.Args.Contains("--smoke-test")) _ = Window.StartSelectedAsync();
@@ -99,6 +100,9 @@ public partial class App : Application
         if (Settings.TrayNotifications && !Window.IsVisible && Server.State is "Ready" or "Failed")
             tray?.ShowBalloonTip(3000, "RustyLlama - " + Server.State, Server.Detail, Forms.ToolTipIcon.Info);
     });
+    private void TrayTokensChanged() => Dispatcher.BeginInvoke(() => {
+        if (tray is not null && !exiting) tray.Text = Server.IsReady ? Server.Tokens.Tooltip : "RustyLlama | " + Server.State;
+    });
     internal async Task ExitAsync(bool force = false)
     {
         if (exiting) return;
@@ -106,7 +110,7 @@ public partial class App : Application
             MessageBox.Show("Exit RustyLlama and stop its running model?", "RustyLlama", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         exiting = true;
         try { if (trayMenu is not null) trayMenu.IsOpen = false; Window.SaveWindowSize(); await Window.PrepareExitAsync(); Window.ReleaseChat(); await Server.DisposeAsync(); }
-        finally { ThemeManager.Applied -= RefreshTrayIcon; Server.Changed -= TrayStateChanged; tray?.Dispose(); trayImage?.Dispose(); Window.AllowClose = true; Window.Close(); Shutdown(); }
+        finally { ThemeManager.Applied -= RefreshTrayIcon; Server.Changed -= TrayStateChanged; Server.Changed -= TrayTokensChanged; Server.TelemetryChanged -= TrayTokensChanged; tray?.Dispose(); trayImage?.Dispose(); Window.AllowClose = true; Window.Close(); Shutdown(); }
     }
     protected override void OnExit(ExitEventArgs e) { tray?.Dispose(); singleton?.Dispose(); base.OnExit(e); }
 }

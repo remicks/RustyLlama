@@ -52,6 +52,7 @@ try
         Check(status.RootElement.GetProperty("protectedApiKey").ValueKind == JsonValueKind.Null, "Stopped state clears the API key");
     }
     await DownloadTests.RunAsync(Path.Combine(root, "downloads"), Check);
+    TelemetryTests.Run(Check);
     await FakeServer.TestLifecycleAsync(Path.Combine(root, "fake-lifecycle"), Check);
     if (args.Contains("--integration"))
     {

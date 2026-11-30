@@ -20,7 +20,7 @@
      <TextBlock Text="PRIVATE BY DESIGN" FontSize="10" Foreground="{DynamicResource AccentTextBrush}" Margin="4,0,0,8"/>
      <TextBlock Text="Local chat stays on this PC.&#10;Window and tray behavior&#10;can be changed in Settings." Foreground="{DynamicResource MutedBrush}" FontSize="12" LineHeight="19" TextWrapping="Wrap" Margin="4,0,0,18"/>
      <Button Content="Exit and stop model" Click="ExitClick" Style="{StaticResource QuietButton}" Padding="8" FontSize="12"/>
-     <TextBlock Text="RustyLlama · v0.1.1" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="4,15,0,0"/>
+     <TextBlock Text="RustyLlama · v0.1.2" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="4,15,0,0"/>
     </StackPanel>
    </DockPanel>
   </Border>
@@ -40,6 +40,7 @@
       <TextBlock x:Name="StatusText" Text="Stopped" FontWeight="SemiBold" Foreground="{DynamicResource AccentTextBrush}"/>
       <ComboBox x:Name="ModelPicker" SelectionChanged="ModelSelectionChanged" Margin="0,8,20,5" MinWidth="220"/>
       <TextBlock x:Name="DetailText" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,3,12,0"/>
+      <TextBlock x:Name="TokenText" Text="Stopped" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,5,12,0" ToolTip="Generation speed across local chat and coding requests. Live speed uses sampled token counts; Last uses runtime timing when available."/>
      </StackPanel>
      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
       <Button x:Name="StartButton" Content="Start" Click="StartClick" Style="{StaticResource PrimaryButton}" MinWidth="72"/>

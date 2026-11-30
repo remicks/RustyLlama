@@ -10,3 +10,5 @@
 - Only stop processes owned by this app. Preserve job-object cleanup on exit and crash.
 - Keep RMPCS theme/font resources and their licenses intact.
 - For changes to process management, authentication, or chat integration, run the relevant lifecycle/security tests. Use the real GPU integration test when its model/runtime is available.
+
+- After every new version build, place a copy of the versioned portable ZIP in the user's Windows My Documents\RustyLlama folder. Resolve the actual Documents location (including redirection); the user's current path is C:\Users\lostj\Documents\RustyLlama. Keep earlier versions and do not overwrite running installations or model files. Build-Release.ps1 does this for local Windows builds. CI/remote builds cannot write to the user's PC: transfer their ZIP to that folder when PC access is available, and clearly report when the local copy could not be made.

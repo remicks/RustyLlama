@@ -1,0 +1,69 @@
+name: Publish RustyLlama v0.1.0
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/release-v0.1.0.yml]
+  workflow_dispatch:
+concurrency:
+  group: release-v0.1.0
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: remicks/RustyLlama
+    steps:
+      - name: Verify repository and tested build
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/remicks/RustyLlama --jq '.private')" = true
+          gh api repos/remicks/RustyLlama/actions/runs/46491125529 > run.json
+          jq -e '.head_sha == "d3aeb8db32454216c09308ab4832535d06d88dc1" and .status == "completed" and .conclusion == "success"' run.json
+          gh api repos/remicks/RustyLlama/actions/artifacts/15411242915 > artifact.json
+          jq -e '.expired == false and .name == "RustyLlama-0.1.0-win-x64" and .workflow_run.head_sha == "d3aeb8db32454216c09308ab4832535d06d88dc1" and .digest == "sha256:92eb3b14350b16729e5b95b332d273024c5853393914a7b4d741aa65ebc36775"' artifact.json
+      - name: Retrieve the tested portable build
+        uses: actions/download-artifact@v4
+        with:
+          name: RustyLlama-0.1.0-win-x64
+          path: release
+          github-token: ${{ github.token }}
+          repository: remicks/RustyLlama
+          run-id: 46491125529
+      - name: Publish release and portable assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s release/RustyLlama-0.1.0-win-x64.zip
+          unzip -t release/RustyLlama-0.1.0-win-x64.zip
+          (cd release && sha256sum RustyLlama-0.1.0-win-x64.zip > SHA256SUMS.txt)
+          cat > notes.md <<'NOTES'
+          First RustyLlama build: a Windows tray manager for your local models.
+
+          - Start, stop, and restart models without terminal windows.
+          - Chat inside the app using WebView2.
+          - RMPCS themes, embedded fonts, model profiles, and in-app startup logs.
+          - Verified GPU offloading, loopback-only servers, and authenticated local API access.
+
+          **Install:** stop the old GPU launcher, extract the entire portable ZIP, and run RustyLlama.exe. Your existing model/runtime are reused; they are not included in this download. Microsoft Edge WebView2 Runtime is required. .NET is included.
+
+          **Validation:** the attached ZIP comes from the successful GitHub build of d3aeb8db32454216c09308ab4832535d06d88dc1. Local testing passed 18 checks plus the embedded-chat integration smoke test.
+
+          **Initial-version limitations:** replies appear when complete; streaming, attachments, and rich Markdown rendering are planned for later versions.
+          NOTES
+          if gh release view v0.1.0 --json isDraft > existing.json 2>/dev/null; then
+            if ! jq -e '.isDraft == true' existing.json; then
+              echo "v0.1.0 is already published; preserving its existing assets."
+              exit 0
+            fi
+          else
+            gh release create v0.1.0 --draft --target d3aeb8db32454216c09308ab4832535d06d88dc1 --title "RustyLlama v0.1.0" --notes-file notes.md
+          fi
+          gh release upload v0.1.0 release/RustyLlama-0.1.0-win-x64.zip release/SHA256SUMS.txt --clobber
+          gh release edit v0.1.0 --draft=false --latest --notes-file notes.md

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Net.Http;
 namespace RustyLlama;
 
 public partial class MainWindow
@@ -6,8 +8,10 @@ public partial class MainWindow
     private AvailableUpdate? availableUpdate;
     private CancellationTokenSource? updateCancellation;
     private Task? updateTask;
+    private static string AppFolder => Path.GetFullPath(AppContext.BaseDirectory);
+    private string UpdatesFolder => Path.Combine(app.Store.Folder, "Updates");
     private async void UpdatesClick(object sender, RoutedEventArgs e) => await NavigateAsync("Updates");
-    private void CopyReleasesLinkClick(object sender, RoutedEventArgs e) => CopyLink(UpdateService.ReleasesPage);
+    private void CopyReleasesLinkClick(object sender, RoutedEventArgs e) => CopyLink(availableUpdate?.Page.ToString() ?? UpdateService.ReleasesPage);
     private async void CheckUpdatesClick(object sender, RoutedEventArgs e)
     {
         if (updateTask is { IsCompleted: false }) return;
@@ -15,30 +19,113 @@ public partial class MainWindow
     }
     private async void StageUpdateClick(object sender, RoutedEventArgs e)
     {
-        if (updateTask is { IsCompleted: false }) return;
+        if (updateTask is { IsCompleted: false } || availableUpdate is null) return;
+        var running = app.Server.ImageBusy || app.Server.State is "Starting" or "Ready";
+        var message = "Install RustyLlama " + availableUpdate.Version + (availableUpdate.Prerelease ? " (preview)" : "") + " now?\n\nRustyLlama will download and verify the update, " +
+            (running ? "stop the running model, " : "") + "replace its program files and restart. Your settings, chats, models and runtimes are not changed. The current version is kept so you can roll back.";
+        if (MessageBox.Show(message, "Install update", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         updateTask = RunUpdateActionAsync(true); await updateTask;
     }
     private void CancelUpdateClick(object sender, RoutedEventArgs e) => updateCancellation?.Cancel();
-    private async Task RunUpdateActionAsync(bool stage)
+    private void RollbackUpdateClick(object sender, RoutedEventArgs e)
+    {
+        var journal = UpdateInstaller.ReadJournal(AppFolder);
+        if (journal is null) { RefreshRollbackState(); return; }
+        if (MessageBox.Show("Restore RustyLlama " + journal.FromVersion + " and restart? This stops any running model.", "Restore previous version", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        try { UpdateInstaller.RestorePrevious(AppFolder); }
+        catch (Exception ex) { UpdateStatus.Text = "Restore failed: " + ex.Message; return; }
+        _ = RestartIntoInstalledAsync("Restored " + journal.FromVersion + ".");
+    }
+    private void RefreshRollbackState()
+    {
+        var journal = UpdateInstaller.ReadJournal(AppFolder);
+        RollbackUpdateButton.Visibility = journal is not null && journal.ToVersion == UpdateService.Current.ToString() ? Visibility.Visible : Visibility.Collapsed;
+        if (journal is not null) RollbackUpdateButton.Content = "Restore " + journal.FromVersion;
+    }
+    internal void ShowUpdateResult(string? previous)
+    {
+        RefreshRollbackState();
+        if (previous is not null) UpdateStatus.Text = "Updated from " + previous + " to " + UpdateService.Current + ".";
+    }
+    private async Task RunUpdateActionAsync(bool install)
     {
         CheckUpdatesButton.IsEnabled = false; StageUpdateButton.IsEnabled = false; CancelUpdateButton.IsEnabled = true;
-        updateCancellation = new CancellationTokenSource(stage ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(30));
+        updateCancellation = new CancellationTokenSource(install ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(30));
+        bool restarting = false;
         try
         {
-            if (stage && availableUpdate is { } release)
+            if (install && availableUpdate is { } release)
             {
-                UpdateStatus.Text = "Downloading and checking the portable ZIP. Nothing will be installed or executed.";
-                var path = await updates.StageAsync(release, Path.Combine(app.Store.Folder, "Updates"), updateCancellation.Token);
-                UpdateStatus.Text = "ZIP checksum and archive checks passed. Staged at: " + path + "\nAutomatic installation is unavailable until signed packages and rollback are configured.";
+                UpdateInstaller.EnsureInstallable(AppFolder);
+                UpdateStatus.Text = "Downloading " + release.Version + " and verifying its checksum…";
+                var zip = await updates.StageAsync(release, UpdatesFolder, updateCancellation.Token);
+                UpdateStatus.Text = "Unpacking the verified update…";
+                var extracted = Path.Combine(UpdatesFolder, "extracted-" + release.Version);
+                await Task.Run(() => UpdateInstaller.Extract(zip, extracted), updateCancellation.Token);
+                updateCancellation.Token.ThrowIfCancellationRequested();
+                UpdateStatus.Text = "Stopping the model and installing " + release.Version + "…";
+                await app.Server.StopAsync();
+                await Task.Run(() => UpdateInstaller.Apply(extracted, AppFolder, UpdateService.Current, release.Version));
+                try { Directory.Delete(extracted, true); File.Delete(zip); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                restarting = true;
+                await RestartIntoInstalledAsync(null);
             }
             else
             {
-                UpdateStatus.Text = "Checking GitHub releases…"; availableUpdate = await updates.CheckAsync(updateCancellation.Token);
-                UpdateStatus.Text = availableUpdate is null ? "Version " + UpdateService.Current + " is current for the accessible stable release channel." : "Version " + availableUpdate.Version + " is available. You can download and verify its ZIP before installing manually.";
+                UpdateStatus.Text = "Checking GitHub releases…";
+                availableUpdate = await updates.CheckAsync(updateCancellation.Token);
+                app.Settings.LastUpdateCheck = DateTime.UtcNow; app.Save();
+                UpdateStatus.Text = DescribeAvailable();
             }
         }
-        catch (OperationCanceledException) { UpdateStatus.Text = "Update operation cancelled or timed out."; }
-        catch (Exception ex) { UpdateStatus.Text = ex.Message; }
-        finally { updateCancellation.Dispose(); updateCancellation = null; CheckUpdatesButton.IsEnabled = true; StageUpdateButton.IsEnabled = availableUpdate is not null; CancelUpdateButton.IsEnabled = false; }
+        catch (OperationCanceledException) { UpdateStatus.Text = "Update cancelled or timed out. Nothing was installed."; }
+        catch (Exception ex) { UpdateStatus.Text = (install ? "Update not installed: " : "") + ex.Message; }
+        finally
+        {
+            updateCancellation.Dispose(); updateCancellation = null; CancelUpdateButton.IsEnabled = false;
+            if (!restarting) { CheckUpdatesButton.IsEnabled = true; StageUpdateButton.IsEnabled = availableUpdate is not null; RefreshRollbackState(); }
+        }
+    }
+    private string DescribeAvailable() => availableUpdate is null
+        ? "RustyLlama " + UpdateService.Current + " is up to date."
+        : "RustyLlama " + availableUpdate.Version + (availableUpdate.Prerelease ? " (preview)" : "") + " is available. You have " + UpdateService.Current + ".";
+    private async Task RestartIntoInstalledAsync(string? note)
+    {
+        var exe = Path.Combine(AppFolder, "RustyLlama.exe");
+        try
+        {
+            var info = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = AppFolder };
+            info.ArgumentList.Add("--after-update"); info.ArgumentList.Add(Environment.ProcessId.ToString());
+            info.ArgumentList.Add("--previous-version"); info.ArgumentList.Add(UpdateService.Current.ToString());
+            if (!IsVisible) info.ArgumentList.Add("--tray");
+            Process.Start(info)?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            // The new files could not be launched: put the old ones back so this install keeps working.
+            try { UpdateInstaller.RestorePrevious(AppFolder); } catch { }
+            UpdateStatus.Text = "The updated app could not be started, so the previous version was restored. " + ex.Message;
+            CheckUpdatesButton.IsEnabled = true; return;
+        }
+        if (note is not null) UpdateStatus.Text = note;
+        // Exit after the current update task unwinds; PrepareExitAsync awaits that task, so awaiting here would deadlock.
+        _ = Dispatcher.BeginInvoke(async () => await app.ExitAsync(true));
+        await Task.CompletedTask;
+    }
+    /// <summary>Quiet background check, at most once a day, when the user has it enabled.</summary>
+    internal async Task CheckForUpdatesInBackgroundAsync()
+    {
+        if (!app.Settings.CheckUpdatesOnStart || DateTime.UtcNow - app.Settings.LastUpdateCheck < TimeSpan.FromHours(20)) return;
+        await Task.Delay(TimeSpan.FromSeconds(20));
+        if (updateTask is { IsCompleted: false }) return;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try
+        {
+            availableUpdate = await updates.CheckAsync(timeout.Token);
+            app.Settings.LastUpdateCheck = DateTime.UtcNow; app.Save();
+            UpdateStatus.Text = DescribeAvailable(); StageUpdateButton.IsEnabled = availableUpdate is not null;
+            if (availableUpdate is not null) app.NotifyUpdateAvailable(availableUpdate);
+        }
+        catch (Exception ex) when (ex is IOException or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException) { }
     }
 }

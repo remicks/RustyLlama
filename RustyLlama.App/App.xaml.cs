@@ -20,6 +20,14 @@ public partial class App : Application
         base.OnStartup(e);
         bool uiTest = e.Args.Contains("--ui-test");
         IsUiTest = uiTest;
+        var afterUpdate = Array.IndexOf(e.Args, "--after-update");
+        if (afterUpdate >= 0 && afterUpdate + 1 < e.Args.Length && int.TryParse(e.Args[afterUpdate + 1], out var previousPid))
+        {
+            // The previous version is still exiting; wait for it to release the single-instance lock.
+            try { using var previous = Process.GetProcessById(previousPid); if (previous.ProcessName.Equals("RustyLlama", StringComparison.OrdinalIgnoreCase)) previous.WaitForExit(30000); }
+            catch (ArgumentException) { }
+            catch (InvalidOperationException) { }
+        }
         singleton = new Mutex(true, @"Local\RustyLlama-" + WindowsIdentity.GetCurrent().User!.Value + (uiTest ? "-ui-test" : ""), out var created);
         if (!created) { MessageBox.Show("RustyLlama is already running. Open it from the system tray.", "RustyLlama"); Shutdown(); return; }
         try
@@ -61,6 +69,13 @@ public partial class App : Application
             SessionEnding += async (_, _) => await ExitAsync(true);
             if (!e.Args.Contains("--tray") && !Settings.StartInTray || uiTest) Window.Reveal();
             if (Settings.AutoStartModel && !Settings.GamingMode && !uiTest && !e.Args.Contains("--smoke-test")) _ = Window.StartSelectedAsync();
+            if (!uiTest && !e.Args.Contains("--smoke-test"))
+            {
+                UpdateInstaller.CleanTrash(AppContext.BaseDirectory);
+                var previousIndex = Array.IndexOf(e.Args, "--previous-version");
+                if (afterUpdate >= 0) Window.ShowUpdateResult(previousIndex >= 0 && previousIndex + 1 < e.Args.Length ? e.Args[previousIndex + 1] : null);
+                _ = Window.CheckForUpdatesInBackgroundAsync();
+            }
             if (uiTest)
                 Dispatcher.BeginInvoke(async () => {
                     try { await Window.RunUiTestAsync(); File.WriteAllText(Path.Combine(Store.Folder, "ui-result.txt"), "PASS: themes, tray/window behavior, rejected drafts, streaming while hidden, safe code blocks, performance history and Gaming mode. Simulated backend only; no model loaded."); }
@@ -103,6 +118,11 @@ public partial class App : Application
         if (Settings.TrayNotifications && !Window.IsVisible && Server.State is "Ready" or "Failed")
             tray?.ShowBalloonTip(3000, "RustyLlama - " + Server.State, Server.Detail, Forms.ToolTipIcon.Info);
     });
+    internal void NotifyUpdateAvailable(AvailableUpdate update)
+    {
+        if (tray is null || exiting) return;
+        tray.ShowBalloonTip(5000, "RustyLlama " + update.Version + " is available", "Open RustyLlama > Updates to install it.", Forms.ToolTipIcon.Info);
+    }
     private void TrayTokensChanged() => Dispatcher.BeginInvoke(() => {
         if (tray is not null && !exiting) tray.Text = Server.GamingMode ? "RustyLlama | Gaming mode - model starts paused" : Server.IsReady ? Server.Tokens.Tooltip : "RustyLlama | " + Server.State;
     });

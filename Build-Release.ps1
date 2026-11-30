@@ -1,7 +1,7 @@
 param([switch]$FrameworkDependent)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-$out = Join-Path $PSScriptRoot 'artifacts\RustyLlama-0.1.4-win-x64'
+$out = Join-Path $PSScriptRoot 'artifacts\RustyLlama-0.1.5-win-x64'
 $selfContained = (-not $FrameworkDependent.IsPresent).ToString().ToLowerInvariant()
 dotnet publish .\RustyLlama.App\RustyLlama.App.csproj -c Release -r win-x64 --self-contained $selfContained -p:PublishSingleFile=false -o $out
 if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }

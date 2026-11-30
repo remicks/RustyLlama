@@ -38,11 +38,13 @@ Chat supports streamed text, inert fenced code blocks, basic highlighting and co
 
 In-app and tray hover show sampled token speed/count/activity and the last runtime timing, including external coding clients on the owned server. Unsupported telemetry is labeled unavailable. Performance retains the last 200 **in-app** request measurements in memory: model, compute, context, outcome, generation speed, first-token latency, total elapsed time and process working-set RAM at completion. RAM is not GPU VRAM or a peak; missing readings remain unavailable. Clear history at any time.
 
-## Update groundwork
+## Updates
 
-Updates checks run only on demand against the configured GitHub repository. No token or personal data is embedded/sent. A private repository can return 404/403; the page explains that an authorized manual download is needed. Sharing the portable ZIP does not give friends access to private GitHub releases.
+RustyLlama checks the public GitHub releases of `remicks/RustyLlama` (stable and preview) when you click **Check for updates**, and once a day in the background while **Check GitHub for RustyLlama updates once a day** is on in Settings (default on). Only a standard request carrying the app version is sent; no token, prompts, hardware details or personal data.
 
-For accessible newer stable releases, the app can stage a portable ZIP after checking the release's SHA256SUMS entry and archive paths, duplicates, symlinks, size limits and expected executable. It never extracts or runs the staged package. Checksums verify transfer integrity, not publisher identity. **Automatic installation remains disabled until publisher-signing verification and a rollback installer are implemented.** Do not enable it merely by changing the feature flag. Portable upgrades currently require exiting the old app and extracting the new ZIP manually; per-user settings/models remain separate.
+**Install update** downloads the release's portable ZIP, checks it against the release's `SHA256SUMS.txt` entry and for unsafe archive paths, duplicates, symlinks and size limits, stops the owned model, replaces RustyLlama's own program files in its folder and restarts. Files that are not in the package (models, runtimes, anything else kept there) and per-user settings/chats in LocalAppData are not touched. Replaced files go to `_previous-version` in the app folder, and **Restore previous version** on the Updates page swaps them back. Any failure during install restores the original files. The app folder must be writable by your account; development builds (`bin\Debug`, `bin\Release`) refuse to update.
+
+Releases are not publisher-signed: the checksum proves the download matches what was published on the release, not who published it.
 
 ## Local coding clients
 
@@ -55,6 +57,5 @@ The owned text server uses 127.0.0.1 with a random per-session API key. Discover
     dotnet run --project RustyLlama.Tests -c Release
     .\Build-Release.ps1
 
-Local Windows builds keep a versioned ZIP in the user's actual Documents/RustyLlama folder; CI keeps artifacts because it cannot write to your PC. Do not package settings, keys, prompts, logs, images or weights. See [SHARING.md](SHARING.md), [SECURITY-REVIEW.md](SECURITY-REVIEW.md) and THIRD-PARTY-NOTICES.md before sharing. The project remains private until the owner chooses otherwise.
-
+Local Windows builds keep a versioned ZIP in the user's actual Documents/RustyLlama folder; CI keeps artifacts because it cannot write to your PC. Do not package settings, keys, prompts, logs, images or weights. See [SHARING.md](SHARING.md), [SECURITY-REVIEW.md](SECURITY-REVIEW.md) and THIRD-PARTY-NOTICES.md before sharing.
 The default tests use simulated processes/HTTP responses. `-- --integration` additionally loads the existing developer Qwen GPU setup; it is not a portable test for friends' hardware. Live image/backend evidence and remaining limitations are recorded in SECURITY-REVIEW.md. Native runtime binaries are user-selected, trusted software, not sandboxed by RustyLlama. Malware running as the same Windows user is outside the app's protection boundary.

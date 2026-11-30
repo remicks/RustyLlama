@@ -1,0 +1,62 @@
+name: Release RustyLlama
+# Push a tag such as v0.1.5 (matching the csproj Version) to build, test and publish the portable ZIP.
+# The in-app updater installs the newest release, and reads RustyLlama-<version>-win-x64.zip plus SHA256SUMS.txt from it.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to publish (e.g. v0.1.5)
+        required: true
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Check tag matches the app version
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content RustyLlama.App/RustyLlama.App.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if ("v$version" -ne $env:TAG) { throw "Tag $env:TAG does not match project version $version." }
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Build
+        run: dotnet build RustyLlama.App/RustyLlama.App.csproj -c Release
+      - name: Run automated checks
+        run: dotnet run --project RustyLlama.Tests -c Release
+      - name: Publish portable build
+        shell: pwsh
+        run: ./Build-Release.ps1
+      - name: Create checksums
+        shell: pwsh
+        run: |
+          $zip = "artifacts/RustyLlama-$env:VERSION-win-x64.zip"
+          if (-not (Test-Path $zip)) { throw "Missing $zip" }
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Path artifacts/SHA256SUMS.txt -Value "$hash  RustyLlama-$env:VERSION-win-x64.zip" -NoNewline -Encoding ascii
+      - name: Publish GitHub release
+        shell: pwsh
+        run: |
+          $zip = "artifacts/RustyLlama-$env:VERSION-win-x64.zip"
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG $zip artifacts/SHA256SUMS.txt --clobber --repo $env:GITHUB_REPOSITORY
+          } else {
+            gh release create $env:TAG $zip artifacts/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --title "RustyLlama $env:TAG" --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Release publish failed.' }

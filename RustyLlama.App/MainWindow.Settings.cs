@@ -17,6 +17,7 @@ public partial class MainWindow
         AutoModelSwitch.IsChecked = p.AutoStartModel;
         ConfirmExitSwitch.IsChecked = p.ConfirmExit;
         NotificationsSwitch.IsChecked = p.TrayNotifications;
+        UpdateCheckSwitch.IsChecked = p.CheckUpdatesOnStart;
         WindowSizeSwitch.IsChecked = p.RememberWindowSize;
         DownloadFolderBox.Text = p.DownloadFolder;
         TextRuntimeBox.Text = p.TextRuntime;
@@ -79,6 +80,7 @@ public partial class MainWindow
             p.AutoStartModel = AutoModelSwitch.IsChecked == true;
             p.ConfirmExit = ConfirmExitSwitch.IsChecked == true;
             p.TrayNotifications = NotificationsSwitch.IsChecked == true;
+            p.CheckUpdatesOnStart = UpdateCheckSwitch.IsChecked == true;
             p.RememberWindowSize = WindowSizeSwitch.IsChecked == true;
             p.DownloadFolder = Path.GetFullPath(folder);
             var runtime = TextRuntimeBox.Text.Trim();

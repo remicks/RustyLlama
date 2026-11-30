@@ -46,6 +46,7 @@ public partial class MainWindow : Window
         catch (UnauthorizedAccessException) { StartupSwitch.IsChecked = false; }
         LoadEditor();
         LoadWindowPreferences();
+        UpdateStatus.Text = "Current version: " + UpdateService.Current; VersionLabel.Text = "RustyLlama · v" + UpdateService.Current; RefreshRollbackState();
         initializing = false;
         app.Server.Changed += ServerChanged;
         app.Server.TelemetryChanged += TokensChanged;

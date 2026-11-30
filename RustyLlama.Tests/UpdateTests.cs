@@ -7,33 +7,82 @@ internal static class UpdateTests
 {
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> reply) : HttpMessageHandler
     { protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(reply(request)); }
-    private static byte[] Zip(string name)
+    private static byte[] Zip(params (string Name, string Text)[] files)
     {
         using var bytes = new MemoryStream();
-        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, true)) { using var writer = new StreamWriter(zip.CreateEntry(name).Open()); writer.Write("test fixture"); }
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, true))
+            foreach (var (name, text) in files) { using var writer = new StreamWriter(zip.CreateEntry(name).Open()); writer.Write(text); }
         return bytes.ToArray();
     }
+    private static byte[] Zip(string name) => Zip((name, "test fixture"));
+    private static string Asset(string tag, string name) => $"https://github.com/remicks/RustyLlama/releases/download/{tag}/{name}";
+    private static string Release(string tag, bool prerelease, bool draft = false, bool assets = true) =>
+        $$"""{"tag_name":"{{tag}}","draft":{{(draft ? "true" : "false")}},"prerelease":{{(prerelease ? "true" : "false")}},"assets":[{{(assets ? $$"""{"name":"RustyLlama-{{tag.TrimStart('v')}}-win-x64.zip","browser_download_url":"{{Asset(tag, $"RustyLlama-{tag.TrimStart('v')}-win-x64.zip")}}"},{"name":"SHA256SUMS.txt","browser_download_url":"{{Asset(tag, "SHA256SUMS.txt")}}"}""" : "")}}]}""";
+    private static UpdateService Api(string json) => new(new Handler(_ => new(HttpStatusCode.OK) { Content = new StringContent(json) }));
     public static async Task RunAsync(string root, Action<bool, string> check)
     {
         Directory.CreateDirectory(root);
-        check(UpdateService.TrustedAsset(new("https://github.com/remicks/RustyLlama/releases/download/v0.1.5/RustyLlama-0.1.5-win-x64.zip")) &&
+        check(AppVersion.Normalize(new Version(0, 1, 5, 0)) == new Version(0, 1, 5) && UpdateService.Current.Revision == -1, "App version is compared as three parts (0.1.5.0 equals 0.1.5)");
+        check(UpdateService.TrustedAsset(new(Asset("v0.1.5", "RustyLlama-0.1.5-win-x64.zip"))) &&
             !UpdateService.TrustedAsset(new("https://github.com/attacker/Other/releases/download/v1/a.zip")) && !UpdateService.TrustedAsset(new("http://127.0.0.1/a.zip")), "Update assets are confined to the configured repository and HTTPS CDN");
         using (var updates = new UpdateService(new Handler(_ => new(HttpStatusCode.NotFound))))
         {
-            bool rejected = false; try { await updates.CheckAsync(default); } catch (IOException ex) { rejected = ex.Message.Contains("private"); }
-            check(rejected && !updates.AutomaticInstallSupported, "Private update channels fail clearly and automatic installation remains disabled");
+            bool rejected = false; try { await updates.CheckAsync(default); } catch (IOException ex) { rejected = ex.Message.Contains("could not be reached"); }
+            check(rejected, "An unreachable release channel fails with a clear message");
         }
-        var good = Zip("RustyLlama.exe"); var hash = Convert.ToHexString(SHA256.HashData(good));
-        var release = new AvailableUpdate(new(0, 1, 5), new(UpdateService.ReleasesPage), new("https://github.com/remicks/RustyLlama/releases/download/v0.1.5/RustyLlama-0.1.5-win-x64.zip"), new("https://github.com/remicks/RustyLlama/releases/download/v0.1.5/SHA256SUMS.txt"));
-        using (var updates = new UpdateService(new Handler(r => new(HttpStatusCode.OK) { Content = new ByteArrayContent(r.RequestUri!.AbsolutePath.EndsWith("SHA256SUMS.txt") ? Encoding.UTF8.GetBytes(hash + "  RustyLlama-0.1.5-win-x64.zip\n") : good) })))
-        { var path = await updates.StageAsync(release, root, default); check(File.Exists(path) && !Directory.GetFiles(root, "*.exe").Any(), "Verified update ZIPs stage without extracting or executing binaries"); }
-        foreach (var name in new[] { "../escape.exe", "C:/evil.exe", "folder/../../escape.exe" })
+        var next = new Version(UpdateService.Current.Major, UpdateService.Current.Minor, UpdateService.Current.Build + 1);
+        var later = new Version(next.Major, next.Minor, next.Build + 1);
+        using (var updates = Api("[" + Release("v" + next, false) + "," + Release("v" + later, true) + "," + Release("v9.9.9", false, draft: true) + "," + Release("nightly", false) + "]"))
         {
-            var file = Path.Combine(root, "unsafe.zip"); await File.WriteAllBytesAsync(file, Zip(name));
+            var found = await updates.CheckAsync(default);
+            check(found is { Prerelease: true } && found.Version == later && found.Package.AbsolutePath.EndsWith($"RustyLlama-{later}-win-x64.zip"), "Newest release is offered, including previews, while drafts and odd tags are ignored");
+        }
+        using (var updates = Api("[" + Release("v" + UpdateService.Current, false) + ",{\"tag_name\":\"v0.0.1\",\"draft\":false,\"prerelease\":false,\"assets\":[]}]"))
+            check(await updates.CheckAsync(default) is null, "No update is offered when the current version is the newest");
+        using (var updates = Api("[" + Release("v" + next, false, assets: false) + "]"))
+        { bool rejected = false; try { await updates.CheckAsync(default); } catch (IOException ex) { rejected = ex.Message.Contains("missing"); } check(rejected, "A release without its ZIP and checksum is rejected"); }
+
+        var good = Zip("RustyLlama.exe"); var hash = Convert.ToHexString(SHA256.HashData(good));
+        var release = new AvailableUpdate(new(0, 1, 5), new(UpdateService.ReleasesPage), new(Asset("v0.1.5", "RustyLlama-0.1.5-win-x64.zip")), new(Asset("v0.1.5", "SHA256SUMS.txt")));
+        using (var updates = new UpdateService(new Handler(r => new(HttpStatusCode.OK) { Content = new ByteArrayContent(r.RequestUri!.AbsolutePath.EndsWith("SHA256SUMS.txt") ? Encoding.UTF8.GetBytes(hash + "  RustyLlama-0.1.5-win-x64.zip\n") : good) })))
+        { var path = await updates.StageAsync(release, root, default); check(File.Exists(path) && !Directory.GetFiles(root, "*.exe").Any(), "Verified update ZIPs download without extracting or executing binaries"); }
+        foreach (var name in new[] { "../escape.exe", "C:/evil.exe", "folder/../../escape.exe", "_previous-version/RustyLlama.exe" })
+        {
+            var file = Path.Combine(root, "unsafe.zip"); await File.WriteAllBytesAsync(file, Zip(("RustyLlama.exe", "x"), (name, "x")));
             bool rejected = false; try { UpdateService.InspectPackage(file); } catch (IOException) { rejected = true; }
-            check(rejected, "Update archive traversal is rejected: " + name);
+            check(rejected, "Unsafe update archive path is rejected: " + name);
         }
         using (var updates = new UpdateService(new Handler(r => new(HttpStatusCode.OK) { Content = new ByteArrayContent(r.RequestUri!.AbsolutePath.EndsWith("SHA256SUMS.txt") ? Encoding.UTF8.GetBytes(new string('0',64) + "  RustyLlama-0.1.5-win-x64.zip\n") : good) })))
         { bool rejected = false; try { await updates.StageAsync(release, Path.Combine(root, "bad-hash"), default); } catch (IOException) { rejected = true; } check(rejected && !Directory.GetFiles(Path.Combine(root, "bad-hash")).Any(), "Mismatched update hashes are rejected and temporary packages removed"); }
+
+        // Installer: replace program files, keep user files, roll back.
+        var app = Path.Combine(root, "portable app");
+        Directory.CreateDirectory(Path.Combine(app, "Chat")); Directory.CreateDirectory(Path.Combine(app, "models"));
+        File.WriteAllText(Path.Combine(app, "RustyLlama.exe"), "old exe"); File.WriteAllText(Path.Combine(app, "Chat", "chat.js"), "old js");
+        File.WriteAllText(Path.Combine(app, "only-old.dll"), "old only"); File.WriteAllText(Path.Combine(app, "models", "coder.gguf"), "weights");
+        UpdateInstaller.EnsureInstallable(app);
+        bool devRefused = false; try { UpdateInstaller.EnsureInstallable(Path.Combine(root, "bin", "Debug", "net10.0-windows")); } catch (InvalidOperationException) { devRefused = true; }
+        check(devRefused, "Updates refuse to install over development build output");
+        var zipPath = Path.Combine(root, "new.zip"); await File.WriteAllBytesAsync(zipPath, Zip(("RustyLlama.exe", "new exe"), ("Chat/chat.js", "new js"), ("Chat/new.css", "new css")));
+        var extracted = UpdateInstaller.Extract(zipPath, Path.Combine(root, "extracted"));
+        using (var locked = new FileStream(Path.Combine(app, "Chat", "chat.js"), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            UpdateInstaller.Apply(extracted, app, new(0, 1, 4), new(0, 1, 5)); // an open-with-delete-share file models a loaded DLL, which Windows lets us rename
+        check(File.ReadAllText(Path.Combine(app, "RustyLlama.exe")) == "new exe" && File.ReadAllText(Path.Combine(app, "Chat", "chat.js")) == "new js" && File.Exists(Path.Combine(app, "Chat", "new.css")),
+            "Installing replaces program files, including ones currently open");
+        check(File.ReadAllText(Path.Combine(app, "models", "coder.gguf")) == "weights" && File.Exists(Path.Combine(app, "only-old.dll")), "Installing leaves models and files outside the package untouched");
+        check(UpdateInstaller.HasBackup(app) && UpdateInstaller.ReadJournal(app) is { FromVersion: "0.1.4", ToVersion: "0.1.5" }, "The replaced version is kept for rollback");
+        var restored = UpdateInstaller.RestorePrevious(app);
+        UpdateInstaller.CleanTrash(app);
+        check(restored == "0.1.4" && File.ReadAllText(Path.Combine(app, "RustyLlama.exe")) == "old exe" && File.ReadAllText(Path.Combine(app, "Chat", "chat.js")) == "old js" &&
+            !File.Exists(Path.Combine(app, "Chat", "new.css")) && !UpdateInstaller.HasBackup(app) && !Directory.Exists(Path.Combine(app, UpdateInstaller.TrashFolderName)),
+            "Restoring the previous version puts back old files and removes added ones");
+
+        // A failure part-way through (a file that cannot be renamed) restores everything.
+        bool failed = false;
+        using (var blocked = new FileStream(Path.Combine(app, "Chat", "chat.js"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            try { UpdateInstaller.Apply(extracted, app, new(0, 1, 4), new(0, 1, 5)); } catch (IOException) { failed = true; }
+        UpdateInstaller.CleanTrash(app);
+        check(failed && File.ReadAllText(Path.Combine(app, "RustyLlama.exe")) == "old exe" && File.ReadAllText(Path.Combine(app, "Chat", "chat.js")) == "old js" &&
+            !File.Exists(Path.Combine(app, "Chat", "new.css")) && !UpdateInstaller.HasBackup(app), "A failed install rolls back to the original files");
     }
 }

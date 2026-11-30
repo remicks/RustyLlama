@@ -52,7 +52,7 @@ public partial class MainWindow
             await GenerateImageUiAsync();
             if (ImagePreview.Source is null || gallery.Count != 1 || !SaveImageButton.IsEnabled || app.Server.ImageBusy) throw new InvalidOperationException("Image preview/gallery or cleanup failed: " + ImageStatus.Text);
             await NavigateAsync("Updates");
-            if (StageUpdateButton.IsEnabled || !UpdateStatus.Text.Contains("0.1.4")) throw new InvalidOperationException("Update framework initial state failed.");
+            if (StageUpdateButton.IsEnabled || !UpdateStatus.Text.Contains(UpdateService.Current.ToString())) throw new InvalidOperationException("Update framework initial state failed.");
         }
         finally { await app.Server.StopAsync(); ReleaseChat(); }
     }

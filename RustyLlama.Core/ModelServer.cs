@@ -70,7 +70,7 @@ public sealed partial class ModelServer : IAsyncDisposable
     private void WriteStatus()
     {
         ProfileStore.WriteAtomic(store.StatusPath, JsonSerializer.Serialize(new {
-            app = "RustyLlama", version = "0.1.4", state = State, detail = GamingMode ? "Gaming mode is on. Turn it off to start a model." : Detail, compute = Compute, gamingMode = GamingMode,
+            app = "RustyLlama", version = AppVersion.Current.ToString(), state = State, detail = GamingMode ? "Gaming mode is on. Turn it off to start a model." : Detail, compute = Compute, gamingMode = GamingMode,
             endpoint = IsReady ? Endpoint : null,
             protectedApiKey = IsReady ? Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(apiKey), null, DataProtectionScope.CurrentUser)) : null,
             model = ActiveProfile?.Name, processId = process is { HasExited: false } ? process.Id : (int?)null,

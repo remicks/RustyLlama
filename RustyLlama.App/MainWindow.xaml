@@ -25,7 +25,7 @@
      <Button x:Name="GamingButton" Content="Gaming mode: Off" Click="GamingClick" Margin="0,0,0,12" ToolTip="Stop the owned model and pause all model starts until you turn Gaming mode off."/>
      <TextBlock Text="Local chat stays on this PC.&#10;Window and tray behavior&#10;can be changed in Settings." Foreground="{DynamicResource MutedBrush}" FontSize="12" LineHeight="19" TextWrapping="Wrap" Margin="4,0,0,18"/>
      <Button Content="Exit and stop model" Click="ExitClick" Style="{StaticResource QuietButton}" Padding="8" FontSize="12"/>
-     <TextBlock Text="RustyLlama · v0.1.4" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="4,15,0,0"/>
+     <TextBlock x:Name="VersionLabel" Text="RustyLlama" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="4,15,0,0"/>
     </StackPanel>
    </Grid>
   </Border>
@@ -111,7 +111,8 @@
       <CheckBox x:Name="AutoModelSwitch" Content="Start the selected model when the app opens" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <CheckBox x:Name="ConfirmExitSwitch" Content="Confirm exit while a model is running" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <CheckBox x:Name="NotificationsSwitch" Content="Show ready/error tray notifications while hidden" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
-      <CheckBox x:Name="WindowSizeSwitch" Content="Remember the main window size" Style="{StaticResource SettingSwitch}" Margin="0,0,0,24"/>
+      <CheckBox x:Name="WindowSizeSwitch" Content="Remember the main window size" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+      <CheckBox x:Name="UpdateCheckSwitch" Content="Check GitHub for RustyLlama updates once a day" Style="{StaticResource SettingSwitch}" Margin="0,0,0,24"/>
       <TextBlock Text="Model download folder"/>
       <DockPanel Margin="0,6,0,14"><Button Content="Browse" Click="BrowseDownloadFolderClick" DockPanel.Dock="Right" Margin="8,0,0,0"/><TextBox x:Name="DownloadFolderBox"/></DockPanel>
       <TextBlock Text="One left-click on the tray icon shows or hides the window. Right-click opens the tray menu. Exiting stops the model owned by RustyLlama and cancels any download. Startup settings take effect the next time the app opens." Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,18"/>
@@ -173,11 +174,11 @@
     <ScrollViewer x:Name="UpdatesPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
      <StackPanel Margin="0,0,12,12">
       <TextBlock Text="App updates" Style="{StaticResource HeadingText}"/>
-      <TextBlock Text="Checks run only when you click. No personal information, prompts or hardware details are sent. Private releases need your own GitHub access; no shared token is embedded." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,10,0,18"/>
-      <StackPanel Orientation="Horizontal"><Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="CheckUpdatesClick"/><Button Content="Copy releases link" Click="CopyReleasesLinkClick"/></StackPanel>
-      <TextBlock x:Name="UpdateStatus" Text="Current version: 0.1.4" TextWrapping="Wrap" Margin="0,16,0,16"/>
-      <StackPanel Orientation="Horizontal"><Button x:Name="StageUpdateButton" Content="Download and verify ZIP" Click="StageUpdateClick" IsEnabled="False"/><Button x:Name="CancelUpdateButton" Content="Cancel" Click="CancelUpdateClick" IsEnabled="False"/></StackPanel>
-      <TextBlock Text="Installation framework: ZIPs are checksum-verified and checked for unsafe archive paths before staging. Automatic installation is disabled until publisher signing and a rollback installer are configured. Checksums verify transfer integrity; they are not publisher signatures. Staging never runs or replaces app binaries." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,18,0,0"/>
+      <TextBlock Text="Updates come from the public RustyLlama releases on GitHub, including previews. Checks send only a standard request with the app version; no prompts, hardware details or personal information. Turn daily checks on or off in Settings." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,10,0,18"/>
+      <StackPanel Orientation="Horizontal"><Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="CheckUpdatesClick"/><Button Content="Copy release link" Click="CopyReleasesLinkClick"/></StackPanel>
+      <TextBlock x:Name="UpdateStatus" Text="Current version: —" TextWrapping="Wrap" Margin="0,16,0,16"/>
+      <StackPanel Orientation="Horizontal"><Button x:Name="StageUpdateButton" Content="Install update" Click="StageUpdateClick" IsEnabled="False" Style="{StaticResource PrimaryButton}"/><Button x:Name="CancelUpdateButton" Content="Cancel" Click="CancelUpdateClick" IsEnabled="False"/><Button x:Name="RollbackUpdateButton" Content="Restore previous version" Click="RollbackUpdateClick" Visibility="Collapsed"/></StackPanel>
+      <TextBlock Text="Installing downloads the portable ZIP, checks it against the release's SHA-256 checksum and for unsafe archive paths, stops the model, replaces only RustyLlama's own program files and restarts. Settings, chats, models and runtimes are untouched. The replaced files are kept in the _previous-version folder so you can restore them. Releases are not publisher-signed: the checksum proves the download is intact, not who published it." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,18,0,0"/>
      </StackPanel>
     </ScrollViewer>
     <Grid x:Name="LogsPage" Visibility="Collapsed">

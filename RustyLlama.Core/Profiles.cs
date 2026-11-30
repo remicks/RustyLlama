@@ -49,6 +49,8 @@ public sealed class Preferences
     public ImageProfile Image { get; set; } = new();
     public bool ConfirmExit { get; set; } = true;
     public bool TrayNotifications { get; set; }
+    public bool CheckUpdatesOnStart { get; set; } = true;
+    public DateTime LastUpdateCheck { get; set; }
     public bool RememberWindowSize { get; set; } = true;
     public double WindowWidth { get; set; } = 1120;
     public double WindowHeight { get; set; } = 780;

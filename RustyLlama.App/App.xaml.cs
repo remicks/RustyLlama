@@ -106,10 +106,14 @@ public partial class App : Application
             return false;
         }
     }
+    private TrayLook? trayLook;
     private void RefreshTrayIcon()
     {
         if (tray is null || exiting) return;
-        var next = TrayIconFactory.Create(Server.State);
+        var look = TrayIconFactory.LookFor(Server.State, Server.ImageBusy, Server.Tokens.Phase);
+        if (look == trayLook) return; // telemetry ticks often; only redraw when the look changes
+        trayLook = look;
+        var next = TrayIconFactory.Create(look);
         tray.Icon = next;
         var previous = trayImage; trayImage = next; previous?.Dispose();
     }
@@ -124,6 +128,7 @@ public partial class App : Application
         tray.ShowBalloonTip(5000, "RustyLlama " + update.Version + " is available", "Open RustyLlama > Updates to install it.", Forms.ToolTipIcon.Info);
     }
     private void TrayTokensChanged() => Dispatcher.BeginInvoke(() => {
+        RefreshTrayIcon();
         if (tray is not null && !exiting) tray.Text = Server.GamingMode ? "RustyLlama | Gaming mode - model starts paused" : Server.IsReady ? Server.Tokens.Tooltip : "RustyLlama | " + Server.State;
     });
     internal async Task ExitAsync(bool force = false)

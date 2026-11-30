@@ -50,6 +50,7 @@ public sealed class Preferences
     public bool ConfirmExit { get; set; } = true;
     public bool TrayNotifications { get; set; }
     public bool CheckUpdatesOnStart { get; set; } = true;
+    public bool ShowInTaskbar { get; set; } = true;
     public DateTime LastUpdateCheck { get; set; }
     public bool RememberWindowSize { get; set; } = true;
     public double WindowWidth { get; set; } = 1120;

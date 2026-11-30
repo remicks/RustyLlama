@@ -18,6 +18,7 @@ public partial class MainWindow
         ConfirmExitSwitch.IsChecked = p.ConfirmExit;
         NotificationsSwitch.IsChecked = p.TrayNotifications;
         UpdateCheckSwitch.IsChecked = p.CheckUpdatesOnStart;
+        TaskbarSwitch.IsChecked = p.ShowInTaskbar; ShowInTaskbar = p.ShowInTaskbar;
         WindowSizeSwitch.IsChecked = p.RememberWindowSize;
         DownloadFolderBox.Text = p.DownloadFolder;
         TextRuntimeBox.Text = p.TextRuntime;
@@ -81,6 +82,7 @@ public partial class MainWindow
             p.ConfirmExit = ConfirmExitSwitch.IsChecked == true;
             p.TrayNotifications = NotificationsSwitch.IsChecked == true;
             p.CheckUpdatesOnStart = UpdateCheckSwitch.IsChecked == true;
+            p.ShowInTaskbar = TaskbarSwitch.IsChecked == true; ShowInTaskbar = p.ShowInTaskbar;
             p.RememberWindowSize = WindowSizeSwitch.IsChecked == true;
             p.DownloadFolder = Path.GetFullPath(folder);
             var runtime = TextRuntimeBox.Text.Trim();
@@ -189,14 +191,25 @@ public partial class MainWindow
             if (actual != expected) throw new InvalidOperationException("Window theme not applied: " + theme.Name + "/" + mode);
             if ((PageTitle.Foreground as SolidColorBrush)?.Color != ((SolidColorBrush)Application.Current.Resources["TextBrush"]).Color)
                 throw new InvalidOperationException("Heading text is not themed.");
-            using var trayIcon = TrayIconFactory.Create("Ready");
-            if (trayIcon.Width <= 0) throw new InvalidOperationException("Tray icon failed.");
+            foreach (var look in Enum.GetValues<TrayLook>()) { using var trayIcon = TrayIconFactory.Create(look); if (trayIcon.Width <= 0) throw new InvalidOperationException("Tray icon failed: " + look); }
         }
         app.Settings.AccentName = "Midnight Purple"; app.Settings.ThemeMode = "Dark"; ThemeManager.Apply(app.Settings);
         await NavigateAsync("Settings");
         SaveSettingsClick(this, new RoutedEventArgs());
         var stored = app.Store.Load();
         if (stored.MinimizeToTray != app.Settings.MinimizeToTray || stored.CloseToTray != app.Settings.CloseToTray) throw new InvalidOperationException("Settings persistence failed.");
+        if (TrayIconFactory.LookFor("Stopped", false, "Stopped") != TrayLook.Stopped || TrayIconFactory.LookFor("Ready", false, "Idle") != TrayLook.Idle ||
+            TrayIconFactory.LookFor("Ready", false, "Generating") != TrayLook.Busy || TrayIconFactory.LookFor("Ready", false, "Processing prompt") != TrayLook.Busy ||
+            TrayIconFactory.LookFor("Starting", false, "Starting") != TrayLook.Busy || TrayIconFactory.LookFor("Stopped", true, "Stopped") != TrayLook.Busy ||
+            TrayIconFactory.LookFor("Failed", false, "Failed") != TrayLook.Failed) throw new InvalidOperationException("Tray idle/busy mapping failed.");
+        TaskbarSwitch.IsChecked = false; SaveSettingsClick(this, new RoutedEventArgs());
+        if (ShowInTaskbar || app.Store.Load().ShowInTaskbar) throw new InvalidOperationException("Hiding the taskbar button failed to apply or persist.");
+        var savedMinimize = app.Settings.MinimizeToTray; app.Settings.MinimizeToTray = false;
+        Reveal(); WindowState = WindowState.Minimized; await Task.Delay(20);
+        if (IsVisible) throw new InvalidOperationException("Minimizing without a taskbar button must hide to the tray.");
+        app.Settings.MinimizeToTray = savedMinimize; Reveal();
+        TaskbarSwitch.IsChecked = true; SaveSettingsClick(this, new RoutedEventArgs());
+        if (!ShowInTaskbar || !app.Store.Load().ShowInTaskbar) throw new InvalidOperationException("Restoring the taskbar button failed.");
         Reveal(); ToggleFromTray(); if (IsVisible) throw new InvalidOperationException("Tray click did not hide the window.");
         ToggleFromTray(); if (!IsVisible) throw new InvalidOperationException("Tray click did not show the window.");
         app.Settings.MinimizeToTray = true; WindowState = WindowState.Minimized; await Task.Delay(20);

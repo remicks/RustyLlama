@@ -107,6 +107,7 @@
       <CheckBox x:Name="StartupSwitch" Content="Run RustyLlama when I sign in to Windows" Style="{StaticResource SettingSwitch}" Click="StartupClick" Margin="0,0,0,10"/>
       <CheckBox x:Name="StartInTraySwitch" Content="Start in the system tray" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <CheckBox x:Name="MinimizeSwitch" Content="Minimize to tray instead of the taskbar" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+      <CheckBox x:Name="TaskbarSwitch" Content="Show a taskbar button while the window is open (off: tray icon only)" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <CheckBox x:Name="CloseSwitch" Content="Close to tray instead of exiting" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <CheckBox x:Name="AutoModelSwitch" Content="Start the selected model when the app opens" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <CheckBox x:Name="ConfirmExitSwitch" Content="Confirm exit while a model is running" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>

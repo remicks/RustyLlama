@@ -1,6 +1,6 @@
 # RustyLlama
 
-Version **0.1.4** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **0.1.6** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
 ## First run
 
@@ -32,7 +32,7 @@ Install a current trusted **stable-diffusion.cpp** Windows Vulkan runtime from [
 
 ## Tray, chat and performance
 
-Single-click the tray icon to show/hide the window; right-click for commands. Startup, start-in-tray, minimize/close behavior, exit confirmation, notifications and size memory are configurable. Gaming mode persists across app restarts, stops owned inference and blocks starts until disabled; disabling it does not auto-load a model. Hiding to tray preserves drafts and lets streamed chat finish.
+Single-click the tray icon to show/hide the window; right-click for commands. The tray llama is white while idle (dimmed when no model is loaded), full colour while busy (loading, processing, generating or making an image) and red after a failure. Startup, start-in-tray, minimize/close behavior, showing or hiding the taskbar button (when hidden, minimizing always goes to the tray), exit confirmation, notifications and size memory are configurable. Gaming mode persists across app restarts, stops owned inference and blocks starts until disabled; disabling it does not auto-load a model. Hiding to tray preserves drafts and lets streamed chat finish.
 
 Chat supports streamed text, inert fenced code blocks, basic highlighting and copy-code buttons. Generated content never executes commands, HTML or scripts. Rejected prompts preserve the draft. Chat stays in bounded session memory and clears on model restart/app exit. WebView2 maintains normal local browser data. No conversation export or attachments are provided.
 

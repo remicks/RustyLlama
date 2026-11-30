@@ -53,7 +53,7 @@ public partial class MainWindow : Window
         app.Server.Performance.Changed += PerformanceChanged;
         SourceInitialized += (_, _) => ThemeManager.TitleBar(this);
         Closing += ClosingWindow;
-        StateChanged += (_, _) => { if (WindowState == WindowState.Minimized && app.Settings.MinimizeToTray) HideToTray(); };
+        StateChanged += (_, _) => { if (WindowState == WindowState.Minimized && (app.Settings.MinimizeToTray || !app.Settings.ShowInTaskbar)) HideToTray(); };
         logTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         IsVisibleChanged += (_, _) => UpdateLogTimer();
         logTimer.Tick += (_, _) => { if (currentPage == "Logs") RefreshLogs(); };

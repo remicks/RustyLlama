@@ -1,9 +1,9 @@
-# RustyLlama v0.1.11
+# RustyLlama v0.1.12
 
-- Fixed tray token speed and counts for short external local-model requests, including ChatGPT +local tasks.
-- Improved portable copy safety: cancellation restores existing app files and settings, and matching-size models are verified by SHA-256 before reuse.
-- Hardened portable path validation to prevent relative paths escaping into similarly named sibling folders.
+- Faster large-model downloads with four parallel connections, automatic single-connection fallback, and measured speed and estimated time remaining.
+- Added the app icon beside the RustyLlama name and the two-line tagline: "Bad Decisions." / "Great AI management."
+- Preserved pinned source checks, strict byte-range validation, full SHA-256 verification, safe cancellation, and cleanup of failed transfers.
 
-Release announcements now post this short summary to Discord after successful publication, with automatic mentions disabled.
+Large files use parallel transfers when the source supports HTTP byte ranges. Final verification reads the assembled model before adding it. Actual speed gains depend on the source, internet connection and disk; cross-session resume is not implemented.
 
-Validation: 142 local automated checks passed with registry/shortcut installation tests explicitly skipped in the restricted environment. Real llama.cpp completion timings were verified. GitHub Actions runs the complete suite before publishing. The local dependency vulnerability query was blocked by environment permissions.
+Validation: 157 local automated checks passed with registry/shortcut tests explicitly skipped in the restricted environment. A small live Qwen download confirmed byte-range support. The header was rendered and checked in dark and light mode. GitHub Actions runs the full suite and Discord announcement checks before publishing. The local dependency vulnerability query remains blocked by environment permissions.

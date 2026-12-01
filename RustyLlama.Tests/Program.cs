@@ -56,6 +56,7 @@ try
         Check(status.RootElement.GetProperty("protectedApiKey").ValueKind == JsonValueKind.Null, "Stopped state clears the API key");
     }
     await DownloadTests.RunAsync(Path.Combine(root, "downloads"), Check);
+    await ParallelDownloadTests.RunAsync(Path.Combine(root, "parallel-downloads"), Check);
     TelemetryTests.Run(Check);
     await StreamingTests.RunAsync(Check);
     await ImageTests.RunAsync(Path.Combine(root, "images"), Check);

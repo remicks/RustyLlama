@@ -1,6 +1,6 @@
 # RustyLlama
 
-Version **0.1.11** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **0.1.12** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
 ## Install
 
@@ -36,6 +36,8 @@ Verified text downloads include Qwen2.5-Coder 7B/14B, Qwen3 8B, Microsoft Phi-4 
 File size is **not** total RAM/VRAM demand. Runtime architecture and chat-template support must be verified on each PC. Model licenses differ; read each card before downloading or redistributing weights. No weights are included in the app ZIP. Models are never started after downloading.
 
 Image downloads include SDXL Base 1.0's single safetensors checkpoint and the three FLUX.2 Klein 4B components: diffusion GGUF, Qwen3 4B encoder GGUF and FLUX.2 VAE. SDXL uses CreativeML Open RAIL++-M; the selected Klein/component distributions declare Apache-2.0. Safetensors files receive header-length checks plus exact size/hash verification; these checks are not a full model-parser security certification.
+
+Large catalog downloads (64 MiB and above) automatically use up to four concurrent byte-range connections when the source supports them. Hosts that ignore the initial range request use a single connection without downloading the response twice. Download status shows measured MB/s and estimated time remaining. All parallel parts must match their requested offsets and the pinned total size; the assembled file receives full SHA-256 and format verification before it is added. That final verification reads the model from disk and may take a little time after transfer reaches 100%. Cancellation still removes temporary downloads; cross-session resume is not implemented. Actual speed gains depend on the source, connection and disk.
 
 ## Image studio
 

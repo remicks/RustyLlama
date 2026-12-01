@@ -7,11 +7,15 @@
    <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <!-- Brand stays put; only the page list below it scrolls. -->
-    <StackPanel Grid.Row="0" Margin="0,0,0,6">
-     <TextBlock Text="RUSTY" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource AccentTextBrush}" Margin="4,0,0,0"/>
-     <TextBlock Text="Llama" FontSize="34" FontWeight="SemiBold" FontFamily="{DynamicResource HeadingFontFamily}" Margin="2,-2,0,3"/>
-     <TextBlock Text="YOUR LOCAL AI, AT HAND" FontSize="10" Foreground="{DynamicResource MutedBrush}" Margin="4,0,0,0"/>
-    </StackPanel>
+    <Grid Grid.Row="0" Margin="4,0,0,6">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="48"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+     <Image Source="Assets/RustyLlama.png" Width="48" Height="48" Stretch="Uniform" VerticalAlignment="Center" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="RustyLlama logo"/>
+     <StackPanel Grid.Column="2">
+      <TextBlock Text="RUSTY" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource AccentTextBrush}"/>
+      <TextBlock Text="Llama" FontSize="34" FontWeight="SemiBold" FontFamily="{DynamicResource HeadingFontFamily}" Margin="-2,-2,0,3"/>
+      <TextBlock FontSize="10" Foreground="{DynamicResource MutedBrush}"><Run Text="Bad Decisions."/><LineBreak/><Run Text="Great AI management."/></TextBlock>
+     </StackPanel>
+    </Grid>
     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"><StackPanel>
      <TextBlock Text="WORKSPACE" Style="{StaticResource NavHeader}"/>
      <Button x:Name="ChatNav" Click="ChatClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE8BD;"/><TextBlock Text="Chat"/></StackPanel></Button>

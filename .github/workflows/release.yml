@@ -45,18 +45,20 @@ jobs:
       - name: Create checksums
         shell: pwsh
         run: |
-          $zip = "artifacts/RustyLlama-$env:VERSION-win-x64.zip"
-          if (-not (Test-Path $zip)) { throw "Missing $zip" }
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          Set-Content -Path artifacts/SHA256SUMS.txt -Value "$hash  RustyLlama-$env:VERSION-win-x64.zip" -NoNewline -Encoding ascii
+          $files = @("RustyLlama-$env:VERSION-win-x64.zip", "RustyLlama-Setup-$env:VERSION-x64.exe")
+          $lines = foreach ($name in $files) {
+            if (-not (Test-Path "artifacts/$name")) { throw "Missing $name" }
+            (Get-FileHash "artifacts/$name" -Algorithm SHA256).Hash.ToLowerInvariant() + "  " + $name
+          }
+          Set-Content -Path artifacts/SHA256SUMS.txt -Value ($lines -join "`n") -NoNewline -Encoding ascii
       - name: Publish GitHub release
         shell: pwsh
         run: |
-          $zip = "artifacts/RustyLlama-$env:VERSION-win-x64.zip"
+          $assets = @("artifacts/RustyLlama-$env:VERSION-win-x64.zip", "artifacts/RustyLlama-Setup-$env:VERSION-x64.exe", "artifacts/SHA256SUMS.txt")
           gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:TAG $zip artifacts/SHA256SUMS.txt --clobber --repo $env:GITHUB_REPOSITORY
+            gh release upload $env:TAG @assets --clobber --repo $env:GITHUB_REPOSITORY
           } else {
-            gh release create $env:TAG $zip artifacts/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --title "RustyLlama $env:TAG" --generate-notes
+            gh release create $env:TAG @assets --repo $env:GITHUB_REPOSITORY --title "RustyLlama $env:TAG" --generate-notes
           }
           if ($LASTEXITCODE -ne 0) { throw 'Release publish failed.' }

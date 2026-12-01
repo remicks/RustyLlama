@@ -39,3 +39,12 @@ body.dense .message{margin-bottom:8px}body.dense[data-style=discord] .message{pa
 footer{padding:14px 18px 10px;border-top:1px solid var(--border)}.composer{display:flex;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:8px}textarea{font:inherit;line-height:1.5;color:var(--text);background:transparent;border:0;resize:none;width:100%;outline:none;padding:7px}textarea::placeholder{color:var(--muted)}.composer:focus-within{border-color:var(--accentText)}
 button{font:inherit;cursor:pointer;border:0;border-radius:8px;background:var(--accent);color:var(--onAccent);padding:9px 17px;align-self:flex-end}button:disabled{opacity:.45;cursor:default}button:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 .meta{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:11px;margin-top:7px}.meta button{background:transparent;color:var(--muted);font-size:12px;padding:5px}#notice{color:var(--accentText);padding:0 20px;font-size:13px;white-space:pre-wrap}#notice:empty{display:none}::-webkit-scrollbar{width:10px}::-webkit-scrollbar-thumb{background:var(--border);border-radius:6px}
+/* Working status: pulsing dot, shimmering label, live detail and elapsed time */
+#activity{display:flex;align-items:center;gap:9px;padding:2px 2px 12px;font-size:13px;color:var(--muted)}body[data-style=discord] #activity{padding-left:76px;padding-right:22px}body[data-style=bubbles] #activity{padding-left:42px}#activity[hidden]{display:none}
+#activity .pulse{width:8px;height:8px;border-radius:50%;background:var(--accentText);flex:none;animation:pulse 1.2s ease-in-out infinite}
+#activity .activity-label{font-weight:600;background:linear-gradient(90deg,var(--muted) 0%,var(--muted) 35%,var(--text) 50%,var(--muted) 65%,var(--muted) 100%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shimmer 1.8s linear infinite}
+#activity .activity-detail:not(:empty)::before{content:'· ';}#activity .activity-time{font-variant-numeric:tabular-nums;opacity:.8}#activity .activity-time:not(:empty)::before{content:"· "}
+#activity[data-phase=writing] .pulse{animation-duration:.7s}
+@keyframes pulse{0%,100%{opacity:.35;transform:scale(.8)}50%{opacity:1;transform:scale(1.15)}}
+@keyframes shimmer{from{background-position:100% 0}to{background-position:-150% 0}}
+@media (prefers-reduced-motion:reduce){#activity .pulse,#activity .activity-label{animation:none}#activity .activity-label{color:var(--text);background:none}}

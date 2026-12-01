@@ -1,12 +1,12 @@
 # Sharing RustyLlama
 
-Share the **versioned portable ZIP**, not your working folder or app-data directory. It includes the app, .NET, fonts/licenses, documentation and local-status helper. It does not include models, inference runtimes, settings, connection keys, chats or generated images.
+Share the **setup EXE** or the **versioned portable ZIP** from the releases page, not your working folder or app-data directory. Both include the app, .NET, fonts/licenses, documentation and local-status helper. Neither includes models, inference runtimes, settings, connection keys, chats or generated images.
 
-Friends need Windows 10/11 x64, WebView2 Evergreen Runtime for chat, a trusted llama.cpp runtime for text and optionally a current stable-diffusion.cpp runtime for images. They must extract each runtime's complete ZIP and choose the executable in the app. Runtime DLLs and prerequisites vary by release; use official instructions if launching fails. No GitHub/Hugging Face password or shared access token should be embedded in this app or a distribution.
+Friends need Windows 10/11 x64. The installer and the first-run setup wizard download the official llama.cpp and stable-diffusion.cpp runtimes (pinned SHA-256) and, if missing, Microsoft WebView2 (Microsoft-signed), so nothing has to be fetched by hand. Runtime DLLs and driver prerequisites vary by GPU; if a runtime fails to start, try the Vulkan or CPU build, or follow the runtime's official instructions. No GitHub/Hugging Face password or shared access token should be embedded in this app or a distribution.
 
 Each Windows user receives separate LocalAppData settings and keys; model downloads default to that user's Documents/RustyLlama/Models. Start with a small text model at 4K context and 512×512 images. Test each friend's GPU/driver support; developer hardware benchmarks are not compatibility guarantees. CPU mode is available explicitly. Only the inference processes owned by that app instance are stopped on exit, cancellation, Gaming mode or model switching.
 
-Read model cards/licenses before use or redistribution. Community GGUF conversions identify a distributor distinct from the original model creator. SDXL's license differs from Apache/MIT models. Model weights and third-party runtime binaries are deliberately not redistributed in the portable ZIP.
+Read model cards/licenses before use or redistribution. Community GGUF conversions identify a distributor distinct from the original model creator. SDXL's license differs from Apache/MIT models. Model weights and third-party runtime binaries are deliberately not redistributed in the portable ZIP or setup EXE; they are downloaded from their publishers on request.
 
 Releases are published on the public GitHub repository, so anyone with the portable ZIP can check for and install updates from the Updates page. Installs verify each ZIP against its release checksum and keep the previous version for rollback. Releases are not publisher-signed; SHA-256 checksums do not replace publisher signatures.
 

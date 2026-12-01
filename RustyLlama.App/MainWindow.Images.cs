@@ -40,7 +40,7 @@ public partial class MainWindow
     private void BrowseTextRuntimeClick(object sender, RoutedEventArgs e)
     {
         var picker = new OpenFileDialog { Filter = "Text runtime (llama-server.exe)|llama-server.exe|Executable (*.exe)|*.exe", CheckFileExists = true };
-        if (picker.ShowDialog(this) == true) { TextRuntimeBox.Text = picker.FileName; app.Settings.TextRuntime = picker.FileName; app.Save(); }
+        if (picker.ShowDialog(this) == true) { TextRuntimeBox.Text = picker.FileName; app.Settings.TextRuntime = picker.FileName; app.Save(); UpdateModelPrompt(); }
     }
     private async void GenerateImageClick(object sender, RoutedEventArgs e)
     {

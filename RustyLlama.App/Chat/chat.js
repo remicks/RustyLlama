@@ -69,9 +69,9 @@ function addMessage(role,text,time){
   actions.append(button('Copy','Copy this message',()=>post({type:'copy',text:row.rawText})));
   if(!user)actions.append(button('Use as image prompt','Send this reply to the image studio',()=>post({type:'imagePrompt',text:row.rawText})));
   content.append(header,bubble,actions);row.append(avatar,content);setHeader(row);
-  messages.append(row);return row;
+  messages.append(row);keepActivityLast();return row;
 }
-function restoreMessages(items){liveRow=null;messages.replaceChildren();if(!items.length)messages.append(welcome.cloneNode(true));for(const item of items)addMessage(item.role,item.content,item.time);messages.scrollTop=messages.scrollHeight;}
+function restoreMessages(items){liveRow=null;messages.replaceChildren();if(!items.length)messages.append(welcome.cloneNode(true));for(const item of items)addMessage(item.role,item.content,item.time);keepActivityLast();messages.scrollTop=messages.scrollHeight;}
 function updateAssistant(text){if(!liveRow)liveRow=addMessage('assistant','');liveRow.rawText=text;renderContent(liveRow.querySelector('.bubble'),text);messages.scrollTop=messages.scrollHeight;}
 function setDraft(text){if(promptBox.value!==text)promptBox.value=text;}
 function acceptDraft(text){if(promptBox.value.trim()===text){promptBox.value='';post({type:'draft',text:''});}}
@@ -84,3 +84,14 @@ promptBox.addEventListener('input',()=>post({type:'draft',text:promptBox.value})
 send.addEventListener('click',submit);promptBox.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();submit()}});
 cancel.addEventListener('click',()=>post({type:'cancel'}));clear.addEventListener('click',()=>{showNotice('');post({type:'clear'})});updateControls();
 applyChatView(view);
+// Working status under the conversation (like "Writing · 52 tok/s · 12s"), driven by the app while a reply is in progress.
+const activity=document.getElementById('activity');
+function setActivity(state){
+  if(!state){activity.hidden=true;return;}
+  activity.querySelector('.activity-label').textContent=String(state.label||'Working');
+  activity.querySelector('.activity-detail').textContent=state.detail?String(state.detail):'';
+  activity.querySelector('.activity-time').textContent=state.elapsed?String(state.elapsed):'';
+  activity.dataset.phase=String(state.phase||'thinking');
+  activity.hidden=false;keepActivityLast();messages.scrollTop=messages.scrollHeight;
+}
+function keepActivityLast(){const a=document.getElementById('activity');if(a&&!a.hidden&&messages.lastElementChild!==a)messages.append(a);}

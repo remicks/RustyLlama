@@ -60,6 +60,8 @@ public sealed class Preferences
     public string SidebarEdge { get; set; } = "Right";
     public string SidebarMonitor { get; set; } = "Current";
     public int SidebarWidth { get; set; } = 400;
+    /// <summary>"Pending" (new user), "Later", "Skipped" or "Done". Existing installs default to Done so upgrades are not interrupted.</summary>
+    public string SetupWizard { get; set; } = "Done";
     public DateTime LastUpdateCheck { get; set; }
     public bool RememberWindowSize { get; set; } = true;
     public double WindowWidth { get; set; } = 1120;
@@ -114,9 +116,9 @@ public sealed class ProfileStore
         if (exe is not null && File.Exists(model))
         {
             var profile = new ModelProfile { Name = "Qwen Coding · 14B", Executable = exe, Model = model, Acceleration = "Vulkan", Device = "Vulkan0", Context = 8192 };
-            return new Preferences { Profiles = [profile], SelectedId = profile.Id, TextRuntime = exe };
+            return new Preferences { Profiles = [profile], SelectedId = profile.Id, TextRuntime = exe, SetupWizard = "Pending" };
         }
-        return new Preferences { DownloadFolder = Path.Combine(documents, "RustyLlama", "Models") };
+        return new Preferences { DownloadFolder = Path.Combine(documents, "RustyLlama", "Models"), SetupWizard = "Pending" };
     }
     public void Save(Preferences settings) => WriteAtomic(SettingsPath, JsonSerializer.Serialize(settings, Json));
     public static void WriteAtomic(string path, string text)

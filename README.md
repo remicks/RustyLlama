@@ -1,13 +1,31 @@
 # RustyLlama
 
-Version **0.1.7** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **0.1.8** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
-## First run
+## Install
 
-1. Extract the **entire** portable ZIP to a permanent folder and run RustyLlama.exe. No administrator rights are required.
-2. Install a trusted Windows x64 **llama.cpp** runtime from [its official releases](https://github.com/ggml-org/llama.cpp/releases), preserving all DLLs from its ZIP. Select llama-server.exe under Settings. No executable is downloaded or launched automatically by RustyLlama.
-3. Under Get models, choose a text model, review its source/license, confirm acknowledgement and download it. Or add a local GGUF manually under Models. Review the resulting profile and press Start.
-4. Choose Auto for portable hardware selection, CPU explicitly for CPU inference, or Vulkan with a valid device such as Vulkan0. Vulkan profiles require observed GPU offloading; they never silently substitute CPU. Start with 4K context and adjust for your memory.
+Each release has two downloads:
+
+- **`RustyLlama-Setup-<version>-x64.exe`** — the installer. It installs for the current Windows user into `%LOCALAPPDATA%\Programs\RustyLlama` (no administrator rights), adds Start menu/desktop shortcuts and an entry in **Windows Settings > Apps > Installed apps** for uninstalling, and can download and install the runtimes (below) and Microsoft WebView2 during setup.
+- **`RustyLlama-<version>-win-x64.zip`** — the portable app. Extract the **entire** ZIP to a permanent folder and run RustyLlama.exe. This is also what in-app updates install.
+
+## First run and the setup wizard
+
+The first time RustyLlama opens for a new Windows user, a short **setup wizard** walks through: appearance and chat style, **runtimes**, a first model, and startup/window behavior. Nothing is saved until **Finish**; **Later** asks again next launch and **Skip setup** stops asking. Existing users upgrading are not interrupted. Reopen it any time from **Settings > Open setup wizard**.
+
+**Runtimes** are the programs that run models. The wizard (and the installer) download the official builds from GitHub, check each against a pinned size and SHA-256, and unpack them safely into `%LOCALAPPDATA%\RustyLlama\Runtimes`:
+
+| Runtime | Use | Download |
+| --- | --- | --- |
+| llama.cpp b12870 Vulkan | Text on AMD, NVIDIA and Intel GPUs (recommended) | 39 MB |
+| llama.cpp b12870 CUDA 12.4 + CUDA runtime | Text on NVIDIA GPUs | 763 MB |
+| llama.cpp b12870 ROCm | Text on supported AMD GPUs | 299 MB |
+| llama.cpp b12870 CPU | Text without a GPU | 25 MB |
+| stable-diffusion.cpp master-1163 Vulkan / CPU | Image studio | 31 / 19 MB |
+
+The detected graphics adapter preselects Vulkan (or CPU when there is no GPU). A runtime you already have keeps working and is never replaced silently. Microsoft Edge WebView2 Runtime is installed only if missing, using Microsoft's bootstrapper, and only after Windows verifies Microsoft's signature on it.
+
+You can still bring your own runtime: select any llama-server.exe in Settings. Under Get models, choose a text model, review its source/license, confirm acknowledgement and download it, or add a local GGUF under Models. Choose Auto, CPU, or Vulkan with a valid device such as Vulkan0. Vulkan profiles require observed GPU offloading; they never silently substitute CPU. Start with 4K context and adjust for your memory.
 
 Fresh users receive empty profiles rather than paths from the developer's machine. Existing settings remain valid; the original Documents/ChatGPT/Llama setup is detected only when its actual executable and weights exist. Settings, protected connection metadata, generated images and WebView data live in the current user's LocalAppData/RustyLlama. Downloaded models default to Documents/RustyLlama/Models and can be relocated in Settings.
 
@@ -31,6 +49,10 @@ Install a current trusted **stable-diffusion.cpp** Windows Vulkan runtime from [
 - Preview results in the session gallery and use Save PNG to copy one elsewhere. Generated PNGs remain in private app data. Prompt files are temporary, runtime output is discarded, and generation metadata is disabled. This first image studio supports text-to-image; reference-image editing is not exposed yet.
 
 ## Tray, chat and performance
+
+The left navigation is grouped into **Workspace** (Chat, Images), **Models** (Your models, Get models), **App** (Appearance, Settings, Updates) and **Insights** (Performance, Logs); the RustyLlama name stays in place while the list scrolls. On **Appearance**, theme, accent, font and chat-style changes preview instantly across the whole app and the chat; **Save appearance** keeps them, and **Discard** or leaving the page without saving restores the saved look. When no model or runtime is installed yet, the chat area says so and offers **Get a model**, **Run setup** and **Add a GGUF file**.
+
+While a reply is in progress, an animated status line under the latest message shows what the model is doing — *Reading your message*, *Thinking* or *Writing* — with live tokens per second, token count and elapsed time. It respects Windows' reduced-motion setting.
 
 Single-click the tray icon to show/hide the window; right-click for commands. The tray llama is white while idle (dimmed when no model is loaded), full colour while busy (loading, processing, generating or making an image) and red after a failure. Startup, start-in-tray, minimize/close behavior, showing or hiding the taskbar button (when hidden, minimizing always goes to the tray), exit confirmation, notifications and size memory are configurable. Gaming mode persists across app restarts, stops owned inference and blocks starts until disabled; disabling it does not auto-load a model. Hiding to tray preserves drafts and lets streamed chat finish.
 

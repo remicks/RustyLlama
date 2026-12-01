@@ -5,27 +5,33 @@
   <Grid.ColumnDefinitions><ColumnDefinition x:Name="NavColumn" Width="210"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
   <Border x:Name="NavPane" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="0,0,1,0" Padding="18,26">
    <Grid>
-    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto"><StackPanel>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <!-- Brand stays put; only the page list below it scrolls. -->
+    <StackPanel Grid.Row="0" Margin="0,0,0,6">
      <TextBlock Text="RUSTY" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource AccentTextBrush}" Margin="4,0,0,0"/>
      <TextBlock Text="Llama" FontSize="34" FontWeight="SemiBold" FontFamily="{DynamicResource HeadingFontFamily}" Margin="2,-2,0,3"/>
-     <TextBlock Text="YOUR LOCAL AI, AT HAND" FontSize="10" Foreground="{DynamicResource MutedBrush}" Margin="4,0,0,28"/>
-     <Button x:Name="ChatNav" Content="Chat" Click="ChatClick" HorizontalContentAlignment="Left" Margin="0,0,0,8"/>
-     <Button x:Name="ImagesNav" Content="Images" Click="ImagesClick" Margin="0,0,0,8"/>
-     <Button x:Name="ModelsNav" Content="Models" Click="ModelsClick" Margin="0,0,0,8"/>
-     <Button x:Name="DownloadsNav" Content="Get models" Click="DownloadsClick" Margin="0,0,0,8"/>
-     <Button x:Name="PerformanceNav" Content="Performance" Click="PerformanceClick" Margin="0,0,0,8"/>
-     <Button x:Name="SettingsNav" Content="Settings" Click="SettingsClick" Margin="0,0,0,8"/>
-     <Button x:Name="UpdatesNav" Content="Updates" Click="UpdatesClick" Margin="0,0,0,8"/>
-     <Button x:Name="AppearanceNav" Content="Appearance" Click="AppearanceClick" Margin="0,0,0,8"/>
-     <Button x:Name="LogsNav" Content="Logs" Click="LogsClick" Margin="0,0,0,8"/>
+     <TextBlock Text="YOUR LOCAL AI, AT HAND" FontSize="10" Foreground="{DynamicResource MutedBrush}" Margin="4,0,0,0"/>
+    </StackPanel>
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"><StackPanel>
+     <TextBlock Text="WORKSPACE" Style="{StaticResource NavHeader}"/>
+     <Button x:Name="ChatNav" Click="ChatClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE8BD;"/><TextBlock Text="Chat"/></StackPanel></Button>
+     <Button x:Name="ImagesNav" Click="ImagesClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xEB9F;"/><TextBlock Text="Images"/></StackPanel></Button>
+     <TextBlock Text="MODELS" Style="{StaticResource NavHeader}"/>
+     <Button x:Name="ModelsNav" Click="ModelsClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE8F1;"/><TextBlock Text="Your models"/></StackPanel></Button>
+     <Button x:Name="DownloadsNav" Click="DownloadsClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE896;"/><TextBlock Text="Get models"/></StackPanel></Button>
+     <TextBlock Text="APP" Style="{StaticResource NavHeader}"/>
+     <Button x:Name="AppearanceNav" Click="AppearanceClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE790;"/><TextBlock Text="Appearance"/></StackPanel></Button>
+     <Button x:Name="SettingsNav" Click="SettingsClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE713;"/><TextBlock Text="Settings"/></StackPanel></Button>
+     <Button x:Name="UpdatesNav" Click="UpdatesClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE895;"/><TextBlock Text="Updates"/></StackPanel></Button>
+     <TextBlock Text="INSIGHTS" Style="{StaticResource NavHeader}"/>
+     <Button x:Name="PerformanceNav" Click="PerformanceClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE9D9;"/><TextBlock Text="Performance"/></StackPanel></Button>
+     <Button x:Name="LogsNav" Click="LogsClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE8A5;"/><TextBlock Text="Logs"/></StackPanel></Button>
     </StackPanel></ScrollViewer>
-    <StackPanel Grid.Row="1" VerticalAlignment="Bottom">
-     <TextBlock Text="PRIVATE BY DESIGN" FontSize="10" Foreground="{DynamicResource AccentTextBrush}" Margin="4,0,0,8"/>
-     <Button x:Name="GamingButton" Content="Gaming mode: Off" Click="GamingClick" Margin="0,0,0,12" ToolTip="Stop the owned model and pause all model starts until you turn Gaming mode off."/>
-     <TextBlock Text="Local chat stays on this PC.&#10;Window and tray behavior&#10;can be changed in Settings." Foreground="{DynamicResource MutedBrush}" FontSize="12" LineHeight="19" TextWrapping="Wrap" Margin="4,0,0,18"/>
-     <Button Content="Exit and stop model" Click="ExitClick" Style="{StaticResource QuietButton}" Padding="8" FontSize="12"/>
-     <TextBlock x:Name="VersionLabel" Text="RustyLlama" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="4,15,0,0"/>
+    <StackPanel Grid.Row="2" VerticalAlignment="Bottom" Margin="0,12,0,0">
+     <Border Height="1" Background="{DynamicResource SubtleBorderBrush}" Margin="4,0,4,12"/>
+     <Button x:Name="GamingButton" Click="GamingClick" Style="{StaticResource NavButton}" ToolTip="Stop the owned model and pause all model starts until you turn Gaming mode off."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE7FC;"/><TextBlock x:Name="GamingLabel" Text="Gaming mode: Off"/></StackPanel></Button>
+     <Button Click="ExitClick" Style="{StaticResource NavButton}" ToolTip="Stop the model owned by RustyLlama and close the app."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE7E8;"/><TextBlock Text="Exit and stop model" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Button>
+     <TextBlock x:Name="VersionLabel" Text="RustyLlama" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="12,10,0,0" ToolTip="Local chat stays on this PC. Private by design."/>
     </StackPanel>
    </Grid>
   </Border>
@@ -64,8 +70,13 @@
     <Grid x:Name="ChatPage">
      <Border x:Name="ChatPlaceholder" Background="{DynamicResource SurfaceBrush}" CornerRadius="12" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1">
       <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="400" Margin="32">
-       <TextBlock Text="Ready when you are." FontSize="25" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-       <TextBlock Text="Start your selected model to open chat here.&#10;No browser windows. No terminal windows." Foreground="{DynamicResource MutedBrush}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,0" LineHeight="23"/>
+       <TextBlock x:Name="PlaceholderTitle" Text="Ready when you are." FontSize="25" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+       <TextBlock x:Name="PlaceholderBody" Text="Start your selected model to open chat here.&#10;No browser windows. No terminal windows." Foreground="{DynamicResource MutedBrush}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,0" LineHeight="23"/>
+       <StackPanel x:Name="NoModelActions" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,20,0,0" Visibility="Collapsed">
+        <Button Content="Get a model" Click="DownloadsClick" Style="{StaticResource PrimaryButton}"/>
+        <Button x:Name="NoRuntimeButton" Content="Run setup" Click="OpenSetupWizardClick" ToolTip="Install a runtime and pick a model with the setup wizard."/>
+        <Button Content="Add a GGUF file" Click="ModelsClick" Margin="0"/>
+       </StackPanel>
        <TextBlock x:Name="ChatError" Foreground="{DynamicResource AccentTextBrush}" TextWrapping="Wrap" Margin="0,20,0,0"/>
       </StackPanel>
      </Border>
@@ -106,16 +117,18 @@
       <TextBlock Text="Message spacing"/><ComboBox x:Name="ChatDensityPicker"/>
       <CheckBox x:Name="ChatTimestampsSwitch" Content="Show message times" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <CheckBox x:Name="ChatAvatarsSwitch" Content="Show avatars" Style="{StaticResource SettingSwitch}" Margin="0,0,0,16"/>
-      <Button Content="Apply appearance" Click="ApplyAppearanceClick" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,4,0,28"/>
+      <TextBlock Text="Changes preview instantly across the app and chat." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,4,0,8"/>
+      <StackPanel Orientation="Horizontal" Margin="0,0,0,6"><Button Content="Save appearance" Click="ApplyAppearanceClick" Style="{StaticResource PrimaryButton}"/><Button Content="Discard" Click="DiscardAppearanceClick"/></StackPanel>
+      <TextBlock x:Name="AppearanceStatus" Foreground="{DynamicResource AccentTextBrush}" FontSize="12" Margin="0,0,0,28"/>
      </StackPanel>
     </ScrollViewer>
     <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
      <StackPanel Margin="0,0,12,16">
       <TextBlock Text="Startup and window behavior" Style="{StaticResource HeadingText}" Margin="0,0,0,18"/>
       <TextBlock Text="First-run setup" Style="{StaticResource HeadingText}" Margin="0,0,0,10"/>
-      <TextBlock Text="Install a trusted Windows x64 llama.cpp runtime, then select llama-server.exe here. Download a model under Get models or add one in Models. Image generation uses its own sd-cli.exe selected on Images. Runtimes and weights are not bundled." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+      <TextBlock Text="The setup wizard downloads and verifies the official llama.cpp and stable-diffusion.cpp runtimes for you and helps pick a first model. You can also select your own llama-server.exe here. Image generation uses its own sd-cli.exe selected on Images." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
       <DockPanel Margin="0,0,0,8"><Button Content="Browse runtime" Click="BrowseTextRuntimeClick" DockPanel.Dock="Right"/><TextBox x:Name="TextRuntimeBox"/></DockPanel>
-      <Button Content="Copy official llama.cpp releases link" Click="CopyTextRuntimeLinkClick" HorizontalAlignment="Left" Margin="0,0,0,18"/>
+      <StackPanel Orientation="Horizontal" Margin="0,0,0,18"><Button Content="Open setup wizard" Click="OpenSetupWizardClick" Style="{StaticResource PrimaryButton}" ToolTip="Install runtimes, pick a first model and change the basics."/><Button Content="Copy official llama.cpp releases link" Click="CopyTextRuntimeLinkClick"/></StackPanel>
       <CheckBox x:Name="StartupSwitch" Content="Run RustyLlama when I sign in to Windows" Style="{StaticResource SettingSwitch}" Click="StartupClick" Margin="0,0,0,10"/>
       <CheckBox x:Name="StartInTraySwitch" Content="Start in the system tray" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <CheckBox x:Name="MinimizeSwitch" Content="Minimize to tray instead of the taskbar" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>

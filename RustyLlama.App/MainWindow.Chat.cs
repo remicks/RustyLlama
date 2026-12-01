@@ -17,9 +17,10 @@ public partial class MainWindow
         app.Settings.ChatTimestamps = ChatTimestampsSwitch.IsChecked == true;
         app.Settings.ChatAvatars = ChatAvatarsSwitch.IsChecked == true;
     }
-    private Task SendChatViewAsync() => ScriptAsync("applyChatView", new
+    private Task SendChatViewAsync(Preferences? look = null) => SendChatViewCoreAsync(look ?? app.Settings);
+    private Task SendChatViewCoreAsync(Preferences s) => ScriptAsync("applyChatView", new
     {
-        style = app.Settings.ChatStyle, timestamps = app.Settings.ChatTimestamps, avatars = app.Settings.ChatAvatars, density = app.Settings.ChatDensity,
+        style = s.ChatStyle, timestamps = s.ChatTimestamps, avatars = s.ChatAvatars, density = s.ChatDensity,
         assistantName = app.Server.ActiveProfile?.Name is { Length: > 0 } name ? name : "Local assistant",
     });
     private async void ChatMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -70,12 +71,16 @@ public partial class MainWindow
         history.Add(Stamp(new ChatMessage("user", text)));
         TrimHistory();
         await RestoreChatAsync();
+        var started = DateTime.UtcNow;
         var progress = new Progress<string>(value => {
             if (finished || session != chatSession) return;
             partialResponse = value;
-            if (IsVisible) _ = ScriptAsync("updateAssistant", value);
+            if (IsVisible) { _ = ScriptAsync("updateAssistant", value); _ = ScriptAsync("setActivity", DescribeActivity(started)); }
         });
         string? notice = null;
+        var activity = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        activity.Tick += (_, _) => { if (!finished && session == chatSession) _ = ScriptAsync("setActivity", DescribeActivity(started)); };
+        activity.Start(); _ = ScriptAsync("setActivity", DescribeActivity(started));
         try
         {
             var recent = history.TakeLast(20).ToList();
@@ -89,7 +94,7 @@ public partial class MainWindow
         catch (Exception ex) { notice = ex.Message; KeepPartial(); }
         finally
         {
-            finished = true; requestCancellation.Dispose();
+            finished = true; activity.Stop(); await ScriptAsync("setActivity", (object?)null!); requestCancellation.Dispose();
             if (ReferenceEquals(generation, requestCancellation)) generation = null;
             chatBusy = false;
             if (session == chatSession) { partialResponse = ""; TrimHistory(); }
@@ -97,6 +102,19 @@ public partial class MainWindow
             if (notice is not null && session == chatSession) await ScriptAsync("showNotice", notice);
         }
         void KeepPartial() { if (session == chatSession && partialResponse.Length > 0) history.Add(Stamp(new ChatMessage("assistant", partialResponse))); }
+    }
+    /// <summary>What the model is doing right now, for the animated status line under the chat.</summary>
+    private object DescribeActivity(DateTime started)
+    {
+        var tokens = app.Server.Tokens;
+        var elapsed = DateTime.UtcNow - started;
+        var time = elapsed.TotalMinutes >= 1 ? $"{(int)elapsed.TotalMinutes}m {elapsed.Seconds:00}s" : $"{elapsed.Seconds}s";
+        string phase, label;
+        if (partialResponse.Length > 0) (phase, label) = ("writing", "Writing");
+        else if (tokens.Phase == "Processing prompt") (phase, label) = ("reading", "Reading your message");
+        else (phase, label) = ("thinking", "Thinking");
+        var detail = partialResponse.Length > 0 && tokens.Rate is double rate ? $"{rate:0} tok/s · {tokens.Tokens} tokens" : partialResponse.Length > 0 && tokens.Tokens > 0 ? $"{tokens.Tokens} tokens" : "";
+        return new { phase, label, detail, elapsed = time };
     }
     private void TrimHistory()
     {

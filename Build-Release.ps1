@@ -1,8 +1,13 @@
 param([switch]$FrameworkDependent)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-$out = Join-Path $PSScriptRoot 'artifacts\RustyLlama-0.1.7-win-x64'
+# The version comes from the app project, so a release bump only edits the csproj files and app.manifest.
+$version = ([xml](Get-Content .\RustyLlama.App\RustyLlama.App.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+$setupVersion = ([xml](Get-Content .\RustyLlama.Setup\RustyLlama.Setup.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+if ($version -ne $setupVersion) { throw "App version $version and setup version $setupVersion differ." }
+$out = Join-Path $PSScriptRoot "artifacts\RustyLlama-$version-win-x64"
 $selfContained = (-not $FrameworkDependent.IsPresent).ToString().ToLowerInvariant()
+if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 dotnet publish .\RustyLlama.App\RustyLlama.App.csproj -c Release -r win-x64 --self-contained $selfContained -p:PublishSingleFile=false -o $out
 if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
 Copy-Item .\README.md,.\SHARING.md,.\THIRD-PARTY-NOTICES.md,.\SECURITY-REVIEW.md,.\Get-LocalModelStatus.ps1 -Destination $out -Force
@@ -12,8 +17,17 @@ if (Get-ChildItem -LiteralPath $out -File -Recurse | Where-Object { $_.Name -in 
 Compress-Archive -Path "$out\*" -DestinationPath "$out.zip" -Force
 Write-Output "Built $out.zip"
 
-# Keep a versioned portable copy in the Windows user's actual Documents folder.
-# GitHub-hosted runners cannot write to the user's PC; their ZIP remains an artifact.
+# Themed installer: a single self-contained EXE with the portable ZIP embedded.
+$setupOut = Join-Path $PSScriptRoot 'artifacts\setup'
+$setupExe = Join-Path $PSScriptRoot "artifacts\RustyLlama-Setup-$version-x64.exe"
+if (Test-Path $setupOut) { Remove-Item $setupOut -Recurse -Force }
+dotnet publish .\RustyLlama.Setup\RustyLlama.Setup.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true "-p:AppZip=$out.zip" -o $setupOut
+if ($LASTEXITCODE -ne 0) { throw 'Setup publish failed.' }
+Copy-Item (Join-Path $setupOut 'RustyLlama-Setup.exe') $setupExe -Force
+Write-Output "Built $setupExe"
+
+# Keep versioned copies in the Windows user's actual Documents folder.
+# GitHub-hosted runners cannot write to the user's PC; their files remain artifacts.
 if ($env:GITHUB_ACTIONS -ne 'true') {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
         throw "Built $out.zip, but copying to My Documents requires the user's Windows PC."
@@ -24,7 +38,9 @@ if ($env:GITHUB_ACTIONS -ne 'true') {
     }
     $archiveFolder = Join-Path $documentsFolder 'RustyLlama'
     New-Item -ItemType Directory -Path $archiveFolder -Force | Out-Null
-    $archivePath = Join-Path $archiveFolder ([IO.Path]::GetFileName("$out.zip"))
-    Copy-Item -LiteralPath "$out.zip" -Destination $archivePath -Force
-    Write-Output "Copied portable build to $archivePath"
+    foreach ($file in @("$out.zip", $setupExe)) {
+        $archivePath = Join-Path $archiveFolder ([IO.Path]::GetFileName($file))
+        Copy-Item -LiteralPath $file -Destination $archivePath -Force
+        Write-Output "Copied $archivePath"
+    }
 }

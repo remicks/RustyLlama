@@ -50,6 +50,7 @@ public partial class MainWindow : Window
         LoadEditor();
         LoadWindowPreferences();
         UpdateStatus.Text = "Current version: " + UpdateService.Current; VersionLabel.Text = "RustyLlama · v" + UpdateService.Current; RefreshRollbackState();
+        InitializeAppearancePreview();
         initializing = false;
         app.Server.Changed += ServerChanged;
         app.Server.TelemetryChanged += TokensChanged;
@@ -92,7 +93,7 @@ public partial class MainWindow : Window
     private void UpdateState()
     {
         UpdateTokens();
-        GamingButton.Content = app.Server.GamingMode ? "Gaming mode: On" : "Gaming mode: Off";
+        GamingLabel.Text = app.Server.GamingMode ? "Gaming mode: On" : "Gaming mode: Off"; GamingButton.Tag = app.Server.GamingMode ? "Selected" : null;
         GenerateImageButton.IsEnabled = !app.Server.GamingMode && !app.Server.IsBusy;
         StatusText.Text = app.Server.State + " · " + app.Server.Compute;
         DetailText.Text = app.Server.GamingMode ? "Model starts are paused for gaming. Turn Gaming mode off, then press Start when ready." : app.Server.Detail;
@@ -101,11 +102,28 @@ public partial class MainWindow : Window
         StopButton.IsEnabled = app.Server.ImageBusy || app.Server.State is "Ready" or "Starting";
         ModelPicker.IsEnabled = !app.Server.IsBusy;
         if (!app.Server.IsReady && web is not null) { generation?.Cancel(); _ = NotifyChatStateAsync(); }
+        UpdateModelPrompt();
+    }
+    /// <summary>When no model (or no runtime) is installed, the chat area says so and offers the ways to get one.</summary>
+    private void UpdateModelPrompt()
+    {
+        bool hasModel = app.Settings.Profiles.Any(p => File.Exists(p.Model));
+        bool hasRuntime = File.Exists(app.Settings.TextRuntime) || app.Settings.Profiles.Any(p => File.Exists(p.Executable));
+        NoModelActions.Visibility = hasModel && hasRuntime ? Visibility.Collapsed : Visibility.Visible;
+        (PlaceholderTitle.Text, PlaceholderBody.Text) = (hasModel, hasRuntime) switch
+        {
+            (false, false) => ("Let's get you a model", "RustyLlama needs a runtime and a model to chat. Run setup installs both, or download a model from the verified catalog and add a runtime in Settings."),
+            (false, true) => ("No model installed yet", "Download one from the verified catalog, or add a GGUF file you already have."),
+            (true, false) => ("Almost there", "Your model needs a runtime to run. Run setup downloads and verifies one for your graphics card."),
+            _ => ("Ready when you are.", "Start your selected model to open chat here.\nNo browser windows. No terminal windows."),
+        };
+        NoRuntimeButton.Style = hasRuntime ? (Style)FindResource(typeof(Button)) : (Style)FindResource("PrimaryButton");
     }
     private void TokensChanged() => Dispatcher.BeginInvoke(UpdateTokens);
     private void UpdateTokens() => TokenText.Text = app.Server.IsReady ? app.Server.Tokens.Display : app.Server.State;
     private async Task NavigateAsync(string page)
     {
+        if (currentPage == "Appearance" && page != "Appearance") await LeavingAppearanceAsync();
         currentPage = page;
         ChatPage.Visibility = page == "Chat" ? Visibility.Visible : Visibility.Collapsed;
         ModelsPage.Visibility = page == "Models" ? Visibility.Visible : Visibility.Collapsed;
@@ -117,9 +135,9 @@ public partial class MainWindow : Window
         ImagesPage.Visibility = page == "Images" ? Visibility.Visible : Visibility.Collapsed;
         UpdatesPage.Visibility = page == "Updates" ? Visibility.Visible : Visibility.Collapsed;
         PageTitle.Text = page switch { "Chat" => "Local chat", "Images" => "Image studio", "Updates" => "App updates", "Models" => "Your models", "Appearance" => "Make it yours", "Settings" => "App settings", "Downloads" => "Get models", "Performance" => "Performance history", _ => "Server logs" };
-        PageSubtitle.Text = page switch { "Chat" => "A dedicated space for your local coding assistant.", "Images" => "Create images with your local GPU or CPU.", "Updates" => "Release checks and verified-download groundwork.", "Models" => "Keep your local models and runtimes in one place.", "Appearance" => "A familiar look, shared with Rusty's PC Toolkit.", "Settings" => "Choose how RustyLlama runs in the background.", "Downloads" => "Verified downloads from the official publisher.", "Performance" => "Session measurements for your in-app requests.", _ => "See what your local runtime is doing." };
+        PageSubtitle.Text = page switch { "Chat" => "A dedicated space for your local coding assistant.", "Images" => "Create images with your local GPU or CPU.", "Updates" => "Check for and install new versions from GitHub.", "Models" => "Keep your local models and runtimes in one place.", "Appearance" => "A familiar look, shared with Rusty's PC Toolkit.", "Settings" => "Choose how RustyLlama runs in the background.", "Downloads" => "Verified downloads from the official publisher.", "Performance" => "Session measurements for your in-app requests.", _ => "See what your local runtime is doing." };
         foreach (var pair in new[] { (ChatNav, "Chat"), (ModelsNav, "Models"), (AppearanceNav, "Appearance"), (LogsNav, "Logs"), (SettingsNav, "Settings"), (DownloadsNav, "Downloads"), (PerformanceNav, "Performance"), (ImagesNav, "Images"), (UpdatesNav, "Updates") })
-            pair.Item1.SetResourceReference(Control.BackgroundProperty, pair.Item2 == page ? "SelectionBrush" : "SurfaceBrush");
+            pair.Item1.Tag = pair.Item2 == page ? "Selected" : null;
         SyncSidebarPage();
         if (page == "Models") LoadEditor();
         if (page == "Logs") RefreshLogs();
@@ -209,6 +227,7 @@ public partial class MainWindow : Window
         app.Settings.UiFont = FontPicker.SelectedItem as string ?? "Barlow";
         ReadChatView();
         ThemeManager.Apply(app.Settings); app.Save(); await SendThemeAsync(); await SendChatViewAsync();
+        appearancePreview = false; AppearanceStatus.Text = "Appearance saved.";
     }
     private void StartupClick(object sender, RoutedEventArgs e)
     {
@@ -261,11 +280,11 @@ public partial class MainWindow : Window
             if (ReferenceEquals(web, view)) { ReleaseChat(); ChatError.Text = "Embedded chat requires Microsoft Edge WebView2 Runtime. " + ex.Message; }
         }
     }
-    private Task SendThemeAsync()
+    private Task SendThemeAsync(Preferences? look = null)
     {
         var p = ThemeManager.Palette;
         string Brush(string name) { var c = ((SolidColorBrush)Application.Current.Resources[name]).Color; return $"#{c.R:X2}{c.G:X2}{c.B:X2}"; }
-        return ScriptAsync("applyTheme", new { window = Brush("WindowBrush"), surface = Brush("SurfaceBrush"), raised = Brush("RaisedBrush"), text = Brush("TextBrush"), muted = Brush("MutedBrush"), border = Brush("SubtleBorderBrush"), accent = Brush("AccentBrush"), accentText = Brush("AccentTextBrush"), onAccent = Brush("OnAccentBrush"), dark = ThemeManager.Dark, font = app.Settings.UiFont == "Windows system" ? "Segoe UI" : app.Settings.UiFont });
+        return ScriptAsync("applyTheme", new { window = Brush("WindowBrush"), surface = Brush("SurfaceBrush"), raised = Brush("RaisedBrush"), text = Brush("TextBrush"), muted = Brush("MutedBrush"), border = Brush("SubtleBorderBrush"), accent = Brush("AccentBrush"), accentText = Brush("AccentTextBrush"), onAccent = Brush("OnAccentBrush"), dark = ThemeManager.Dark, font = (look ?? app.Settings).UiFont == "Windows system" ? "Segoe UI" : (look ?? app.Settings).UiFont });
     }
     private async Task RestoreChatAsync()
     {

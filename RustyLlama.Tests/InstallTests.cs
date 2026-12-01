@@ -1,0 +1,55 @@
+using System.IO.Compression;
+using Microsoft.Win32;
+using RustyLlama;
+internal static class InstallTests
+{
+    public static void Run(string root, Action<bool, string> check)
+    {
+        // Registry and shortcut locations are redirected to throwaway places so the real Windows entries are never touched.
+        var id = Guid.NewGuid().ToString("N");
+        var install = new Installation
+        {
+            UninstallKey = @"Software\RustyLlama-Tests\" + id + @"\Uninstall", RunKey = @"Software\RustyLlama-Tests\" + id + @"\Run",
+            StartMenuFolder = Path.Combine(root, "start"), DesktopFolder = Path.Combine(root, "desktop"),
+        };
+        try
+        {
+            var zip = Path.Combine(root, "app.zip");
+            Directory.CreateDirectory(root);
+            using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
+                foreach (var name in new[] { "RustyLlama.exe", "RustyLlama.dll", "Chat/chat.js" }) { using var w = new StreamWriter(archive.CreateEntry(name).Open()); w.Write("v1 " + name); }
+            var folder = Path.Combine(root, "Programs", "RustyLlama");
+            check(!Installation.IsSafeTarget(@"C:\") && !Installation.IsSafeTarget(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)) && Installation.IsSafeTarget(folder) && !Installation.IsSafeTarget(@"\\server\share\x"),
+                  "The installer refuses drive roots, shared system folders and network paths");
+            Installation.InstallFiles(zip, folder, Path.Combine(root, "work"));
+            install.Register(folder, 1_000_000); install.CreateShortcuts(folder, true, true); install.SetStartWithWindows(folder, true);
+            using (var key = Registry.CurrentUser.OpenSubKey(install.UninstallKey))
+                check(File.ReadAllText(Path.Combine(folder, "Chat", "chat.js")) == "v1 Chat/chat.js" && key?.GetValue("UninstallString") is string u && u.Contains("--uninstall") && install.ExistingFolder() == folder,
+                      "Installing copies the app and registers an uninstall entry");
+            check(Shortcut.TargetOf(install.StartMenuShortcut) is { } t && t.Equals(Path.Combine(folder, "RustyLlama.exe"), StringComparison.OrdinalIgnoreCase) && File.Exists(install.DesktopShortcut),
+                  "Start menu and desktop shortcuts point at the installed app");
+            File.WriteAllText(Path.Combine(folder, "my-notes.txt"), "keep?");
+            var other = Path.Combine(install.DesktopFolder, "Other.lnk"); Shortcut.Create(other, Path.Combine(root, "elsewhere.exe"), root, "not ours");
+            using (var locked = new FileStream(Path.Combine(folder, "RustyLlama.exe"), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+                install.Uninstall(folder, Path.Combine(root, "trash"));
+            using (var run = Registry.CurrentUser.OpenSubKey(install.RunKey))
+                check(!Directory.Exists(folder) && !File.Exists(install.StartMenuShortcut) && !File.Exists(install.DesktopShortcut) && File.Exists(other) &&
+                      Registry.CurrentUser.OpenSubKey(install.UninstallKey) is null && run?.GetValue("RustyLlama") is null,
+                      "Uninstalling removes the app (even while running), its shortcuts, sign-in entry and uninstall entry, and nothing else");
+            bool refused = false; try { install.Uninstall(Path.Combine(root, "desktop"), Path.Combine(root, "trash2")); } catch (InvalidOperationException) { refused = true; }
+            check(refused, "Uninstall refuses a folder that is not a RustyLlama install");
+            var data = Path.Combine(root, "data"); var exe = Path.Combine(root, "rt.exe"); File.WriteAllText(exe, "");
+            new SetupHandoff(exe, "Vulkan", Path.Combine(root, "gone.exe"), "Vulkan").Write(data);
+            var prefs = new Preferences { Profiles = [new ModelProfile { Executable = Path.Combine(root, "missing.exe") }] };
+            var handoff = SetupHandoff.Take(data);
+            check(handoff is { ImageRuntime: null } && handoff.ApplyTo(prefs) && prefs.TextRuntime == exe && prefs.Profiles[0].Executable == exe && SetupHandoff.Take(data) is null,
+                  "Runtimes chosen in the installer are applied once, only where no working runtime is set");
+        }
+        finally
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(@"Software\RustyLlama-Tests\" + id, false);
+            bool empty; using (var parent = Registry.CurrentUser.OpenSubKey(@"Software\RustyLlama-Tests")) empty = parent is { SubKeyCount: 0, ValueCount: 0 };
+            if (empty) Registry.CurrentUser.DeleteSubKey(@"Software\RustyLlama-Tests", false);
+        }
+    }
+}

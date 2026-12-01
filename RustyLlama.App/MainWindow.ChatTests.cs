@@ -29,12 +29,14 @@ public partial class MainWindow
             if (history.Count != 0) throw new InvalidOperationException("Rejected input was added to chat history.");
             await web!.CoreWebView2.ExecuteScriptAsync("promptBox.value='background stream';promptBox.dispatchEvent(new Event('input'));send.click();");
             await Wait(() => Task.FromResult(chatBusy && partialResponse.Length > 0), "partial stream visible");
+            await Wait(() => Js("!activity.hidden && activity.dataset.phase==='writing' && activity.querySelector('.activity-label').textContent==='Writing' && /\\d+s$/.test(activity.querySelector('.activity-time').textContent)"), "animated working status while streaming");
             var cancellation = generation!;
             HideToTray();
             if (cancellation.IsCancellationRequested) throw new InvalidOperationException("Hiding cancelled the request.");
             await Wait(() => Task.FromResult(!chatBusy && history.LastOrDefault()?.Content == "Simulated streamed response."), "hidden chat completion");
             Reveal(); await EnsureChatAsync();
             await Wait(() => Js("document.querySelector('.assistant .bubble')?.textContent==='Simulated streamed response.' && !busy"), "reopened stream restoration");
+            await Wait(() => Js("activity.hidden"), "working status hidden after the reply");
             await ScriptAsync("restoreMessages", new[] { new { role = "assistant", content = "```html\n<img src=x onerror=alert(1)>\n```\n<script>alert(2)</script>" } });
             if (!await Js("document.querySelectorAll('#messages .bubble img,#messages script').length===0 && document.querySelectorAll('#messages .avatar img').length===1 && document.querySelector('code').textContent.includes('<img') && document.querySelector('.code-bar button').textContent==='Copy code'")) throw new InvalidOperationException("Code rendering is not inert or copy controls are missing.");
             await RestoreChatAsync();

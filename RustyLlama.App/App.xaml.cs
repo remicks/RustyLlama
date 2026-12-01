@@ -8,6 +8,7 @@ public partial class App : Application
     private Mutex? singleton;
     private Forms.NotifyIcon? tray;
     private ContextMenu? trayMenu;
+    internal ContextMenu? TrayMenu => trayMenu;
     private System.Drawing.Icon? trayImage;
     internal MainWindow Window { get; private set; } = null!;
     internal ProfileStore Store { get; private set; } = null!;
@@ -29,6 +30,12 @@ public partial class App : Application
             catch (InvalidOperationException) { }
         }
         singleton = new Mutex(true, @"Local\RustyLlama-" + WindowsIdentity.GetCurrent().User!.Value + (uiTest ? "-ui-test" : ""), out var created);
+        if (e.Args.Contains("--uninstall"))
+        {
+            if (!created) MessageBox.Show("RustyLlama is running. Choose Exit and stop model from its tray menu, then uninstall again.", "Uninstall RustyLlama", MessageBoxButton.OK, MessageBoxImage.Information);
+            else Uninstall(e.Args.Contains("--quiet"));
+            Shutdown(); return;
+        }
         if (!created) { MessageBox.Show("RustyLlama is already running. Open it from the system tray.", "RustyLlama"); Shutdown(); return; }
         try
         {
@@ -36,6 +43,8 @@ public partial class App : Application
             if (uiTest && (dataIndex < 0 || dataIndex + 1 >= e.Args.Length)) throw new ArgumentException("UI-only tests require an isolated --data-dir.");
             Store = new ProfileStore(dataIndex >= 0 && dataIndex + 1 < e.Args.Length ? Path.GetFullPath(e.Args[dataIndex + 1]) : null);
             Settings = Store.Load();
+            // Runtimes installed by the setup EXE are picked up once, only where nothing working is configured yet.
+            if (!uiTest && SetupHandoff.Take(Store.Folder) is { } handoff && handoff.ApplyTo(Settings)) Store.Save(Settings);
             Server = new ModelServer(Store, Settings.GamingMode);
             ThemeManager.Apply(Settings);
             Window = new MainWindow(this);
@@ -77,6 +86,7 @@ public partial class App : Application
                 var previousIndex = Array.IndexOf(e.Args, "--previous-version");
                 if (afterUpdate >= 0) Window.ShowUpdateResult(previousIndex >= 0 && previousIndex + 1 < e.Args.Length ? e.Args[previousIndex + 1] : null);
                 _ = Window.CheckForUpdatesInBackgroundAsync();
+                if (Settings.SetupWizard is "Pending" or "Later") Dispatcher.BeginInvoke(async () => { Window.Reveal(); await Window.RunSetupWizardAsync(); });
             }
             if (uiTest)
                 Dispatcher.BeginInvoke(async () => {
@@ -97,6 +107,28 @@ public partial class App : Application
             if (!e.Args.Contains("--smoke-test") && !uiTest) MessageBox.Show(ex.Message, "RustyLlama startup failed");
             Shutdown(1);
         }
+    }
+    /// <summary>Runs from the Windows "Installed apps" entry: removes this install, and optionally the user's RustyLlama data.</summary>
+    private static void Uninstall(bool quiet)
+    {
+        var folder = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd('\\');
+        var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RustyLlama");
+        // Only the folder that setup registered can be uninstalled; portable copies are simply deleted by the user.
+        if (!string.Equals(new Installation().ExistingFolder()?.TrimEnd('\\'), folder, StringComparison.OrdinalIgnoreCase))
+        { if (!quiet) MessageBox.Show("This copy of RustyLlama wasn't installed with setup, so there is nothing to uninstall. Exit it and delete its folder to remove it:\n" + folder, "Uninstall RustyLlama"); return; }
+        if (!quiet && MessageBox.Show("Remove RustyLlama from this PC?\n\nThis deletes the program folder and everything in it:\n" + folder + "\n\nYour downloaded models (in Documents\\RustyLlama\\Models by default) are kept.",
+                "Uninstall RustyLlama", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        bool removeData = !quiet && MessageBox.Show("Also delete your RustyLlama settings, model profiles, generated images and downloaded runtimes?\n\n" + data,
+                "Uninstall RustyLlama", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+        try
+        {
+            Environment.CurrentDirectory = Path.GetTempPath();
+            new Installation().Uninstall(folder, Path.Combine(Path.GetTempPath(), "RustyLlama-uninstall-" + Guid.NewGuid().ToString("N")));
+            if (removeData && Directory.Exists(data)) Directory.Delete(data, true);
+            if (!quiet) MessageBox.Show("RustyLlama was removed." + (removeData ? "" : " Your settings were kept in case you reinstall."), "Uninstall RustyLlama");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        { if (!quiet) MessageBox.Show("RustyLlama could not be fully removed: " + ex.Message, "Uninstall RustyLlama", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
     internal bool Save()
     {

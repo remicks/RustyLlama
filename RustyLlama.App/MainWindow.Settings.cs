@@ -88,7 +88,7 @@ public partial class MainWindow
             var runtime = TextRuntimeBox.Text.Trim();
             if (runtime.Length > 0 && (!Path.IsPathFullyQualified(runtime) || !File.Exists(runtime) || !runtime.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("Select an existing text runtime executable, or leave it blank until installed.");
             p.TextRuntime = runtime;
-            if (app.Save()) DetailText.Text = "Settings saved.";
+            if (app.Save()) { DetailText.Text = "Settings saved."; UpdateModelPrompt(); }
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Settings"); }
     }
@@ -210,6 +210,42 @@ public partial class MainWindow
         app.Settings.MinimizeToTray = savedMinimize; Reveal();
         TaskbarSwitch.IsChecked = true; SaveSettingsClick(this, new RoutedEventArgs());
         if (!ShowInTaskbar || !app.Store.Load().ShowInTaskbar) throw new InvalidOperationException("Restoring the taskbar button failed.");
+        // Navigation marks exactly the current page.
+        await NavigateAsync("Updates");
+        if ((string?)UpdatesNav.Tag != "Selected" || ChatNav.Tag is not null) throw new InvalidOperationException("Navigation selection is wrong.");
+        Height = 640; await Task.Delay(50); SaveUiSnapshot("full-window.png");
+        // Live appearance preview: applies at once, is dropped when leaving unsaved, and kept when saved.
+        await NavigateAsync("Appearance");
+        var savedAccent = app.Settings.AccentName; var savedFile = File.ReadAllText(app.Store.SettingsPath);
+        ThemePicker.SelectedItem = "Forest Mist"; FontPicker.SelectedItem = "Poppins"; await Task.Delay(30);
+        if (ThemeManager.Accent != ThemeCatalog.Accent("Forest Mist", "") || File.ReadAllText(app.Store.SettingsPath) != savedFile) throw new InvalidOperationException("Appearance preview did not apply live, or saved early.");
+        await NavigateAsync("Settings");
+        if (ThemeManager.Accent != ThemeCatalog.Accent(savedAccent, app.Settings.CustomAccent) || (string)ThemePicker.SelectedItem != savedAccent) throw new InvalidOperationException("Leaving Appearance did not discard the preview.");
+        await NavigateAsync("Appearance"); ThemePicker.SelectedItem = "Forest Mist"; ApplyAppearanceClick(this, new RoutedEventArgs()); await Task.Delay(30);
+        if (app.Store.Load().AccentName != "Forest Mist") throw new InvalidOperationException("Save appearance did not persist.");
+        ThemePicker.SelectedItem = savedAccent; FontPicker.SelectedItem = "Barlow"; ApplyAppearanceClick(this, new RoutedEventArgs()); await Task.Delay(30);
+        // No model installed: the chat area explains it and offers ways to get one.
+        var keptProfiles = app.Settings.Profiles.ToList(); var keptRuntime = app.Settings.TextRuntime;
+        app.Settings.Profiles.Clear(); app.Settings.TextRuntime = ""; UpdateModelPrompt();
+        if (NoModelActions.Visibility != Visibility.Visible || !PlaceholderTitle.Text.Contains("model")) throw new InvalidOperationException("Missing-model prompt not shown.");
+        app.Settings.Profiles.AddRange(keptProfiles); app.Settings.TextRuntime = keptRuntime; UpdateModelPrompt();
+        // Setup wizard: cancelling saves nothing and undoes the theme preview; Finish saves the choices.
+        var before = File.ReadAllText(app.Store.SettingsPath); var accentBefore = ThemeManager.Accent;
+        var snapshots = Environment.GetEnvironmentVariable("RUSTYLLAMA_UI_SNAPSHOTS");
+        var cancelled = await RunSetupWizardAsync(w =>
+        {
+            w.GoNext(); w.ChooseForTest("Ocean Slate", "discord", false);
+            if (ThemeManager.Accent == accentBefore) throw new InvalidOperationException("Wizard theme preview did not apply.");
+            while (w.StepKey != "Finish") { if (snapshots is { Length: > 0 } && Directory.Exists(snapshots)) w.SaveSnapshot(Path.Combine(snapshots, "wizard-" + w.StepKey + ".png")); w.GoNext(); }
+            if (snapshots is { Length: > 0 } && Directory.Exists(snapshots)) w.SaveSnapshot(Path.Combine(snapshots, "wizard-Finish.png"));
+            w.Close();
+        });
+        if (cancelled != SetupOutcome.Cancelled || File.ReadAllText(app.Store.SettingsPath) != before || ThemeManager.Accent != accentBefore) throw new InvalidOperationException("Cancelling the setup wizard changed settings or kept the preview.");
+        var finished = await RunSetupWizardAsync(w => { w.GoNext(); w.ChooseForTest("Ocean Slate", "discord", false); while (w.StepKey != "Finish") w.GoNext(); w.GoNext(); });
+        var saved = app.Store.Load();
+        if (finished != SetupOutcome.Finished || saved.SetupWizard != "Done" || saved.ChatStyle != "discord" || saved.ShowInTaskbar || saved.AccentName != "Ocean Slate" || ShowInTaskbar)
+            throw new InvalidOperationException("Finishing the setup wizard did not apply its choices.");
+        app.Settings.ShowInTaskbar = true; app.Settings.ChatStyle = "bubbles"; app.Settings.AccentName = "Midnight Purple"; app.Save(); LoadWindowPreferences(); ThemeManager.Apply(app.Settings);
         Reveal(); WindowState = WindowState.Normal; Width = 1000; Height = 700; await Task.Delay(50);
         var fullWidth = ActualWidth;
         SetSidebar(true); await Task.Delay(400);
@@ -217,6 +253,23 @@ public partial class MainWindow
             throw new InvalidOperationException($"Entering sidebar mode failed (width {ActualWidth}, topmost {Topmost}). {SidebarStatus.Text}");
         if (SystemParameters.WorkArea.Height - ActualHeight > 40) throw new InvalidOperationException("Sidebar is not full height: " + ActualHeight);
         SaveUiSnapshot("sidebar-chat.png");
+        if (app.TrayMenu is { } menu)
+        {
+            var gamingItem = menu.Items.OfType<MenuItem>().First(i => (string)i.Header == "Gaming mode");
+            var sidebarItem = menu.Items.OfType<MenuItem>().First(i => (string)i.Header == "Sidebar mode");
+            gamingItem.IsCheckable = sidebarItem.IsCheckable = true; sidebarItem.IsChecked = true;
+            menu.IsOpen = true; await Task.Delay(150); menu.UpdateLayout();
+            // Every item's text must start at the same x position, checked or not.
+            var lefts = menu.Items.OfType<MenuItem>().Select(i => Math.Round(((ContentPresenter)FindPresenter(i)!).TranslatePoint(new Point(0, 0), menu).X)).Distinct().ToList();
+            SaveUiSnapshot("tray-menu.png", menu); menu.IsOpen = false;
+            if (lefts.Count != 1) throw new InvalidOperationException("Tray menu items are not aligned: " + string.Join(", ", lefts));
+            static DependencyObject? FindPresenter(DependencyObject parent)
+            {
+                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                { var child = VisualTreeHelper.GetChild(parent, i); if (child is ContentPresenter) return child; if (FindPresenter(child) is { } found) return found; }
+                return null;
+            }
+        }
         SidebarPagePicker.SelectedIndex = Array.FindIndex(SidebarPages, p => p.Key == "Settings"); await Task.Delay(20);
         SaveUiSnapshot("sidebar-settings.png");
         if (currentPage != "Settings") throw new InvalidOperationException("Sidebar page picker did not navigate.");

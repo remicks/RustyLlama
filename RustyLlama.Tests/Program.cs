@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using RustyLlama;
 
+if (args.Contains("--live-runtimes")) { await LiveRuntimeCheck.RunAsync(); return; }
 if (args.Contains("--prompt-file")) { await ImageTests.FakeImageAsync(args); return; }
 if (args.Contains("-m")) { await FakeServer.RunAsync(args); return; }
 var root = Path.Combine(Path.GetTempPath(), "RustyLlama-tests-" + Guid.NewGuid().ToString("N"));
@@ -60,6 +61,8 @@ try
     await ImageTests.RunAsync(Path.Combine(root, "images"), Check);
     await UpdateTests.RunAsync(Path.Combine(root, "updates"), Check);
     LayoutTests.Run(Path.Combine(root, "layout"), Check);
+    await RuntimeTests.RunAsync(Path.Combine(root, "runtimes"), Check);
+    InstallTests.Run(Path.Combine(root, "install"), Check);
     await FakeServer.TestLifecycleAsync(Path.Combine(root, "fake-lifecycle"), Check);
     if (args.Contains("--integration"))
     {

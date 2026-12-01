@@ -5,8 +5,8 @@ public partial class MainWindow
     private SidebarDock? dock;
     private bool syncingSidebarPage;
     private static readonly (string Key, string Label)[] SidebarPages =
-        [("Chat", "Chat"), ("Images", "Images"), ("Models", "Models"), ("Downloads", "Get models"), ("Performance", "Performance"),
-         ("Settings", "Settings"), ("Updates", "Updates"), ("Appearance", "Appearance"), ("Logs", "Logs")];
+        [("Chat", "Chat"), ("Images", "Images"), ("Models", "Your models"), ("Downloads", "Get models"),
+         ("Appearance", "Appearance"), ("Settings", "Settings"), ("Updates", "Updates"), ("Performance", "Performance"), ("Logs", "Logs")];
     internal bool SidebarActive => app.Settings.SidebarEnabled;
 
     /// <summary>Called once the window has a handle (the appbar API needs one).</summary>
@@ -90,14 +90,16 @@ public partial class MainWindow
     }
     private void DisposeSidebar() { dock?.Dispose(); dock = null; }
     /// <summary>UI tests only: renders the window (WebView content excluded) to a PNG when RUSTYLLAMA_UI_SNAPSHOTS names a folder.</summary>
-    private void SaveUiSnapshot(string name)
+    private void SaveUiSnapshot(string name, FrameworkElement? element = null)
     {
         var folder = Environment.GetEnvironmentVariable("RUSTYLLAMA_UI_SNAPSHOTS");
         if (!app.IsUiTest || string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return;
         UpdateLayout();
-        var content = (FrameworkElement)Content;
+        var content = element ?? (FrameworkElement)Content;
         var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap((int)content.ActualWidth, (int)content.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(content);
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen()) { dc.DrawRectangle(Background, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight)); dc.DrawRectangle(new VisualBrush(content), null, new Rect(0, 0, content.ActualWidth, content.ActualHeight)); }
+        bitmap.Render(visual);
         var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder(); encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
         using var file = File.Create(Path.Combine(folder, name)); encoder.Save(file);
     }

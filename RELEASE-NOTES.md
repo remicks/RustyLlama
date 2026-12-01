@@ -1,9 +1,9 @@
-# RustyLlama v0.1.12
+# RustyLlama v0.1.13
 
-- Faster large-model downloads with four parallel connections, automatic single-connection fallback, and measured speed and estimated time remaining.
-- Added the app icon beside the RustyLlama name and the two-line tagline: "Bad Decisions." / "Great AI management."
-- Preserved pinned source checks, strict byte-range validation, full SHA-256 verification, safe cancellation, and cleanup of failed transfers.
+- Discord release posts now match RMPCS and LootDrop, with download links above three short highlights.
+- Announcements include the RustyLlama icon, tagline, shared red accent, and publication timestamp.
+- Release readiness checks verify uploaded installers, portable ZIPs, and checksums before announcing.
 
-Large files use parallel transfers when the source supports HTTP byte ranges. Final verification reads the assembled model before adding it. Actual speed gains depend on the source, internet connection and disk; cross-session resume is not implemented.
+This maintenance release updates release notifications. Announcements link directly to the installer, portable ZIP, checksums, and full release notes. All mention categories are disabled, and webhook details stay out of logs.
 
-Validation: 157 local automated checks passed with registry/shortcut tests explicitly skipped in the restricted environment. A small live Qwen download confirmed byte-range support. The header was rendered and checked in dark and light mode. GitHub Actions runs the full suite and Discord announcement checks before publishing. The local dependency vulnerability query remains blocked by environment permissions.
+Validation: the preceding workflow validation passed all 163 application checks and 18 announcement checks. GitHub Actions repeats the complete checks before publishing this release.

@@ -147,6 +147,13 @@
       <CheckBox x:Name="SidebarReserveSwitch" Content="Reserve desktop space while visible (maximized apps leave room)" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <StackPanel Orientation="Horizontal" Margin="0,0,0,6"><Button Content="Apply sidebar settings" Click="ApplySidebarClick"/></StackPanel>
       <TextBlock x:Name="SidebarStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,24"/>
+      <TextBlock Text="Portable and USB" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
+      <TextBlock x:Name="CopyModeText" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+      <WrapPanel Margin="0,0,0,24">
+       <Button Content="Copy to USB or folder…" Click="CopyToFolderClick" Style="{StaticResource PrimaryButton}" Margin="0,0,8,8" ToolTip="Make a portable copy with the models and runtimes you choose, to run on other PCs."/>
+       <Button x:Name="SwitchPortableButton" Content="Switch to portable…" Click="SwitchPortableClick" Margin="0,0,8,8"/>
+       <Button x:Name="InstallHereButton" Content="Install on this PC…" Click="InstallHereClick" Margin="0,0,8,8"/>
+      </WrapPanel>
       <StackPanel x:Name="OverlaySection">
        <TextBlock Text="Usage overlay" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
        <TextBlock Text="A small always-on-top panel with the model's state and live speed. It never takes keyboard focus. Drag it to move it; right-click it for quick options." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>

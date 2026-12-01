@@ -9,7 +9,7 @@ public partial class MainWindow
     private CancellationTokenSource? updateCancellation;
     private Task? updateTask;
     private static string AppFolder => Path.GetFullPath(AppContext.BaseDirectory);
-    private string UpdatesFolder => Path.Combine(app.Store.Folder, "Updates");
+    private string UpdatesFolder => Path.Combine(app.Store.LocalFolder, "Updates");
     private async void UpdatesClick(object sender, RoutedEventArgs e) => await NavigateAsync("Updates");
     private void CopyReleasesLinkClick(object sender, RoutedEventArgs e) => CopyLink(availableUpdate?.Page.ToString() ?? UpdateService.ReleasesPage);
     private async void CheckUpdatesClick(object sender, RoutedEventArgs e)

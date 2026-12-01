@@ -50,7 +50,7 @@ public partial class MainWindow : Window
         LoadEditor();
         LoadWindowPreferences();
         UpdateStatus.Text = "Current version: " + UpdateService.Current; VersionLabel.Text = "RustyLlama · v" + UpdateService.Current; RefreshRollbackState();
-        LoadOverlaySettings();
+        LoadOverlaySettings(); LoadCopySettings();
         InitializeAppearancePreview();
         initializing = false;
         app.Server.Changed += ServerChanged;
@@ -247,7 +247,7 @@ public partial class MainWindow : Window
         var view = new WebView2(); web = view; WebHost.Children.Add(view);
         try
         {
-            var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(app.Store.Folder, "WebView2"));
+            var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(app.Store.LocalFolder, "WebView2"));
             await view.EnsureCoreWebView2Async(env);
             if (!ReferenceEquals(web, view)) return;
             var core = view.CoreWebView2;

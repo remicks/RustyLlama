@@ -20,6 +20,7 @@ internal static class TrayIconFactory
         using var bitmap = source.ToBitmap();
         using var result = new Bitmap(32, 32);
         var failed = ColorTranslator.FromHtml("#E46D82");
+        var pink = ColorTranslator.FromHtml("#F07DBB");
         for (int y = 0; y < 32; y++)
         for (int x = 0; x < 32; x++)
         {
@@ -28,16 +29,23 @@ internal static class TrayIconFactory
             bool fill = Math.Max(pixel.R, Math.Max(pixel.G, pixel.B)) > 75; // light body/accents vs. the dark outline
             result.SetPixel(x, y, look switch
             {
-                TrayLook.Busy => pixel,
-                // White llama: accents become white, the dark outline stays so it reads on light taskbars too.
-                TrayLook.Idle => fill ? DrawingColor.FromArgb(pixel.A, 255, 255, 255) : pixel,
-                TrayLook.Stopped => fill ? DrawingColor.FromArgb(pixel.A * 3 / 5, 255, 255, 255) : DrawingColor.FromArgb(pixel.A * 3 / 5, pixel),
+                // Idle (and stopped): the original full-colour llama.
+                TrayLook.Idle or TrayLook.Stopped => pixel,
+                // Busy: pink shading that keeps the artwork's light and dark areas; the outline stays dark.
+                TrayLook.Busy => fill ? Shade(pixel, pink) : pixel,
                 _ => fill ? DrawingColor.FromArgb(pixel.A, failed) : pixel,
             });
         }
         var handle = result.GetHicon();
         try { using var temporary = Icon.FromHandle(handle); return (Icon)temporary.Clone(); }
         finally { DestroyIcon(handle); }
+    }
+    /// <summary>Recolours a pixel to <paramref name="tint"/>, keeping its brightness: white areas become light pink, purple accents a deeper pink.</summary>
+    internal static DrawingColor Shade(DrawingColor pixel, DrawingColor tint)
+    {
+        double light = (0.299 * pixel.R + 0.587 * pixel.G + 0.114 * pixel.B) / 255d;
+        int Channel(byte c) { double dark = c * 0.55, bright = c + (255 - c) * 0.55; return (int)Math.Round(dark + (bright - dark) * light); }
+        return DrawingColor.FromArgb(pixel.A, Channel(tint.R), Channel(tint.G), Channel(tint.B));
     }
     [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr handle);
 }

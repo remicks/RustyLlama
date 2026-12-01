@@ -64,6 +64,7 @@ try
     await RuntimeTests.RunAsync(Path.Combine(root, "runtimes"), Check);
     InstallTests.Run(Path.Combine(root, "install"), Check);
     OverlayTests.Run(Path.Combine(root, "overlay"), Check);
+    await PortableTests.RunAsync(Path.Combine(root, "portable"), Check);
     await FakeServer.TestLifecycleAsync(Path.Combine(root, "fake-lifecycle"), Check);
     if (args.Contains("--integration"))
     {

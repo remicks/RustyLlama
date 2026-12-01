@@ -40,8 +40,12 @@ public partial class App : Application
         try
         {
             var dataIndex = Array.IndexOf(e.Args, "--data-dir");
-            if (uiTest && (dataIndex < 0 || dataIndex + 1 >= e.Args.Length)) throw new ArgumentException("UI-only tests require an isolated --data-dir.");
-            Store = new ProfileStore(dataIndex >= 0 && dataIndex + 1 < e.Args.Length ? Path.GetFullPath(e.Args[dataIndex + 1]) : null);
+            if (uiTest && (dataIndex < 0 || dataIndex + 1 >= e.Args.Length) && !PortableLayout.IsPortable(AppContext.BaseDirectory)) throw new ArgumentException("UI-only tests require an isolated --data-dir or a portable copy.");
+            // A RustyLlama.portable marker next to the EXE keeps settings, models and runtimes in the app folder (USB sticks).
+            var portableRoot = dataIndex < 0 && PortableLayout.IsPortable(AppContext.BaseDirectory) ? AppContext.BaseDirectory : null;
+            // UI tests of a portable copy keep "this PC" files in a throwaway folder so the real connection file is never touched.
+            var testLocal = uiTest && portableRoot is not null ? Path.Combine(portableRoot, "Data", "this-pc-test") : null;
+            Store = new ProfileStore(dataIndex >= 0 && dataIndex + 1 < e.Args.Length ? Path.GetFullPath(e.Args[dataIndex + 1]) : null, portableRoot, testLocal);
             Settings = Store.Load();
             // Runtimes installed by the setup EXE are picked up once, only where nothing working is configured yet.
             if (!uiTest && SetupHandoff.Take(Store.Folder) is { } handoff && handoff.ApplyTo(Settings)) Store.Save(Settings);

@@ -15,6 +15,29 @@ public partial class MainWindow
         ChatBarHotkeyPicker.ItemsSource = Hotkey.Presets; ChatBarHotkeyPicker.SelectedItem = Hotkey.Presets.Contains(p.ChatBarHotkey) ? p.ChatBarHotkey : "None";
         OverlayOnStartSwitch.IsChecked = p.OverlayOnStart; OverlayLockSwitch.IsChecked = p.OverlayLocked; OverlayClickSwitch.IsChecked = p.OverlayClickThrough; ChatBarSwitch.IsChecked = p.ChatBarEnabled;
     }
+    /// <summary>Installed (registered by setup), portable (data beside the app) or a plain unzipped copy that keeps data on this PC.</summary>
+    internal string CopyKindName()
+    {
+        var folder = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd('\\');
+        if (app.Store.PortableRoot is not null) return "portable";
+        return string.Equals(new Installation().ExistingFolder()?.TrimEnd('\\'), folder, StringComparison.OrdinalIgnoreCase) ? "installed" : "unzipped";
+    }
+    private void LoadCopySettings()
+    {
+        var folder = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd('\\');
+        var kind = CopyKindName();
+        CopyModeText.Text = kind switch
+        {
+            "portable" => "This is a portable copy in " + folder + ". Its settings, models and runtimes are kept in that folder, so it works from a USB stick on any PC.",
+            "installed" => "This copy is installed for your Windows account in " + folder + ". Copy it to a USB stick to use your models on other PCs, or switch to a portable copy.",
+            _ => "This copy was unzipped to " + folder + " and keeps its settings on this PC. Install it for shortcuts and an Installed apps entry, or make it portable.",
+        };
+        SwitchPortableButton.Visibility = kind == "portable" ? Visibility.Collapsed : Visibility.Visible;
+        InstallHereButton.Visibility = kind == "installed" ? Visibility.Collapsed : Visibility.Visible;
+    }
+    private void CopyToFolderClick(object sender, RoutedEventArgs e) => new CopyWindow(app, CopyMode.CopyToFolder) { Owner = this }.ShowDialog();
+    private void SwitchPortableClick(object sender, RoutedEventArgs e) => new CopyWindow(app, CopyMode.SwitchToPortable) { Owner = this }.ShowDialog();
+    private void InstallHereClick(object sender, RoutedEventArgs e) => new CopyWindow(app, CopyMode.InstallOnThisPc) { Owner = this }.ShowDialog();
     internal void ShowHotkeyProblems(List<string> problems) { if (problems.Count > 0) OverlayStatus.Text = string.Join(" ", problems); }
     internal async void OpenOverlaySettings() { Reveal(); await NavigateAsync("Settings"); OverlaySection.BringIntoView(); }
     private void ApplyOverlaySettingsClick(object sender, RoutedEventArgs e)

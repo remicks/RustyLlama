@@ -3,7 +3,7 @@ namespace RustyLlama;
 
 public partial class MainWindow
 {
-    internal string RuntimeRoot => Path.Combine(app.Store.Folder, "Runtimes");
+    internal string RuntimeRoot => app.Store.PortableRoot is { } portable ? PortableLayout.RuntimesFolder(portable) : Path.Combine(app.Store.Folder, "Runtimes");
     private void OpenSetupWizardClick(object sender, RoutedEventArgs e) => _ = RunSetupWizardAsync();
     /// <summary>Shows the wizard and applies its choices only when the user presses Finish.</summary>
     internal async Task<SetupOutcome> RunSetupWizardAsync(Action<SetupWizardWindow>? drive = null)

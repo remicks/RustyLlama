@@ -229,6 +229,15 @@ public partial class MainWindow
         app.Settings.Profiles.Clear(); app.Settings.TextRuntime = ""; UpdateModelPrompt();
         if (NoModelActions.Visibility != Visibility.Visible || !PlaceholderTitle.Text.Contains("model")) throw new InvalidOperationException("Missing-model prompt not shown.");
         app.Settings.Profiles.AddRange(keptProfiles); app.Settings.TextRuntime = keptRuntime; UpdateModelPrompt();
+        // Copy to USB/folder: the dialog copies the app into a portable folder with its settings.
+        var usb = Path.Combine(Path.GetTempPath(), "rl-usb-test-" + Guid.NewGuid().ToString("N"), "RustyLlama");
+        var copier = new CopyWindow(app, CopyMode.CopyToFolder) { Owner = this }; copier.Show(); await Task.Delay(100);
+        if (Environment.GetEnvironmentVariable("RUSTYLLAMA_UI_SNAPSHOTS") is { Length: > 0 } snapDir && Directory.Exists(snapDir)) SaveUiSnapshot("copy-window.png", (FrameworkElement)copier.Content);
+        await copier.CopyAppOnlyForTestAsync(usb); copier.Close();
+        if (!File.Exists(Path.Combine(usb, "RustyLlama.exe")) || !PortableLayout.IsPortable(usb) || !File.Exists(Path.Combine(usb, "Data", "settings.json")) || Directory.Exists(Path.Combine(usb, "Models")) && Directory.EnumerateFiles(Path.Combine(usb, "Models")).Any())
+            throw new InvalidOperationException("Copy to folder did not produce a portable copy: " + copier.StatusText);
+        if (CopyKindName() != (app.Store.PortableRoot is null ? "unzipped" : "portable") || CopyModeText.Text.Length == 0) throw new InvalidOperationException("Copy mode description is wrong: " + CopyKindName());
+        Directory.Delete(Path.GetDirectoryName(usb)!, true);
         // Setup wizard: cancelling saves nothing and undoes the theme preview; Finish saves the choices.
         var before = File.ReadAllText(app.Store.SettingsPath); var accentBefore = ThemeManager.Accent;
         var snapshots = Environment.GetEnvironmentVariable("RUSTYLLAMA_UI_SNAPSHOTS");

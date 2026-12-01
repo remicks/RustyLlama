@@ -84,20 +84,42 @@ public sealed class Preferences
 
 public sealed class ProfileStore
 {
+    /// <summary>Settings, profiles, images and logs. In portable mode this is &lt;app&gt;\Data and travels with the app.</summary>
     public string Folder { get; }
+    /// <summary>This PC's own data: the connection file coding tools read, the WebView2 cache and update staging. Never on the USB stick.</summary>
+    public string LocalFolder { get; }
+    /// <summary>The portable app folder, or null for a normal per-user copy. Paths inside it are stored relative so a USB stick works under any drive letter.</summary>
+    public string? PortableRoot { get; }
     public string SettingsPath => Path.Combine(Folder, "settings.json");
-    public string StatusPath => Path.Combine(Folder, "connection.json");
+    public string StatusPath => Path.Combine(LocalFolder, "connection.json");
     public static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
-    public ProfileStore(string? folder = null)
+    public static string DefaultLocalFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RustyLlama");
+    public ProfileStore(string? folder = null, string? portableRoot = null, string? localFolder = null)
     {
-        Folder = folder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RustyLlama");
-        Directory.CreateDirectory(Folder);
+        PortableRoot = portableRoot is null ? null : Path.GetFullPath(portableRoot).TrimEnd('\\');
+        LocalFolder = localFolder ?? folder ?? DefaultLocalFolder;
+        Folder = folder ?? (PortableRoot is not null ? PortableLayout.DataFolder(PortableRoot) : LocalFolder);
+        Protect(LocalFolder);
+        // Portable data keeps normal permissions: locking it to this Windows account would block it on the next PC.
+        if (Folder != LocalFolder) Directory.CreateDirectory(Folder);
+    }
+    private static void Protect(string folder)
+    {
+        Directory.CreateDirectory(folder);
         // Connection metadata includes a short-lived local API key. Restrict this directory to this user and SYSTEM.
         var security = new DirectorySecurity();
         security.SetAccessRuleProtection(true, false);
         foreach (var sid in new[] { WindowsIdentity.GetCurrent().User!, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) })
             security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-        new DirectoryInfo(Folder).SetAccessControl(security);
+        try { new DirectoryInfo(folder).SetAccessControl(security); }
+        catch (Exception ex) when (ex is PlatformNotSupportedException or UnauthorizedAccessException or InvalidOperationException or IOException) { } // e.g. FAT/exFAT drives have no permissions
+    }
+    /// <summary>Every path setting, so portable mode can store them relative to the app folder.</summary>
+    private static void MapPaths(Preferences p, Func<string, string> map)
+    {
+        foreach (var profile in p.Profiles) { profile.Executable = map(profile.Executable); profile.Model = map(profile.Model); }
+        p.TextRuntime = map(p.TextRuntime); p.DownloadFolder = map(p.DownloadFolder);
+        p.Image.Executable = map(p.Image.Executable); p.Image.Model = map(p.Image.Model); p.Image.Encoder = map(p.Image.Encoder); p.Image.Vae = map(p.Image.Vae);
     }
     public Preferences Load()
     {
@@ -111,6 +133,7 @@ public sealed class ProfileStore
                 if (settings.Profiles.Count > 100 || settings.Profiles.Any(p => p is null || !Guid.TryParse(p.Id, out _)))
                     throw new InvalidDataException("Invalid model profiles.");
                 if (settings.Profiles.Select(p => p.Id).Distinct().Count() != settings.Profiles.Count) throw new InvalidDataException("Duplicate profile identifiers.");
+                if (PortableRoot is { } root) MapPaths(settings, path => PortableLayout.FromStored(path, root));
                 return settings;
             }
             catch (Exception ex) when (ex is JsonException or InvalidDataException)
@@ -118,6 +141,8 @@ public sealed class ProfileStore
                 File.Copy(SettingsPath, SettingsPath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + ".invalid", true);
             }
         }
+        // A fresh portable copy keeps its models next to the app instead of in this PC's Documents.
+        if (PortableRoot is { } fresh) return new Preferences { DownloadFolder = PortableLayout.ModelsFolder(fresh), SetupWizard = "Pending" };
         return InitialSetup(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
     }
     public static Preferences InitialSetup(string documents)
@@ -133,7 +158,19 @@ public sealed class ProfileStore
         }
         return new Preferences { DownloadFolder = Path.Combine(documents, "RustyLlama", "Models"), SetupWizard = "Pending" };
     }
-    public void Save(Preferences settings) => WriteAtomic(SettingsPath, JsonSerializer.Serialize(settings, Json));
+    public void Save(Preferences settings)
+    {
+        WriteAtomic(SettingsPath, Serialize(settings, PortableRoot));
+    }
+    /// <summary>Settings JSON; with a portable root, paths inside it are written relative so the folder works under any drive letter.</summary>
+    public static string Serialize(Preferences settings, string? portableRoot)
+    {
+        if (portableRoot is not { } root) return JsonSerializer.Serialize(settings, Json);
+        // Store a copy with paths inside the portable folder written relative to it; the live settings keep full paths.
+        var stored = JsonSerializer.Deserialize<Preferences>(JsonSerializer.Serialize(settings, Json), Json)!;
+        MapPaths(stored, path => PortableLayout.ToStored(path, root));
+        return JsonSerializer.Serialize(stored, Json);
+    }
     public static void WriteAtomic(string path, string text)
     {
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";

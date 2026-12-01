@@ -1,6 +1,6 @@
 # RustyLlama
 
-Version **0.1.9** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **0.1.10** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
 ## Install
 
@@ -54,7 +54,7 @@ The left navigation is grouped into **Workspace** (Chat, Images), **Models** (Yo
 
 While a reply is in progress, an animated status line under the latest message shows what the model is doing — *Reading your message*, *Thinking* or *Writing* — with live tokens per second, token count and elapsed time. It respects Windows' reduced-motion setting.
 
-Single-click the tray icon to show/hide the window; right-click for commands. The tray llama is white while idle (dimmed when no model is loaded), full colour while busy (loading, processing, generating or making an image) and red after a failure. Startup, start-in-tray, minimize/close behavior, showing or hiding the taskbar button (when hidden, minimizing always goes to the tray), exit confirmation, notifications and size memory are configurable. Gaming mode persists across app restarts, stops owned inference and blocks starts until disabled; disabling it does not auto-load a model. Hiding to tray preserves drafts and lets streamed chat finish.
+Single-click the tray icon to show/hide the window; right-click for commands. The tray llama shows its normal colours while idle, turns pink while busy (loading, processing, generating or making an image) and red after a failure. Startup, start-in-tray, minimize/close behavior, showing or hiding the taskbar button (when hidden, minimizing always goes to the tray), exit confirmation, notifications and size memory are configurable. Gaming mode persists across app restarts, stops owned inference and blocks starts until disabled; disabling it does not auto-load a model. Hiding to tray preserves drafts and lets streamed chat finish.
 
 Chat supports streamed text, inert fenced code blocks, basic highlighting and copy-code buttons. Every message has a **Copy** button (a reply that is still streaming copies what has arrived so far). In **Appearance > Chat**, choose a conversation style — **Bubbles** (text-message style), **Discord**, **Classic** (full-width document blocks) or **Compact** (IRC/terminal lines) — plus message times, avatars and comfortable or compact spacing.
 
@@ -71,6 +71,16 @@ The **usage overlay** is a small always-on-top panel showing the model name, a s
 The **quick chat bar** opens with **Ctrl+Alt+Space** from anywhere: a floating bar near the top of the main screen. Type and press Enter; the answer streams below with live speed. Shift+Enter adds a line, Esc hides the bar, and clicking elsewhere hides it when it is idle. **Copy**, **Open in chat** (moves the exchange into the main chat), **New question** and **Start model** (when no model is running) are offered as needed. It keeps the last few messages for follow-ups, uses the same local model, counts in Performance history, and is unavailable in Gaming mode.
 
 Both shortcuts can be changed or set to None in Settings, which tells you if another app already uses one. RustyLlama registers them with Windows' `RegisterHotKey` and never hooks other apps' input; Ctrl+Alt+L avoids Rusty's PC Toolkit's Ctrl+Alt+O.
+
+## Portable copies and USB sticks
+
+**Settings > Portable and USB** shows whether this copy is *installed*, *portable* or *unzipped* (a plain ZIP copy that keeps its settings on this PC), and offers:
+
+- **Copy to USB or folder…** — pick a drive (USB drives are listed first) or folder, then tick which models, image components and runtimes to bring. The dialog shows the total size and free space. The copy contains the app, your settings and the chosen files; on another Windows PC, run `RustyLlama.exe` from that folder.
+- **Switch to portable…** — makes the same portable copy and restarts into it. When this copy is installed you can also uninstall it afterwards; downloaded models stay where they are.
+- **Install on this PC…** — from a portable or unzipped copy: installs for your account with shortcuts and an Installed apps entry, copies settings and the chosen models and runtimes to this PC, and restarts into the installed copy. Settings already on this PC are replaced.
+
+A portable copy is marked by a `RustyLlama.portable` file next to the EXE. It keeps settings, profiles and generated images in `Data`, models in `Models` and runtimes in `Runtimes`, and stores paths relative to its own folder, so it keeps working when the USB stick gets a different drive letter. Each PC's own files — the connection file coding tools read, the WebView2 cache and update downloads — stay in that PC's `%LOCALAPPDATA%\RustyLlama`. Profiles are only copied for models you include; every copied file is size-checked, and a cancelled or failed copy removes what it created. Portable data folders use normal permissions (not locked to one Windows account), so treat the stick like any other drive with your files on it.
 
 ## Updates
 

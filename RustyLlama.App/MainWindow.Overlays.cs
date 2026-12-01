@@ -3,6 +3,8 @@ namespace RustyLlama;
 public partial class MainWindow
 {
     internal string? SelectedName => Selected?.Name;
+    /// <summary>Selects a model profile as if chosen in the main picker (saved as the selected model).</summary>
+    internal void SelectProfile(string id) { if (app.Settings.Profiles.FirstOrDefault(p => p.Id == id) is { } profile && !ReferenceEquals(ModelPicker.SelectedItem, profile)) ModelPicker.SelectedItem = profile; }
     private static readonly (string Label, int Value)[] OverlayTextSizes = [("Small", 11), ("Normal", 13), ("Large", 15), ("Extra large", 18)];
     private static readonly int[] OverlayOpacities = [100, 90, 75, 60, 50];
     internal void LoadOverlaySettings()

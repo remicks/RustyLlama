@@ -230,6 +230,13 @@ public partial class MainWindow
         app.Settings.Profiles.Clear(); app.Settings.TextRuntime = ""; UpdateModelPrompt();
         if (NoModelActions.Visibility != Visibility.Visible || !PlaceholderTitle.Text.Contains("model")) throw new InvalidOperationException("Missing-model prompt not shown.");
         app.Settings.Profiles.AddRange(keptProfiles); app.Settings.TextRuntime = keptRuntime; UpdateModelPrompt();
+        // Quick chat bar with no model running: placeholder lines up with the caret; a model picker sits next to Start model.
+        if (app.Settings.Profiles.Count == 0) app.Settings.Profiles.Add(new ModelProfile { Name = "UI fixture model" });
+        app.OpenChatBar(); var quick = app.ChatBar!; await Task.Delay(150);
+        var (gapX, gapY) = quick.HintOffsetForTest();
+        if (gapX > 1 || gapY > 2) throw new InvalidOperationException($"Chat bar placeholder is offset from the caret by {gapX:0.#},{gapY:0.#} px.");
+        if (!quick.ModelPickerShownForTest) throw new InvalidOperationException("Chat bar model picker is not shown while no model runs.");
+        SaveUiSnapshot("chat-bar-idle.png", (FrameworkElement)quick.Content); quick.Hide();
         // Copy to USB/folder: the dialog copies the app into a portable folder with its settings.
         var usb = Path.Combine(Path.GetTempPath(), "rl-usb-test-" + Guid.NewGuid().ToString("N"), "RustyLlama");
         var copier = new CopyWindow(app, CopyMode.CopyToFolder) { Owner = this }; copier.Show(); await Task.Delay(100);

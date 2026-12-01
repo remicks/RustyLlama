@@ -6,8 +6,9 @@ namespace RustyLlama;
 internal sealed class ChatBarWindow : Window
 {
     private readonly App app;
-    private readonly TextBox input = new() { FontSize = 17, BorderThickness = new(0), Background = Brushes.Transparent, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 120, VerticalContentAlignment = VerticalAlignment.Center };
-    private readonly TextBlock hint = new() { Text = "Ask your local model…", FontSize = 17, IsHitTestVisible = false, Margin = new(3, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBox input = new() { FontSize = 17, BorderThickness = new(0), Background = Brushes.Transparent, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 120, Padding = new(0), MinHeight = 36, VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ComboBox modelPicker = new() { MinWidth = 240, Margin = new(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "Model to start" };
+    private readonly TextBlock hint = new() { Text = "Ask your local model…", FontSize = 17, IsHitTestVisible = false, Margin = new(2, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock status = new() { FontSize = 12, Margin = new(2, 8, 0, 0) };
     private readonly TextBox answer = new() { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new(0), Background = Brushes.Transparent, MaxHeight = 380, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontSize = 14, Margin = new(0, 10, 0, 0) };
     private readonly Button send = new() { Content = "Ask", Margin = new(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }, stop = new() { Content = "Stop", Margin = new(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }, start = new() { Content = "Start model" };
@@ -30,20 +31,27 @@ internal sealed class ChatBarWindow : Window
         send.Style = start.Style = (Style)Application.Current.Resources["PrimaryButton"];
         var frame = new Border { CornerRadius = new(14), Padding = new(16, 12, 14, 14), BorderThickness = new(1), Margin = new(18), Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Opacity = 0.45 } };
         frame.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush"); frame.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
-        var logo = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/RustyLlama;component/Assets/RustyLlama.png")), Width = 28, Height = 28, Margin = new(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Top };
-        var field = new Grid(); field.Children.Add(hint); field.Children.Add(input);
-        var row = new DockPanel(); DockPanel.SetDock(logo, Dock.Left); DockPanel.SetDock(stop, Dock.Right); DockPanel.SetDock(send, Dock.Right);
-        row.Children.Add(logo); row.Children.Add(stop); row.Children.Add(send); row.Children.Add(field);
-        foreach (var b in new[] { copy, openInChat, clear, start }) actions.Children.Add(b);
+        // Brand header: llama icon, "Rusty" in the accent colour, "Llama", then a muted "quick chat" label.
+        var logo = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/RustyLlama;component/Assets/RustyLlama.png")), Width = 26, Height = 26, Margin = new(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        var brand = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 15 };
+        var rusty = new System.Windows.Documents.Run("Rusty") { FontWeight = FontWeights.Bold }; rusty.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "AccentTextBrush");
+        var llama = new System.Windows.Documents.Run("Llama") { FontWeight = FontWeights.SemiBold };
+        var tag = new System.Windows.Documents.Run("  ·  quick chat") { FontSize = 12 }; tag.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "MutedBrush");
+        brand.Inlines.Add(rusty); brand.Inlines.Add(llama); brand.Inlines.Add(tag); brand.SetResourceReference(TextBlock.FontFamilyProperty, "HeadingFontFamily");
+        var header = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 0, 0, 8) }; header.Children.Add(logo); header.Children.Add(brand);
+        var field = new Grid { VerticalAlignment = VerticalAlignment.Center }; field.Children.Add(hint); field.Children.Add(input);
+        var row = new DockPanel(); DockPanel.SetDock(stop, Dock.Right); DockPanel.SetDock(send, Dock.Right);
+        row.Children.Add(stop); row.Children.Add(send); row.Children.Add(field);
+        foreach (var b in new UIElement[] { copy, openInChat, clear, modelPicker, start }) actions.Children.Add(b);
         var help = new TextBlock { Text = "Enter to ask · Shift+Enter for a new line · Esc to hide", FontSize = 11, Margin = new(2, 8, 0, 0) }; help.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
-        var stack = new StackPanel(); stack.Children.Add(row); stack.Children.Add(status); stack.Children.Add(answer); stack.Children.Add(actions); stack.Children.Add(help);
+        var stack = new StackPanel(); stack.Children.Add(header); stack.Children.Add(row); stack.Children.Add(status); stack.Children.Add(answer); stack.Children.Add(actions); stack.Children.Add(help);
         frame.Child = stack; Content = frame;
         input.TextChanged += (_, _) => hint.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         input.PreviewKeyDown += async (_, e) => { if (e.Key == Key.Enter && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) { e.Handled = true; await AskAsync(); } };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Hide(); } };
         Deactivated += (_, _) => { if (!Busy && IsVisible) Hide(); };
         send.Click += async (_, _) => await AskAsync(); stop.Click += (_, _) => generation?.Cancel();
-        start.Click += async (_, _) => { await app.Window.StartSelectedAsync(); Refresh(); };
+        start.Click += async (_, _) => { if (modelPicker.SelectedItem is ModelProfile chosen) app.Window.SelectProfile(chosen.Id); await app.Window.StartSelectedAsync(); Refresh(); };
         copy.Click += (_, _) => { try { Clipboard.SetText(answer.Text); status.Text = "Copied."; } catch (System.Runtime.InteropServices.COMException) { status.Text = "Clipboard is busy. Try again."; } };
         openInChat.Click += (_, _) => { if (app.Window.ImportConversation(conversation)) { Hide(); conversation.Clear(); answer.Text = ""; Refresh(); } else status.Text = "The main chat is busy. Try again when its reply finishes."; };
         clear.Click += (_, _) => { conversation.Clear(); answer.Text = ""; input.Clear(); Refresh(); input.Focus(); };
@@ -64,6 +72,11 @@ internal sealed class ChatBarWindow : Window
         answer.Visibility = hasAnswer ? Visibility.Visible : Visibility.Collapsed;
         copy.Visibility = openInChat.Visibility = clear.Visibility = hasAnswer && !Busy ? Visibility.Visible : Visibility.Collapsed;
         start.Visibility = !s.IsReady && !s.GamingMode && !s.IsBusy ? Visibility.Visible : Visibility.Collapsed;
+        // With no model running, pick which one to start; shown only when there is something to choose.
+        modelPicker.Visibility = start.Visibility == Visibility.Visible && app.Settings.Profiles.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (modelPicker.Visibility == Visibility.Visible && !ReferenceEquals(modelPicker.ItemsSource, app.Settings.Profiles) || modelPicker.Items.Count != app.Settings.Profiles.Count)
+        { modelPicker.ItemsSource = null; modelPicker.ItemsSource = app.Settings.Profiles; }
+        if (modelPicker.SelectedItem is null) modelPicker.SelectedItem = app.Settings.Profiles.FirstOrDefault(p => p.Id == app.Settings.SelectedId) ?? app.Settings.Profiles.FirstOrDefault();
         actions.Visibility = actions.Children.OfType<Button>().Any(b => b.Visibility == Visibility.Visible) ? Visibility.Visible : Visibility.Collapsed;
         send.Visibility = Busy ? Visibility.Collapsed : Visibility.Visible; stop.Visibility = Busy ? Visibility.Visible : Visibility.Collapsed;
         send.IsEnabled = s.IsReady && !s.GamingMode;
@@ -93,4 +106,14 @@ internal sealed class ChatBarWindow : Window
         finally { generation.Dispose(); generation = null; Refresh(); if (status.Text.Length > 0) status.Visibility = Visibility.Visible; if (IsVisible) input.Focus(); }
     }
     internal void SetInputForTest(string text) => input.Text = text;
+    /// <summary>UI tests: horizontal and vertical gap (px) between the placeholder text and where typed text starts.</summary>
+    internal (double X, double Y) HintOffsetForTest()
+    {
+        UpdateLayout();
+        var caret = input.GetRectFromCharacterIndex(0);
+        var caretInField = input.TranslatePoint(caret.TopLeft, (UIElement)hint.Parent);
+        var hintInField = hint.TranslatePoint(new Point(0, 0), (UIElement)hint.Parent);
+        return (Math.Abs(caretInField.X - hintInField.X), Math.Abs(caretInField.Y + caret.Height / 2 - (hintInField.Y + hint.ActualHeight / 2)));
+    }
+    internal bool ModelPickerShownForTest => modelPicker.IsVisible && modelPicker.SelectedItem is ModelProfile;
 }

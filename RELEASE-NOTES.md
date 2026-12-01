@@ -1,9 +1,9 @@
-# RustyLlama v0.1.15
+# RustyLlama v0.1.16
 
-- Save settings stays visible below the scrollable Settings page, with confirmation after saving.
-- Sidebar mode now sits in the navigation footer, matching Rusty's PC Toolkit v0.14.16.
-- Check for updates is available directly above Exit in the tray menu and opens Updates to run a check.
+- The quick chat bar has a RustyLlama header beside the llama icon.
+- Its "Ask your local model…" placeholder now lines up exactly with where typing starts.
+- When no model is running, a model picker sits next to Start model so you can choose which one to load.
 
-The fixed settings footer works at normal and compact widths. Sidebar and overlay sections retain their own Apply controls. The tray command shares the existing update check and still requires confirmation before installing an update.
+Choosing a model in the quick chat bar selects it the same way as the main model picker, then starts it. The picker only appears when no model is running, Gaming mode is off and at least one model is set up.
 
-Validation: 157 application checks passed locally with registry tests explicitly skipped in the restricted environment. Dark and light settings layouts were rendered at normal and compact widths, at both scroll extremes. GitHub Actions repeats the full application suite and announcement checks before publishing. Local dependency vulnerability scanning remains blocked by environment permissions.
+Validation: all application checks and the isolated WPF/WebView UI tests passed locally, including a check that the placeholder sits within 1 px of the caret and that the model picker appears with no model running. GitHub Actions repeats the complete checks before publishing this release.

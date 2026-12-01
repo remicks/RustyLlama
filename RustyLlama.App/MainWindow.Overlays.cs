@@ -1,0 +1,48 @@
+namespace RustyLlama;
+
+public partial class MainWindow
+{
+    internal string? SelectedName => Selected?.Name;
+    private static readonly (string Label, int Value)[] OverlayTextSizes = [("Small", 11), ("Normal", 13), ("Large", 15), ("Extra large", 18)];
+    private static readonly int[] OverlayOpacities = [100, 90, 75, 60, 50];
+    internal void LoadOverlaySettings()
+    {
+        var p = app.Settings;
+        OverlayCornerPicker.ItemsSource = OverlayLayout.Corners; OverlayCornerPicker.SelectedItem = OverlayLayout.Corners.Contains(p.OverlayCorner) ? p.OverlayCorner : "Top right";
+        OverlayOpacityPicker.ItemsSource = OverlayOpacities.Select(o => o + "%").ToArray(); OverlayOpacityPicker.SelectedIndex = Math.Max(0, Array.IndexOf(OverlayOpacities, p.OverlayOpacity));
+        OverlayTextPicker.ItemsSource = OverlayTextSizes.Select(s => s.Label).ToArray(); OverlayTextPicker.SelectedIndex = Math.Max(0, Array.FindIndex(OverlayTextSizes, s => s.Value == p.OverlayTextSize));
+        OverlayHotkeyPicker.ItemsSource = Hotkey.Presets; OverlayHotkeyPicker.SelectedItem = Hotkey.Presets.Contains(p.OverlayHotkey) ? p.OverlayHotkey : "None";
+        ChatBarHotkeyPicker.ItemsSource = Hotkey.Presets; ChatBarHotkeyPicker.SelectedItem = Hotkey.Presets.Contains(p.ChatBarHotkey) ? p.ChatBarHotkey : "None";
+        OverlayOnStartSwitch.IsChecked = p.OverlayOnStart; OverlayLockSwitch.IsChecked = p.OverlayLocked; OverlayClickSwitch.IsChecked = p.OverlayClickThrough; ChatBarSwitch.IsChecked = p.ChatBarEnabled;
+    }
+    internal void ShowHotkeyProblems(List<string> problems) { if (problems.Count > 0) OverlayStatus.Text = string.Join(" ", problems); }
+    internal async void OpenOverlaySettings() { Reveal(); await NavigateAsync("Settings"); OverlaySection.BringIntoView(); }
+    private void ApplyOverlaySettingsClick(object sender, RoutedEventArgs e)
+    {
+        var p = app.Settings;
+        var corner = OverlayCornerPicker.SelectedItem as string ?? "Top right";
+        if (corner != p.OverlayCorner && corner != "Custom") { p.OverlayLeft = p.OverlayTop = null; }
+        p.OverlayCorner = corner;
+        p.OverlayOpacity = OverlayOpacities[Math.Max(0, OverlayOpacityPicker.SelectedIndex)];
+        p.OverlayTextSize = OverlayTextSizes[Math.Max(0, OverlayTextPicker.SelectedIndex)].Value;
+        p.OverlayHotkey = OverlayHotkeyPicker.SelectedItem as string ?? "None"; p.ChatBarHotkey = ChatBarHotkeyPicker.SelectedItem as string ?? "None";
+        p.OverlayOnStart = OverlayOnStartSwitch.IsChecked == true; p.OverlayLocked = OverlayLockSwitch.IsChecked == true; p.OverlayClickThrough = OverlayClickSwitch.IsChecked == true;
+        p.ChatBarEnabled = ChatBarSwitch.IsChecked == true;
+        if (p.OverlayHotkey != "None" && p.OverlayHotkey == p.ChatBarHotkey && p.ChatBarEnabled) { OverlayStatus.Text = "The overlay and chat bar need different shortcuts."; return; }
+        if (!app.Save()) return;
+        app.Overlay?.Configure();
+        var problems = app.ApplyHotkeys();
+        OverlayStatus.Text = problems.Count == 0 ? "Overlay settings saved." : string.Join(" ", problems);
+    }
+    private void ToggleOverlayClick(object sender, RoutedEventArgs e) => app.ToggleOverlay();
+    private void OpenChatBarClick(object sender, RoutedEventArgs e) => app.OpenChatBar();
+    /// <summary>Moves a quick-chat conversation into the main chat. Refused while the main chat is answering.</summary>
+    internal bool ImportConversation(IReadOnlyList<ChatMessage> messages)
+    {
+        if (chatBusy || messages.Count == 0) return chatBusy ? false : true;
+        foreach (var m in messages) history.Add(Stamp(new ChatMessage(m.Role, m.Content)));
+        TrimHistory();
+        Reveal(); _ = NavigateAsync("Chat").ContinueWith(_ => Dispatcher.BeginInvoke(async () => await RestoreChatAsync()));
+        return true;
+    }
+}

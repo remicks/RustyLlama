@@ -57,6 +57,8 @@ public partial class App : Application
             var stop = Item("Stop model", async () => await Window.StopModelAsync());
             var gaming = Item("Gaming mode", async () => await Window.ToggleGamingModeAsync());
             var sidebar = Item("Sidebar mode", () => Window.ToggleSidebar());
+            var overlayItem = Item("Usage overlay", ToggleOverlay);
+            Item("Quick chat bar", OpenChatBar);
             trayMenu.Items.Add(new Separator());
             Item("Exit and stop model", async () => await ExitAsync());
             tray = new Forms.NotifyIcon { Text = "RustyLlama · Stopped", Icon = System.Drawing.SystemIcons.Application, Visible = true };
@@ -67,6 +69,7 @@ public partial class App : Application
                     restart.IsEnabled = !Server.GamingMode && !Server.IsBusy && Server.IsReady;
                     gaming.IsCheckable = true; gaming.IsChecked = Server.GamingMode;
                     sidebar.IsCheckable = true; sidebar.IsChecked = Window.SidebarActive;
+                    overlayItem.IsCheckable = true; overlayItem.IsChecked = Overlay?.IsVisible == true;
                     stop.IsEnabled = Server.ImageBusy || Server.State is "Ready" or "Starting";
                     trayMenu.IsOpen = true;
                 });
@@ -86,6 +89,8 @@ public partial class App : Application
                 var previousIndex = Array.IndexOf(e.Args, "--previous-version");
                 if (afterUpdate >= 0) Window.ShowUpdateResult(previousIndex >= 0 && previousIndex + 1 < e.Args.Length ? e.Args[previousIndex + 1] : null);
                 _ = Window.CheckForUpdatesInBackgroundAsync();
+                Window.ShowHotkeyProblems(ApplyHotkeys());
+                if (Settings.OverlayOnStart) ToggleOverlay();
                 if (Settings.SetupWizard is "Pending" or "Later") Dispatcher.BeginInvoke(async () => { Window.Reveal(); await Window.RunSetupWizardAsync(); });
             }
             if (uiTest)
@@ -156,6 +161,28 @@ public partial class App : Application
         if (Settings.TrayNotifications && !Window.IsVisible && Server.State is "Ready" or "Failed")
             tray?.ShowBalloonTip(3000, "RustyLlama - " + Server.State, Server.Detail, Forms.ToolTipIcon.Info);
     });
+    internal UsageOverlay? Overlay { get; private set; }
+    internal ChatBarWindow? ChatBar { get; private set; }
+    private HotkeyManager? hotkeys;
+    private const int OverlayHotkeyId = 1, ChatBarHotkeyId = 2;
+    internal void ToggleOverlay()
+    {
+        if (exiting) return;
+        Overlay ??= new UsageOverlay(this);
+        if (Overlay.IsVisible) Overlay.Hide(); else Overlay.ShowOverlay();
+    }
+    internal void OpenChatBar() { if (exiting) return; ChatBar ??= new ChatBarWindow(this); ChatBar.Toggle(); }
+    /// <summary>Registers the overlay and chat bar shortcuts from settings; returns problems to show the user.</summary>
+    internal List<string> ApplyHotkeys()
+    {
+        var problems = new List<string>();
+        if (IsUiTest) return problems; // isolated tests must not claim system-wide shortcuts
+        try { hotkeys ??= new HotkeyManager(); }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { problems.Add("Shortcuts are unavailable: " + ex.Message); return problems; }
+        if (hotkeys.Set(OverlayHotkeyId, Settings.OverlayHotkey, () => Dispatcher.BeginInvoke(ToggleOverlay)) is { } a) problems.Add("Overlay: " + a);
+        if (hotkeys.Set(ChatBarHotkeyId, Settings.ChatBarEnabled ? Settings.ChatBarHotkey : "None", () => Dispatcher.BeginInvoke(OpenChatBar)) is { } b) problems.Add("Chat bar: " + b);
+        return problems;
+    }
     internal void NotifyUpdateAvailable(AvailableUpdate update)
     {
         if (tray is null || exiting) return;
@@ -172,7 +199,7 @@ public partial class App : Application
             MessageBox.Show("Exit RustyLlama and stop its running model?", "RustyLlama", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         exiting = true;
         try { if (trayMenu is not null) trayMenu.IsOpen = false; Window.SaveWindowSize(); await Window.PrepareExitAsync(); Window.ReleaseChat(); await Server.DisposeAsync(); }
-        finally { ThemeManager.Applied -= RefreshTrayIcon; Server.Changed -= TrayStateChanged; Server.Changed -= TrayTokensChanged; Server.TelemetryChanged -= TrayTokensChanged; tray?.Dispose(); trayImage?.Dispose(); Window.AllowClose = true; Window.Close(); Shutdown(); }
+        finally { hotkeys?.Dispose(); hotkeys = null; Overlay?.Close(); ChatBar?.Close(); ThemeManager.Applied -= RefreshTrayIcon; Server.Changed -= TrayStateChanged; Server.Changed -= TrayTokensChanged; Server.TelemetryChanged -= TrayTokensChanged; tray?.Dispose(); trayImage?.Dispose(); Window.AllowClose = true; Window.Close(); Shutdown(); }
     }
     protected override void OnExit(ExitEventArgs e) { tray?.Dispose(); singleton?.Dispose(); base.OnExit(e); }
 }

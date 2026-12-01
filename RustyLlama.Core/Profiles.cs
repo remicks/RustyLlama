@@ -62,6 +62,19 @@ public sealed class Preferences
     public int SidebarWidth { get; set; } = 400;
     /// <summary>"Pending" (new user), "Later", "Skipped" or "Done". Existing installs default to Done so upgrades are not interrupted.</summary>
     public string SetupWizard { get; set; } = "Done";
+    // Usage overlay
+    public bool OverlayOnStart { get; set; }
+    public string OverlayCorner { get; set; } = "Top right";
+    public double? OverlayLeft { get; set; }
+    public double? OverlayTop { get; set; }
+    public int OverlayOpacity { get; set; } = 90;
+    public int OverlayTextSize { get; set; } = 13;
+    public bool OverlayLocked { get; set; }
+    public bool OverlayClickThrough { get; set; }
+    public string OverlayHotkey { get; set; } = "Ctrl+Alt+L";
+    // Quick chat bar
+    public bool ChatBarEnabled { get; set; } = true;
+    public string ChatBarHotkey { get; set; } = "Ctrl+Alt+Space";
     public DateTime LastUpdateCheck { get; set; }
     public bool RememberWindowSize { get; set; } = true;
     public double WindowWidth { get; set; } = 1120;

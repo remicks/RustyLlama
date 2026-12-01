@@ -50,6 +50,7 @@ public partial class MainWindow : Window
         LoadEditor();
         LoadWindowPreferences();
         UpdateStatus.Text = "Current version: " + UpdateService.Current; VersionLabel.Text = "RustyLlama · v" + UpdateService.Current; RefreshRollbackState();
+        LoadOverlaySettings();
         InitializeAppearancePreview();
         initializing = false;
         app.Server.Changed += ServerChanged;

@@ -147,6 +147,24 @@
       <CheckBox x:Name="SidebarReserveSwitch" Content="Reserve desktop space while visible (maximized apps leave room)" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <StackPanel Orientation="Horizontal" Margin="0,0,0,6"><Button Content="Apply sidebar settings" Click="ApplySidebarClick"/></StackPanel>
       <TextBlock x:Name="SidebarStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,24"/>
+      <StackPanel x:Name="OverlaySection">
+       <TextBlock Text="Usage overlay" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
+       <TextBlock Text="A small always-on-top panel with the model's state and live speed. It never takes keyboard focus. Drag it to move it; right-click it for quick options." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+       <Button Content="Show / hide overlay" Click="ToggleOverlayClick" HorizontalAlignment="Left" Margin="0,0,0,12"/>
+       <CheckBox x:Name="OverlayOnStartSwitch" Content="Show the overlay when RustyLlama opens" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+       <CheckBox x:Name="OverlayLockSwitch" Content="Lock its position" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+       <CheckBox x:Name="OverlayClickSwitch" Content="Click-through (clicks go to the windows underneath; no drag or right-click)" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+       <TextBlock Text="Position"/><ComboBox x:Name="OverlayCornerPicker"/>
+       <TextBlock Text="Opacity"/><ComboBox x:Name="OverlayOpacityPicker"/>
+       <TextBlock Text="Text size"/><ComboBox x:Name="OverlayTextPicker"/>
+       <TextBlock Text="Show / hide shortcut"/><ComboBox x:Name="OverlayHotkeyPicker"/>
+       <TextBlock Text="Quick chat bar" Style="{StaticResource HeadingText}" Margin="0,10,0,8"/>
+       <TextBlock Text="Press the shortcut anywhere to ask your local model a quick question in a floating bar. Esc hides it; Open in chat moves the conversation into the main chat." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+       <CheckBox x:Name="ChatBarSwitch" Content="Enable the quick chat bar shortcut" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+       <TextBlock Text="Chat bar shortcut"/><ComboBox x:Name="ChatBarHotkeyPicker"/>
+       <StackPanel Orientation="Horizontal" Margin="0,4,0,6"><Button Content="Apply overlay settings" Click="ApplyOverlaySettingsClick" Style="{StaticResource PrimaryButton}"/><Button Content="Open chat bar now" Click="OpenChatBarClick"/></StackPanel>
+       <TextBlock x:Name="OverlayStatus" Foreground="{DynamicResource AccentTextBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,24"/>
+      </StackPanel>
       <TextBlock Text="Model download folder"/>
       <DockPanel Margin="0,6,0,14"><Button Content="Browse" Click="BrowseDownloadFolderClick" DockPanel.Dock="Right" Margin="8,0,0,0"/><TextBox x:Name="DownloadFolderBox"/></DockPanel>
       <TextBlock Text="One left-click on the tray icon shows or hides the window. Right-click opens the tray menu. Exiting stops the model owned by RustyLlama and cancels any download. Startup settings take effect the next time the app opens." Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,18"/>

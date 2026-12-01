@@ -1,6 +1,6 @@
 # RustyLlama
 
-Version **0.1.8** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **0.1.9** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
 ## Install
 
@@ -63,6 +63,14 @@ Chat supports streamed text, inert fenced code blocks, basic highlighting and co
 Generated chat content never executes commands, HTML or scripts. Generated content never executes commands, HTML or scripts. Rejected prompts preserve the draft. Chat stays in bounded session memory and clears on model restart/app exit. WebView2 maintains normal local browser data. No conversation export or attachments are provided.
 
 In-app and tray hover show sampled token speed/count/activity and the last runtime timing, including external coding clients on the owned server. Unsupported telemetry is labeled unavailable. Performance retains the last 200 **in-app** request measurements in memory: model, compute, context, outcome, generation speed, first-token latency, total elapsed time and process working-set RAM at completion. RAM is not GPU VRAM or a peak; missing readings remain unavailable. Clear history at any time.
+
+## Overlays and quick chat
+
+The **usage overlay** is a small always-on-top panel showing the model name, a status dot, its state and compute (GPU/CPU), live tokens per second and token count while it writes, and the last reply's speed. It never takes keyboard focus and has no taskbar or Alt+Tab entry. Drag it anywhere (the position is remembered) or right-click it to lock it, make it click-through, pick a corner, opacity or text size, or hide it. Click-through lets clicks reach the windows underneath, so turn it off again from **Settings** or the tray. Toggle the overlay from the tray menu or with **Ctrl+Alt+L**; it can also open with RustyLlama (off by default). All options are under **Settings > Usage overlay** — press **Apply overlay settings**.
+
+The **quick chat bar** opens with **Ctrl+Alt+Space** from anywhere: a floating bar near the top of the main screen. Type and press Enter; the answer streams below with live speed. Shift+Enter adds a line, Esc hides the bar, and clicking elsewhere hides it when it is idle. **Copy**, **Open in chat** (moves the exchange into the main chat), **New question** and **Start model** (when no model is running) are offered as needed. It keeps the last few messages for follow-ups, uses the same local model, counts in Performance history, and is unavailable in Gaming mode.
+
+Both shortcuts can be changed or set to None in Settings, which tells you if another app already uses one. RustyLlama registers them with Windows' `RegisterHotKey` and never hooks other apps' input; Ctrl+Alt+L avoids Rusty's PC Toolkit's Ctrl+Alt+O.
 
 ## Updates
 

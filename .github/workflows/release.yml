@@ -1,8 +1,9 @@
 name: Release RustyLlama
-# Push a tag such as v0.1.5 (matching the csproj Version) to build, test and publish the portable ZIP.
+# Push a matching version tag, or a main commit containing [release], to build, test and publish.
 # The in-app updater installs the newest release, and reads RustyLlama-<version>-win-x64.zip plus SHA256SUMS.txt from it.
 on:
   push:
+    branches: [main]
     tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
@@ -16,6 +17,7 @@ permissions:
   contents: read
 jobs:
   release:
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/') || contains(github.event.head_commit.message, '[release]')
     runs-on: windows-latest
     permissions:
       contents: write
@@ -33,12 +35,24 @@ jobs:
         shell: pwsh
         run: |
           $version = ([xml](Get-Content RustyLlama.App/RustyLlama.App.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if ($env:TAG -eq 'main') { $env:TAG = "v$version"; "TAG=$env:TAG" >> $env:GITHUB_ENV }
           if ("v$version" -ne $env:TAG) { throw "Tag $env:TAG does not match project version $version." }
           "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Check Discord announcement configuration
+        shell: pwsh
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:DISCORD_WEBHOOK_URL)) { throw 'Add the DISCORD_WEBHOOK_URL repository Actions secret before publishing.' }
+          $hook = $null
+          if (-not [Uri]::TryCreate($env:DISCORD_WEBHOOK_URL, [UriKind]::Absolute, [ref]$hook) -or $hook.Scheme -ne 'https' -or $hook.Host -notin @('discord.com', 'discordapp.com') -or -not $hook.IsDefaultPort -or $hook.UserInfo -or $hook.AbsolutePath -notmatch '^/api/webhooks/[0-9]+/[A-Za-z0-9_-]+$') { throw 'The Discord webhook secret is not a supported HTTPS Discord webhook URL.' }
       - name: Build
         run: dotnet build RustyLlama.App/RustyLlama.App.csproj -c Release
       - name: Run automated checks
         run: dotnet run --project RustyLlama.Tests -c Release
+      - name: Verify Discord announcement safeguards
+        shell: pwsh
+        run: ./scripts/Test-ReleaseAnnouncement.ps1
       - name: Publish portable build
         shell: pwsh
         run: ./Build-Release.ps1
@@ -59,6 +73,11 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:TAG @assets --clobber --repo $env:GITHUB_REPOSITORY
           } else {
-            gh release create $env:TAG @assets --repo $env:GITHUB_REPOSITORY --title "RustyLlama $env:TAG" --generate-notes
+            gh release create $env:TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "RustyLlama $env:TAG" --notes-file RELEASE-NOTES.md
           }
           if ($LASTEXITCODE -ne 0) { throw 'Release publish failed.' }
+      - name: Announce release to Discord
+        shell: pwsh
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: ./scripts/Announce-Release.ps1 -Tag $env:TAG -Repository $env:GITHUB_REPOSITORY -NotesPath RELEASE-NOTES.md

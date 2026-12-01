@@ -29,6 +29,11 @@ internal static class FakeServer
             bool streaming = length > 0 && new string(chars).Contains("\"stream\":true", StringComparison.Ordinal);
             var path = first.Split(' ').ElementAtOrDefault(1) ?? "";
             if (authorized && path == "/activity") activity = DateTime.UtcNow;
+            if (authorized && path == "/short-activity")
+            {
+                // Completes between slot polls, as a tiny external client request can.
+                Console.Error.WriteLine("0.06.580.042 I slot print_timing: id  0 | task 124 |        eval time =     995.06 ms /     8 tokens (  142.15 ms per token,     7.03 tokens per second)");
+            }
             int code = path == "/health" || authorized ? 200 : 401;
             var body = path == "/health" ? "{\"status\":\"ok\"}" : "{\"choices\":[{\"message\":{\"content\":\"Simulated response, no model loaded.\"}}],\"timings\":{\"predicted_n\":42,\"predicted_per_second\":42.0}}";
             if (path == "/slots")
@@ -106,6 +111,11 @@ internal static class FakeServer
             while ((server.Tokens.LastRate != 30 || server.Tokens.Phase != "Idle") && DateTime.UtcNow < until) await Task.Delay(25);
             check(server.Tokens.LastRate == 30 && server.Tokens.Phase == "Idle", "External completion timing is retained when idle");
             check(!server.LogText.Contains("PRIVATE_RUNTIME_TEXT_MUST_NOT_BE_LOGGED") && !File.ReadAllText(Path.Combine(root, "latest-server.log")).Contains("PRIVATE_RUNTIME_TEXT_MUST_NOT_BE_LOGGED"), "Runtime telemetry does not persist verbose private output");
+            using var shortRequest = await external.GetAsync(server.Endpoint + "/short-activity");
+            until = DateTime.UtcNow.AddSeconds(3);
+            while (server.Tokens.LastTokens != 8 && DateTime.UtcNow < until) await Task.Delay(25);
+            await Task.Delay(1100); // An idle poll must retain the completion.
+            check(server.Tokens.LastTokens == 8 && server.Tokens.LastRate == 7.03 && !server.Tokens.LastSampled && server.Tokens.Phase == "Idle", "Short external requests update completion telemetry without a sampled active slot");
         }
         await server.StopAsync();
         check(server.Tokens.LastRate is null, "Stopping a monitored process clears telemetry");

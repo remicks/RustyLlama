@@ -18,6 +18,9 @@ jobs:
         run: dotnet build RustyLlama.App/RustyLlama.App.csproj -c Release
       - name: Verify profiles, lifecycle safeguards, and permissions
         run: dotnet run --project RustyLlama.Tests -c Release
+      - name: Verify Discord announcement safeguards
+        shell: pwsh
+        run: ./scripts/Test-ReleaseAnnouncement.ps1
       - name: Publish portable Windows build
         shell: pwsh
         run: ./Build-Release.ps1

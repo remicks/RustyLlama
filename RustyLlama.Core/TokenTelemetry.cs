@@ -21,8 +21,9 @@ public sealed class TokenTelemetry
     private int previousTokens;
     private double previousTime;
     private bool timingForTask;
+    private long completedTask = -1;
     public TokenSnapshot Snapshot { get { lock (sync) return snapshot; } }
-    public void Reset(string phase) { lock (sync) { snapshot = new(phase); task = -1; previousTokens = 0; previousTime = 0; timingForTask = false; } }
+    public void Reset(string phase) { lock (sync) { snapshot = new(phase); task = -1; previousTokens = 0; previousTime = 0; timingForTask = false; completedTask = -1; } }
     public void Unavailable() { lock (sync) snapshot = snapshot with { Phase = "Speed unavailable", Rate = null, Tokens = 0 }; }
     public void ObserveSlots(string json, double now)
     {
@@ -42,7 +43,7 @@ public sealed class TokenTelemetry
                     decoded.ValueKind != JsonValueKind.Number || !decoded.TryGetInt32(out var count) || count < 0)
                     throw new JsonException("Runtime does not expose token counts.");
                 double? rate = null;
-                if (task != current) timingForTask = false;
+                if (task != current) timingForTask = current == completedTask;
                 if (task == current && count >= previousTokens && now > previousTime && count > previousTokens)
                     rate = (count - previousTokens) / (now - previousTime);
                 else if (task == current && count == previousTokens && count > 0) rate = 0;
@@ -60,14 +61,24 @@ public sealed class TokenTelemetry
     {
         // Anchored to known timing-only runtime lines; prompt eval speed is deliberately excluded.
         if (line.Length > 1024) return false;
-        var match = Regex.Match(line, @"^\s*(?:slot\s+print_timing[s]?\s*:\s*id\s+\d+\s*\|\s*task\s+\d+\s*\|\s*|llama_print_timings:\s*)?eval time\s*=\s*[0-9.]+\s*ms\s*/\s*(\d+)\s*(?:runs|tokens)\s*\(\s*[0-9.]+\s*ms per token,\s*([0-9.]+)\s*tokens per second\)\s*$", RegexOptions.CultureInvariant);
-        return match.Success && int.TryParse(match.Groups[1].Value, out var count) &&
-            double.TryParse(match.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var rate) && Complete(count, rate);
+        if (!line.Contains("eval time", StringComparison.Ordinal)) return false;
+        // --verbose adds a numeric timestamp and severity, e.g. "0.06.580.042 I ".
+        // Keep the entire line anchored: arbitrary runtime text must never become telemetry.
+        var match = Regex.Match(line, @"^\s*(?:\d+(?:\.\d+){3}\s+I\s+)?(?:slot\s+print_timing[s]?\s*:\s*id\s+\d+\s*\|\s*task\s+(?<task>\d+)\s*\|\s*|llama_print_timings:\s*)?eval time\s*=\s*[0-9.]+\s*ms\s*/\s*(?<count>\d+)\s*(?:runs|tokens)\s*\(\s*[0-9.]+\s*ms per token,\s*(?<rate>[0-9.]+)\s*tokens per second\)\s*$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+        if (!match.Success || !int.TryParse(match.Groups["count"].Value, out var count) ||
+            !double.TryParse(match.Groups["rate"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var rate)) return false;
+        long? taskId = null;
+        if (match.Groups["task"].Success)
+        {
+            if (!long.TryParse(match.Groups["task"].Value, out var parsed)) return false;
+            taskId = parsed;
+        }
+        return Complete(count, rate, taskId);
     }
-    public bool Complete(int count, double rate)
+    public bool Complete(int count, double rate, long? taskId = null)
     {
         if (count <= 0 || !double.IsFinite(rate) || rate <= 0) return false;
-        lock (sync) { snapshot = snapshot with { LastRate = rate, LastTokens = count, LastSampled = false }; timingForTask = true; }
+        lock (sync) { snapshot = snapshot with { LastRate = rate, LastTokens = count, LastSampled = false }; completedTask = taskId ?? task; timingForTask = true; }
         return true;
     }
 }

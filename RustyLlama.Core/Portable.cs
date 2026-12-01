@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Security.Cryptography;
 namespace RustyLlama;
 
 /// <summary>A portable copy is marked by RustyLlama.portable next to the EXE and keeps Data, Models and Runtimes beside it.</summary>
@@ -21,8 +22,9 @@ public static class PortableLayout
     {
         if (path is not ("." or "") && !path.StartsWith(".\\", StringComparison.Ordinal) && !path.StartsWith("./", StringComparison.Ordinal)) return path;
         if (path.Length == 0) return path;
-        var full = Path.GetFullPath(Path.Combine(root, path));
-        return full.StartsWith(root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) ? full : "";
+        var baseDir = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var full = Path.GetFullPath(Path.Combine(baseDir + Path.DirectorySeparatorChar, path));
+        return full.Equals(baseDir, StringComparison.OrdinalIgnoreCase) || full.StartsWith(baseDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? full : "";
     }
 }
 
@@ -104,16 +106,24 @@ public static class AppCopy
             if (new DriveInfo(root).AvailableFreeSpace < bytes + 64_000_000) throw new IOException($"Not enough free space on {root}: {Size(bytes)} needed, {Size(new DriveInfo(root).AvailableFreeSpace)} free.");
 
         var created = new List<string>(); var createdDirs = new List<string>(); long done = 0;
+        var backups = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); // old file or folder -> new
         void Dir(string folder) { if (!Directory.Exists(folder)) { Directory.CreateDirectory(folder); createdDirs.Add(folder); } }
+        void Backup(string path)
+        {
+            if (!File.Exists(path)) { created.Add(path); return; }
+            if (backups.ContainsKey(path)) return;
+            var backup = path + ".rustyllama-copy-" + Guid.NewGuid().ToString("N");
+            File.Move(path, backup); backups.Add(path, backup);
+        }
         async Task Copy(string source, string destination)
         {
             Dir(Path.GetDirectoryName(destination)!);
-            bool existed = File.Exists(destination);
+            var partial = destination + ".rustyllama-copy-" + Guid.NewGuid().ToString("N") + ".partial";
+            created.Add(partial);
             await using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, true))
-            await using (var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, true))
+            await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20, true))
             {
-                if (!existed) created.Add(destination);
                 var buffer = new byte[1 << 20]; int read; long reportAt = 0;
                 while ((read = await input.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
                 {
@@ -121,18 +131,21 @@ public static class AppCopy
                     if (Environment.TickCount64 - reportAt > 200) { reportAt = Environment.TickCount64; progress?.Report(new(done, total, "Copying " + Path.GetFileName(source))); }
                 }
             }
-            if (new FileInfo(destination).Length != new FileInfo(source).Length) throw new IOException("Copy check failed for " + Path.GetFileName(source) + ".");
+            if (new FileInfo(partial).Length != new FileInfo(source).Length) throw new IOException("Copy check failed for " + Path.GetFileName(source) + ".");
+            token.ThrowIfCancellationRequested();
+            Backup(destination);
+            File.Move(partial, destination);
         }
         try
         {
             Dir(target.ProgramFolder);
             foreach (var file in program) await Copy(file, Path.Combine(target.ProgramFolder, Path.GetRelativePath(appFolder, file)));
-            if (target.Kind == CopyKind.Portable) { var marker = Path.Combine(target.ProgramFolder, PortableLayout.MarkerName); if (!File.Exists(marker)) created.Add(marker); File.WriteAllText(marker, "This RustyLlama copy keeps its settings, models and runtimes in this folder.\r\n"); }
+            if (target.Kind == CopyKind.Portable) { var marker = Path.Combine(target.ProgramFolder, PortableLayout.MarkerName); Backup(marker); File.WriteAllText(marker, "This RustyLlama copy keeps its settings, models and runtimes in this folder.\r\n"); }
             var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string Unique(string folder, string name)
             {
                 var candidate = name; int n = 2;
-                while (!usedNames.Add(Path.Combine(folder, candidate))) candidate = Path.GetFileNameWithoutExtension(name) + $" ({n++})" + Path.GetExtension(name);
+                while (File.Exists(Path.Combine(folder, candidate)) || Directory.Exists(Path.Combine(folder, candidate)) || !usedNames.Add(Path.Combine(folder, candidate))) candidate = Path.GetFileNameWithoutExtension(name) + $" ({n++})" + Path.GetExtension(name);
                 return Path.Combine(folder, candidate);
             }
             foreach (var item in items.Where(i => i.IsFolder))
@@ -143,22 +156,41 @@ public static class AppCopy
             }
             foreach (var item in items.Where(i => !i.IsFolder))
             {
-                var dest = Unique(target.ModelsFolder, Path.GetFileName(item.Source));
-                if (!(File.Exists(dest) && new FileInfo(dest).Length == item.Bytes)) await Copy(item.Source, dest); // the same model already there is reused
+                var existing = Path.Combine(target.ModelsFolder, Path.GetFileName(item.Source));
+                bool same = false;
+                if (File.Exists(existing) && new FileInfo(existing).Length == new FileInfo(item.Source).Length)
+                {
+                    progress?.Report(new(done, total, "Verifying " + Path.GetFileName(item.Source)));
+                    await using var source = File.OpenRead(item.Source);
+                    await using var destination = File.OpenRead(existing);
+                    var sourceHash = await SHA256.HashDataAsync(source, token);
+                    var destinationHash = await SHA256.HashDataAsync(destination, token);
+                    same = CryptographicOperations.FixedTimeEquals(sourceHash, destinationHash);
+                }
+                var dest = same ? existing : Unique(target.ModelsFolder, Path.GetFileName(item.Source));
+                if (!same) await Copy(item.Source, dest);
                 else done += item.Bytes;
                 map[item.Source] = dest;
             }
             var settings = Rewrite(current, map, target);
             Dir(target.DataFolder);
             var settingsPath = Path.Combine(target.DataFolder, "settings.json");
-            if (!File.Exists(settingsPath)) created.Add(settingsPath);
+            token.ThrowIfCancellationRequested();
+            Backup(settingsPath);
             ProfileStore.WriteAtomic(settingsPath, ProfileStore.Serialize(settings, target.Kind == CopyKind.Portable ? target.ProgramFolder : null));
             progress?.Report(new(total, total, "Done"));
+            foreach (var backup in backups.Values) try { File.Delete(backup); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             return settings;
         }
-        catch
+        catch (Exception failure)
         {
             foreach (var file in created) try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            // Restore every replaced file before cleaning new directories. Keep a backup if restoration fails.
+            var errors = new List<Exception>();
+            foreach (var (original, backup) in backups)
+                try { File.Move(backup, original, true); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { errors.Add(ex); }
+            if (errors.Count > 0) throw new AggregateException("Copy failed and some files could not be restored. Original files remain in their .rustyllama-copy-* backups.", new[] { failure }.Concat(errors));
             foreach (var dir in createdDirs.OrderByDescending(d => d.Length)) try { Directory.Delete(dir, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             throw;
         }

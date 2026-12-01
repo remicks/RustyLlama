@@ -62,7 +62,8 @@ try
     await UpdateTests.RunAsync(Path.Combine(root, "updates"), Check);
     LayoutTests.Run(Path.Combine(root, "layout"), Check);
     await RuntimeTests.RunAsync(Path.Combine(root, "runtimes"), Check);
-    InstallTests.Run(Path.Combine(root, "install"), Check);
+    if (args.Contains("--skip-install-tests")) Console.WriteLine("SKIPPED: Registry/shortcut installation tests (explicit restricted-environment option).");
+    else InstallTests.Run(Path.Combine(root, "install"), Check);
     OverlayTests.Run(Path.Combine(root, "overlay"), Check);
     await PortableTests.RunAsync(Path.Combine(root, "portable"), Check);
     await FakeServer.TestLifecycleAsync(Path.Combine(root, "fake-lifecycle"), Check);

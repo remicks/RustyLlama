@@ -7,6 +7,10 @@ internal static class PortableTests
         check(PortableLayout.ToStored(Path.Combine(portable, "Models", "a.gguf"), portable) == @".\Models\a.gguf" && PortableLayout.ToStored(@"C:\Elsewhere\b.gguf", portable) == @"C:\Elsewhere\b.gguf" &&
               PortableLayout.FromStored(@".\Models\a.gguf", @"F:\RustyLlama") == @"F:\RustyLlama\Models\a.gguf" && PortableLayout.FromStored(@".\..\..\Windows\x.exe", @"F:\RustyLlama") == "",
               "Portable paths are stored relative to the app folder and cannot escape it");
+        check(PortableLayout.FromStored(@".\..\RustyLlama-other\x.exe", @"F:\RustyLlama") == "" &&
+              PortableLayout.FromStored(@".\..\RustyLlama-other\x.exe", @"F:\RustyLlama\") == "" &&
+              PortableLayout.FromStored(".", @"F:\RustyLlama") == @"F:\RustyLlama",
+              "Portable paths reject sibling folders sharing the app prefix and preserve the root itself");
 
         // A portable store keeps data next to the app, relative paths in the file, and full paths in memory.
         var local = Path.Combine(root, "this-pc");
@@ -56,5 +60,20 @@ internal static class PortableTests
         using var cancel = new CancellationTokenSource(); cancel.Cancel();
         bool stopped = false; try { await AppCopy.CopyAsync(app, prefs, CopyTarget.Portable(cancelled), candidates, null, cancel.Token); } catch (OperationCanceledException) { stopped = true; }
         check(stopped && !Directory.Exists(cancelled), "A cancelled copy leaves nothing behind");
+        var collision = Path.Combine(usb, "Models", "keep.gguf");
+        File.WriteAllText(collision, new string('z', 5000)); // same size, different model
+        var copied = await AppCopy.CopyAsync(app, prefs, CopyTarget.Portable(usb), candidates.Where(c => c.Label != "Skip").ToList(), null, default);
+        check(File.ReadAllText(collision) == new string('z', 5000) && copied.Profiles.Single().Model != collision && File.ReadAllText(copied.Profiles.Single().Model) == new string('k', 5000),
+              "An existing same-size model is verified by hash and a different model is preserved under its own name");
+        File.WriteAllText(Path.Combine(usb, "RustyLlama.exe"), "original exe");
+        var savedSettings = File.ReadAllText(Path.Combine(usb, "Data", "settings.json"));
+        using var duringCopy = new CancellationTokenSource();
+        var progress = new StreamingTests.InlineProgress<DownloadProgress>(p => { if (p.Stage == "Copying keep.gguf") duringCopy.Cancel(); });
+        stopped = false;
+        try { await AppCopy.CopyAsync(app, prefs, CopyTarget.Portable(usb), candidates.Where(c => c.Label != "Skip").ToList(), progress, duringCopy.Token); }
+        catch (OperationCanceledException) { stopped = true; }
+        check(stopped && File.ReadAllText(Path.Combine(usb, "RustyLlama.exe")) == "original exe" && File.ReadAllText(Path.Combine(usb, "Data", "settings.json")) == savedSettings &&
+              !Directory.EnumerateFiles(usb, "*.rustyllama-copy-*", SearchOption.AllDirectories).Any(),
+              "Cancellation while updating a copy restores replaced app files and preserves existing settings");
     }
 }

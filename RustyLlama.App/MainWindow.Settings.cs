@@ -88,7 +88,7 @@ public partial class MainWindow
             var runtime = TextRuntimeBox.Text.Trim();
             if (runtime.Length > 0 && (!Path.IsPathFullyQualified(runtime) || !File.Exists(runtime) || !runtime.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("Select an existing text runtime executable, or leave it blank until installed.");
             p.TextRuntime = runtime;
-            if (app.Save()) { DetailText.Text = "Settings saved."; UpdateModelPrompt(); }
+            if (app.Save()) { DetailText.Text = SettingsSaveStatus.Text = "Settings saved."; UpdateModelPrompt(); }
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Settings"); }
     }

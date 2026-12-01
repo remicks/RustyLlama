@@ -33,6 +33,7 @@
     </StackPanel></ScrollViewer>
     <StackPanel Grid.Row="2" VerticalAlignment="Bottom" Margin="0,12,0,0">
      <Border Height="1" Background="{DynamicResource SubtleBorderBrush}" Margin="4,0,4,12"/>
+     <Button x:Name="EnterSidebarButton" Click="EnterSidebarClick" Style="{StaticResource NavButton}" ToolTip="Dock RustyLlama to the edge of the screen as a narrow, always-on-top panel."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE145;"/><TextBlock Text="Sidebar mode"/></StackPanel></Button>
      <Button x:Name="GamingButton" Click="GamingClick" Style="{StaticResource NavButton}" ToolTip="Stop the owned model and pause all model starts until you turn Gaming mode off."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE7FC;"/><TextBlock x:Name="GamingLabel" Text="Gaming mode: Off"/></StackPanel></Button>
      <Button Click="ExitClick" Style="{StaticResource NavButton}" ToolTip="Stop the model owned by RustyLlama and close the app."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE7E8;"/><TextBlock Text="Exit and stop model" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Button>
      <TextBlock x:Name="VersionLabel" Text="RustyLlama" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="12,10,0,0" ToolTip="Local chat stays on this PC. Private by design."/>
@@ -46,7 +47,6 @@
      <TextBlock x:Name="PageTitle" Text="Local chat" FontSize="25" FontWeight="SemiBold" FontFamily="{DynamicResource HeadingFontFamily}"/>
      <TextBlock x:Name="PageSubtitle" Text="A dedicated space for your local coding assistant." Foreground="{DynamicResource MutedBrush}" Margin="0,5,0,0"/>
     </StackPanel>
-    <Button x:Name="EnterSidebarButton" Content="Sidebar mode" Click="EnterSidebarClick" HorizontalAlignment="Right" VerticalAlignment="Top" ToolTip="Dock RustyLlama to the edge of the screen as a narrow, always-on-top panel."/>
    </Grid>
    <DockPanel x:Name="SidebarBar" Margin="0,0,0,10" Visibility="Collapsed" LastChildFill="True">
     <Button Content="Full window" Click="LeaveSidebarClick" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="Return to the normal window."/>
@@ -126,7 +126,9 @@
       <TextBlock x:Name="AppearanceStatus" Foreground="{DynamicResource AccentTextBrush}" FontSize="12" Margin="0,0,0,28"/>
      </StackPanel>
     </ScrollViewer>
-    <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+    <Grid x:Name="SettingsPage" Visibility="Collapsed">
+     <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto">
      <StackPanel Margin="0,0,12,16">
       <TextBlock Text="Startup and window behavior" Style="{StaticResource HeadingText}" Margin="0,0,0,18"/>
       <TextBlock Text="First-run setup" Style="{StaticResource HeadingText}" Margin="0,0,0,10"/>
@@ -179,9 +181,15 @@
       <TextBlock Text="Model download folder"/>
       <DockPanel Margin="0,6,0,14"><Button Content="Browse" Click="BrowseDownloadFolderClick" DockPanel.Dock="Right" Margin="8,0,0,0"/><TextBox x:Name="DownloadFolderBox"/></DockPanel>
       <TextBlock Text="One left-click on the tray icon shows or hides the window. Right-click opens the tray menu. Exiting stops the model owned by RustyLlama and cancels any download. Startup settings take effect the next time the app opens." Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,18"/>
-      <Button Content="Save settings" Click="SaveSettingsClick" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left"/>
      </StackPanel>
-    </ScrollViewer>
+     </ScrollViewer>
+     <Border x:Name="SettingsSaveFooter" Grid.Row="1" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="0,1,0,0" Background="{DynamicResource SurfaceBrush}" Padding="0,12,0,0" Margin="0,10,0,0">
+      <StackPanel>
+       <Button x:Name="SaveSettingsButton" Content="Save settings" Click="SaveSettingsClick" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left"/>
+       <TextBlock x:Name="SettingsSaveStatus" Text="Save startup, window, runtime and download preferences." Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"/>
+      </StackPanel>
+     </Border>
+    </Grid>
     <ScrollViewer x:Name="DownloadsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
      <StackPanel Margin="0,0,12,16">
       <TextBlock Text="Verified model catalog" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>

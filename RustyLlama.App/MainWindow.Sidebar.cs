@@ -46,7 +46,7 @@ public partial class MainWindow
     private void ApplySidebarClick(object sender, RoutedEventArgs e)
     {
         ReadSidebarSettings();
-        if (app.Save()) { dock?.Configure(SidebarOptions.From(app.Settings)); if (!app.Settings.SidebarEnabled) SidebarStatus.Text = "Saved. Choose Sidebar mode at the top of the window to dock it."; }
+        if (app.Save()) { dock?.Configure(SidebarOptions.From(app.Settings)); if (!app.Settings.SidebarEnabled) SidebarStatus.Text = "Saved. Choose Sidebar mode in the navigation or tray menu to dock it."; }
     }
     private void EnterSidebarClick(object sender, RoutedEventArgs e) => SetSidebar(true);
     private void LeaveSidebarClick(object sender, RoutedEventArgs e) => SetSidebar(false);

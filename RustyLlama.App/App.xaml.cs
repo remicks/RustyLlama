@@ -64,6 +64,7 @@ public partial class App : Application
             var overlayItem = Item("Usage overlay", ToggleOverlay);
             Item("Quick chat bar", OpenChatBar);
             trayMenu.Items.Add(new Separator());
+            Item("Check for updates", async () => await Window.CheckForUpdatesFromTrayAsync());
             Item("Exit and stop model", async () => await ExitAsync());
             tray = new Forms.NotifyIcon { Text = "RustyLlama · Stopped", Icon = System.Drawing.SystemIcons.Application, Visible = true };
             tray.MouseUp += (_, args) => {

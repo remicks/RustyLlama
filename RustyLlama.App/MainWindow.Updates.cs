@@ -14,8 +14,14 @@ public partial class MainWindow
     private void CopyReleasesLinkClick(object sender, RoutedEventArgs e) => CopyLink(availableUpdate?.Page.ToString() ?? UpdateService.ReleasesPage);
     private async void CheckUpdatesClick(object sender, RoutedEventArgs e)
     {
-        if (updateTask is { IsCompleted: false }) return;
-        updateTask = RunUpdateActionAsync(false); await updateTask;
+        await CheckForUpdatesAsync();
+    }
+    private Task CheckForUpdatesAsync() => updateTask is { IsCompleted: false } ? updateTask : updateTask = RunUpdateActionAsync(false);
+    internal async Task CheckForUpdatesFromTrayAsync()
+    {
+        Reveal();
+        await NavigateAsync("Updates");
+        await CheckForUpdatesAsync();
     }
     private async void StageUpdateClick(object sender, RoutedEventArgs e)
     {

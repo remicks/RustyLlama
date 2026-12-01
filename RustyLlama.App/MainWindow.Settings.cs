@@ -139,7 +139,8 @@ public partial class MainWindow
                 if (offer.Kind is "SDXL" or "FLUX2") { image.Family = offer.Kind == "SDXL" ? "SDXL" : "FLUX.2 Klein 4B"; image.Model = path; }
                 if (offer.Kind == "Encoder") image.Encoder = path;
                 if (offer.Kind == "VAE") image.Vae = path;
-                app.Save(); LoadImageEditor(); DownloadStatus.Text = "Verified image model/component saved. Review setup on Images; nothing was started."; return;
+                app.Save(); LoadImageEditor();
+                DownloadStatus.Text = "Verified image model/component saved." + (File.Exists(image.Executable) ? " Review setup on Images; nothing was started." : " Next, open Images and press Install image runtime — images need it to run."); return;
             }
             var existing = app.Settings.Profiles.FirstOrDefault(p => string.Equals(p.Model, path, StringComparison.OrdinalIgnoreCase));
             if (existing is not null) { RefreshModels(existing.Id); DownloadStatus.Text = "Verified. The existing model profile was selected."; return; }

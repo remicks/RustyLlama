@@ -209,15 +209,22 @@
     <ScrollViewer x:Name="ImagesPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
      <StackPanel Margin="0,0,12,12">
       <TextBlock Text="Local image studio" Style="{StaticResource HeadingText}"/>
-      <TextBlock Text="Use a current stable-diffusion.cpp Windows Vulkan runtime. This app stops its owned text model before image generation, then releases the image runtime afterward. Other apps' models are unaffected. No image server or browser is opened." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,14"/>
-      <Button Content="Copy official image-runtime releases link" Click="CopyImageRuntimeLinkClick" HorizontalAlignment="Left"/>
-      <TextBlock Text="Image runtime (sd-cli.exe)" Margin="0,12,0,4"/>
-      <DockPanel><Button Content="Browse" DockPanel.Dock="Right" Click="BrowseImageRuntimeClick"/><TextBox x:Name="ImageRuntimeBox"/></DockPanel>
+      <TextBlock Text="Images are made by the stable-diffusion.cpp runtime. This app stops its owned text model before image generation, then releases the image runtime afterward. Other apps' models are unaffected. No image server or browser is opened." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,14"/>
+      <Border x:Name="ImageRuntimeBanner" Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource AccentTextBrush}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,12" Visibility="Collapsed">
+       <StackPanel>
+        <TextBlock Text="No image runtime installed yet" FontWeight="SemiBold"/>
+        <TextBlock x:Name="ImageRuntimeBannerText" Text="Install the official stable-diffusion.cpp build for your graphics card. It is checked against a pinned SHA-256 hash before use." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,10"/>
+        <StackPanel Orientation="Horizontal"><Button x:Name="InstallImageRuntimeButton" Content="Install image runtime" Click="InstallImageRuntimeClick" Style="{StaticResource PrimaryButton}"/><Button Content="Copy official releases link" Click="CopyImageRuntimeLinkClick"/></StackPanel>
+        <ProgressBar x:Name="ImageRuntimeProgress" Height="6" Maximum="100" Margin="0,10,0,0" Visibility="Collapsed"/>
+       </StackPanel>
+      </Border>
+      <TextBlock Text="Image runtime (sd-cli.exe)" Margin="0,0,0,4"/>
+      <DockPanel><Button Content="Browse" DockPanel.Dock="Right" Click="BrowseImageRuntimeClick"/><Button x:Name="ReinstallImageRuntimeButton" Content="Install / repair" DockPanel.Dock="Right" Click="InstallImageRuntimeClick" ToolTip="Download and verify the official runtime for the chosen compute (Vulkan or CPU)."/><TextBox x:Name="ImageRuntimeBox" TextChanged="ImageRuntimeChanged"/></DockPanel>
       <TextBlock Text="Image family" Margin="0,12,0,4"/><ComboBox x:Name="ImageFamilyPicker"/>
       <TextBlock Text="Image checkpoint / diffusion weights"/><DockPanel><Button Content="Browse" DockPanel.Dock="Right" Click="BrowseImageModelClick"/><TextBox x:Name="ImageModelBox"/></DockPanel>
       <TextBlock Text="FLUX.2 Klein only: Qwen3 4B text encoder" Margin="0,12,0,4"/><DockPanel><Button Content="Browse" DockPanel.Dock="Right" Click="BrowseImageEncoderClick"/><TextBox x:Name="ImageEncoderBox"/></DockPanel>
       <TextBlock Text="FLUX.2 Klein only: compatible VAE" Margin="0,12,0,4"/><DockPanel><Button Content="Browse" DockPanel.Dock="Right" Click="BrowseImageVaeClick"/><TextBox x:Name="ImageVaeBox"/></DockPanel>
-      <TextBlock Text="Compute" Margin="0,12,0,4"/><ComboBox x:Name="ImageBackendPicker"/>
+      <TextBlock Text="Compute" Margin="0,12,0,4"/><ComboBox x:Name="ImageBackendPicker" SelectionChanged="ImageBackendChanged"/>
       <Button Content="Save image setup" Click="SaveImageSetupClick" HorizontalAlignment="Left" Margin="0,0,0,16"/>
       <TextBlock Text="Prompt"/><TextBox x:Name="ImagePromptBox" AcceptsReturn="True" TextWrapping="Wrap" Height="110" MaxLength="4000" Margin="0,6,0,10"/>
       <Button x:Name="RefineImagePromptButton" Content="Refine prompt with running LLM" Click="RefineImagePromptClick" HorizontalAlignment="Left"/>

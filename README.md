@@ -1,6 +1,6 @@
 # RustyLlama
 
-Version **0.1.13** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **0.1.14** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
 ## Install
 
@@ -40,6 +40,8 @@ Image downloads include SDXL Base 1.0's single safetensors checkpoint and the th
 Large catalog downloads (64 MiB and above) automatically use up to four concurrent byte-range connections when the source supports them. Hosts that ignore the initial range request use a single connection without downloading the response twice. Download status shows measured MB/s and estimated time remaining. All parallel parts must match their requested offsets and the pinned total size; the assembled file receives full SHA-256 and format verification before it is added. That final verification reads the model from disk and may take a little time after transfer reaches 100%. Cancellation still removes temporary downloads; cross-session resume is not implemented. Actual speed gains depend on the source, connection and disk.
 
 ## Image studio
+
+Images need the stable-diffusion.cpp runtime as well as an image model. If none is set, the Images page shows **Install image runtime**, which downloads the official build for the chosen compute (Vulkan 31 MB or CPU 19 MB), checks it against a pinned SHA-256 hash and sets it up; **Generate image** offers the same install if the runtime is missing, and **Install / repair** next to the runtime path reinstalls it.
 
 Install a current trusted **stable-diffusion.cpp** Windows Vulkan runtime from [official releases](https://github.com/leejet/stable-diffusion.cpp/releases), keeping its accompanying DLLs. Select sd-cli.exe on Images and save setup. The integration was checked against release `master-1163-0915ceb`; older versions may lack required flags.
 

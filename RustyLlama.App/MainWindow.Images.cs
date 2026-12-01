@@ -17,6 +17,7 @@ public partial class MainWindow
         ImageRuntimeBox.Text = p.Executable; ImageModelBox.Text = p.Model; ImageEncoderBox.Text = p.Encoder; ImageVaeBox.Text = p.Vae;
         ImageFamilyPicker.ItemsSource = new[] { "SDXL", "FLUX.2 Klein 4B" }; ImageFamilyPicker.SelectedItem = p.Family;
         ImageBackendPicker.ItemsSource = new[] { "Vulkan", "CPU" }; ImageBackendPicker.SelectedItem = p.Backend;
+        RefreshImageRuntimeBanner();
     }
     private void SaveImageSetupClick(object sender, RoutedEventArgs e) { SaveImageSetup(); ImageStatus.Text = "Image setup saved. Nothing was loaded."; }
     private void SaveImageSetup()
@@ -51,6 +52,7 @@ public partial class MainWindow
     {
         try
         {
+            if (!await EnsureImageRuntimeAsync()) return;
             SaveImageSetup(); var profile = app.Settings.Image; profile.Validate();
             if (!int.TryParse(ImageWidthBox.Text, out var width) || !int.TryParse(ImageHeightBox.Text, out var height) || !int.TryParse(ImageStepsBox.Text, out var steps) || !int.TryParse(ImageSeedBox.Text, out var seed)) throw new ArgumentException("Dimensions, steps and seed must be whole numbers.");
             var request = new ImageRequest(ImagePromptBox.Text.Trim(), width, height, steps, seed); request.Validate();

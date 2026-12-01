@@ -93,7 +93,13 @@ public partial class MainWindow
             await NavigateAsync("Downloads"); CatalogFilter.SelectedIndex = 1;
             if (CatalogPicker.Items.Count < 4 || CatalogLicense.IsChecked == true) throw new InvalidOperationException("Image catalog filter or license acknowledgement failed.");
             await NavigateAsync("Images");
+            ImageRuntimeBox.Text = ""; ImageBackendPicker.SelectedItem = "Vulkan";
+            if (ImageRuntimeBanner.Visibility != Visibility.Visible || !((string)InstallImageRuntimeButton.Content).Contains("Vulkan")) throw new InvalidOperationException("Missing image runtime banner not shown.");
+            ImageBackendPicker.SelectedItem = "CPU";
+            if (!((string)InstallImageRuntimeButton.Content).Contains("CPU, 19 MB")) throw new InvalidOperationException("Install button does not follow the chosen compute: " + InstallImageRuntimeButton.Content);
+            SaveUiSnapshot("images-runtime-banner.png", (FrameworkElement)ImagesPage.Content);
             ImageRuntimeBox.Text = exe; ImageModelBox.Text = model; ImageBackendPicker.SelectedItem = "CPU"; ImageFamilyPicker.SelectedItem = "SDXL";
+            if (ImageRuntimeBanner.Visibility != Visibility.Collapsed) throw new InvalidOperationException("Image runtime banner stayed visible with a runtime set.");
             ImagePromptBox.Text = "UI fixture image"; ImageStepsBox.Text = "1";
             await GenerateImageUiAsync();
             if (ImagePreview.Source is null || gallery.Count != 1 || !SaveImageButton.IsEnabled || app.Server.ImageBusy) throw new InvalidOperationException("Image preview/gallery or cleanup failed: " + ImageStatus.Text);

@@ -49,7 +49,7 @@ public partial class MainWindow
     internal bool CloudSelected => !app.Settings.ChatModelKey.Equals("local", StringComparison.OrdinalIgnoreCase);
     internal CloudModel? SelectedCloudModel => CloudSelected ? CloudCatalog.Find(app.Settings.ChatModelKey, OpenAIModelsFromSettings()) : null;
     private IEnumerable<CloudModel> OpenAIModelsFromSettings() => CloudCatalog.OpenAIFromListing(app.Settings.OpenAIModels);
-    internal string ChatModelLabel => SelectedCloudModel?.Label ?? (app.Server.ActiveProfile?.Name is { Length: > 0 } name ? name : "Local assistant");
+    internal string ChatModelLabel => SelectedCloudModel?.Label ?? (LocalModelName is { Length: > 0 } name ? name : "Local assistant");
     /// <summary>The backend for the chosen model, or null with a reason the chat can't send yet.</summary>
     internal IChatBackend? CurrentBackend(out string problem)
     {

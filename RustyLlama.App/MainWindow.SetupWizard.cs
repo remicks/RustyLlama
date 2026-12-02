@@ -51,7 +51,7 @@ public partial class MainWindow
         LoadWindowPreferences(); RefreshModels(p.SelectedId);
         if (c.DownloadModel is { } offer)
         {
-            await NavigateAsync("Downloads");
+            await OpenAddModelsAsync(cloud: false);
             CatalogFilter.SelectedIndex = 0; CatalogPicker.SelectedItem = offer; CatalogLicense.IsChecked = c.ModelLicenseReviewed;
             if (c.ModelLicenseReviewed && activeDownload is not { IsCompleted: false })
             { downloadCancellation = new CancellationTokenSource(); activeDownload = DownloadAndAddAsync(offer, downloadCancellation.Token); }

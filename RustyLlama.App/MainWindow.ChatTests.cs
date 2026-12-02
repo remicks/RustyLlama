@@ -58,12 +58,14 @@ public partial class MainWindow
             await Wait(() => Task.FromResult(Clipboard.ContainsText() && Clipboard.GetText() == "Simulated streamed response."), "per-message copy");
             // v0.2.0 chat: model picker with cloud models once a key exists (a fake key; nothing is sent to any cloud API here).
             RefreshChatModels();
-            if (ChatModelPicker.Items.Count != 2 || CloudSelected) throw new InvalidOperationException("Without keys the picker should offer the local model and Add a cloud model.");
+            if (ChatModelPicker.Items.Count != 4 || CloudSelected || ((ChatModelChoice)ChatModelPicker.Items[0]).Label != "ON THIS PC" || !((ChatModelChoice)ChatModelPicker.Items[0]).IsHeader) throw new InvalidOperationException("Without keys the picker should offer On this PC, the local model, a Cloud header and Connect a cloud model.");
             CloudKeys.Set(CloudProvider.Anthropic, "sk-ant-api03-UITESTUITESTUITESTUITEST");
             RefreshChatModels(); SelectChatModel("anthropic:claude-sonnet-5-5"); await ChatModelSwitchedAsync();
-            if (!CloudSelected || CurrentBackend(out _) is not AnthropicChatBackend || !ChatPrivacyText.Text.Contains("Anthropic") || ChatModelPicker.Items.Count != 5 || ChatModelLabel != "Claude Sonnet 5.5")
-                throw new InvalidOperationException("Choosing a Claude model did not apply: " + ChatPrivacyText.Text);
+            if (!CloudSelected || CurrentBackend(out _) is not AnthropicChatBackend || !ChatPrivacyText.Text.Contains("Anthropic") || ChatModelPicker.Items.Count != 7 || ChatModelLabel != "Claude Sonnet 5.5" || ((ChatModelChoice)ChatModelPicker.Items[2]).Label != "☁ CLOUD · CLAUDE (sent to Anthropic)"
+                || CloudChatBadge.Visibility != Visibility.Visible || !CloudChatText.Text.Contains("Claude Sonnet 5.5 · cloud") || !StatusText.Text.StartsWith("Local model: "))
+                throw new InvalidOperationException($"Choosing a Claude model did not apply: {ChatPrivacyText.Text} | items {ChatModelPicker.Items.Count} | label {ChatModelLabel} | header {ChatModelPicker.Items[2]} | badge {CloudChatBadge.Visibility} {CloudChatText.Text} | status {StatusText.Text}");
             await Wait(() => Js("document.body.dataset.style.length>0 && ready"), "chat ready with a cloud model");
+            SaveUiSnapshot("chat-cloud.png");
             SelectChatModel("local"); await ChatModelSwitchedAsync(); CloudKeys.Remove(CloudProvider.Anthropic); RefreshChatModels();
             if (CloudSelected || !ChatPrivacyText.Text.Contains("Stays on this PC")) throw new InvalidOperationException("Switching back to the local model failed.");
             // Attachments: a text file goes to the local model; an image is refused with a pointer to cloud models.
@@ -157,7 +159,24 @@ public partial class MainWindow
             if (!app.Server.GamingMode || app.Server.IsReady || StartButton.IsEnabled || !app.Store.Load().GamingMode) throw new InvalidOperationException("Gaming mode UI/persistence failed.");
             await ToggleGamingModeAsync(false);
             if (app.Server.IsReady) throw new InvalidOperationException("Disabling Gaming mode started a model.");
-            await NavigateAsync("Downloads"); CatalogFilter.SelectedIndex = 1;
+            // While stopped, the chat's local entry names the model selected in the status card, not the last one that ran.
+            RefreshChatModels();
+            if (LocalModelName != Selected?.Name || ((ChatModelChoice)ChatModelPicker.Items[1]).Label != "🖥 " + Selected?.Name) throw new InvalidOperationException("The stopped local model entry does not follow the selected model: " + ((ChatModelChoice)ChatModelPicker.Items[1]).Label);
+            if (CloudChatBadge.Visibility == Visibility.Visible || StatusText.Text.StartsWith("Local model")) throw new InvalidOperationException("The cloud badge showed for the local model.");
+            // Default window size: the nav list fits without scrolling and the chat toolbar is one row with a one-line privacy note.
+            await NavigateAsync("Chat"); WindowState = WindowState.Normal; Width = 1120; Height = 780; UpdateLayout(); await Task.Delay(100); UpdateLayout();
+            if (NavScroll.ScrollableHeight > 0.5) throw new InvalidOperationException("The navigation list overflows at the default window size: " + NavScroll.ScrollableHeight);
+            if (ChatToolbar.ActualHeight > 50 || ChatPrivacyText.ActualHeight > 24 || Math.Abs(HistoryToggle.ActualHeight - ChatModelPicker.ActualHeight) > 1)
+                throw new InvalidOperationException($"Chat toolbar layout is off: row {ChatToolbar.ActualHeight}, note {ChatPrivacyText.ActualHeight}, button {HistoryToggle.ActualHeight} vs picker {ChatModelPicker.ActualHeight}");
+            SaveUiSnapshot("chat-toolbar.png");
+            await OpenAddModelsAsync(cloud: false);
+            if (PageTitle.Text != "Add models" || CloudTabShown || LocalModelsPanel.Visibility != Visibility.Visible) throw new InvalidOperationException("Add models did not open on the local downloads tab.");
+            SaveUiSnapshot("add-models-local.png");
+            await NavigateAsync("Chat"); ChatModelPicker.SelectedItem = ChatModelPicker.Items.OfType<ChatModelChoice>().Single(c => c.Key == AddCloudKey); await Task.Delay(100);
+            if (currentPage != "Downloads" || !CloudTabShown || CloudSelected || !CloudModelsAvailable.Text.StartsWith("None connected")) throw new InvalidOperationException("Connect a cloud model did not open the cloud tab.");
+            SaveUiSnapshot("add-models-cloud.png");
+            CloudModelsTabClick(this, new RoutedEventArgs()); LocalModelsTabClick(this, new RoutedEventArgs());
+            CatalogFilter.SelectedIndex = 1;
             if (CatalogPicker.Items.Count < 4 || CatalogLicense.IsChecked == true) throw new InvalidOperationException("Image catalog filter or license acknowledgement failed.");
             await NavigateAsync("Images");
             ImageRuntimeBox.Text = ""; ImageBackendPicker.SelectedItem = "Vulkan";

@@ -1,46 +1,98 @@
 using System.Net.Http;
+using System.Windows.Data;
 namespace RustyLlama;
 
 public partial class MainWindow
 {
-    private sealed record ChatModelChoice(string Key, string Label) { public override string ToString() => Label; }
+    private sealed record ChatModelChoice(string Key, string Label, bool IsHeader = false) { public override string ToString() => Label; }
     private const string AddCloudKey = "add-cloud";
     private bool loadingChatModels;
-    /// <summary>Local model first, then cloud models for providers with a saved key, then "Add a cloud model…".</summary>
+    /// <summary>The local model chat would use: the running one while it runs, otherwise the one selected in the status card.</summary>
+    internal string? LocalModelName => (app.Server.State is "Ready" or "Starting" ? app.Server.ActiveProfile : null)?.Name ?? Selected?.Name;
+    /// <summary>Grouped list: "On this PC" (the local model), then a ☁ section per connected provider, then "Connect a cloud model…".</summary>
     internal void RefreshChatModels()
     {
         loadingChatModels = true;
         try
         {
-            var choices = new List<ChatModelChoice> { new("local", "🖥 Local · " + (app.Server.ActiveProfile?.Name ?? Selected?.Name ?? "no model yet")) };
+            var choices = new List<ChatModelChoice> { new("", "ON THIS PC", true), new("local", "🖥 " + (LocalModelName ?? "No local model yet")) };
             var keys = CloudKeys;
-            if (keys.Has(CloudProvider.Anthropic)) choices.AddRange(CloudCatalog.Claude.Select(m => new ChatModelChoice(m.Key, m.ToString())));
+            if (keys.Has(CloudProvider.Anthropic))
+            {
+                choices.Add(new("", "☁ CLOUD · CLAUDE (sent to Anthropic)", true));
+                choices.AddRange(CloudCatalog.Claude.Select(m => new ChatModelChoice(m.Key, m.ToString())));
+            }
             if (keys.Has(CloudProvider.OpenAI))
             {
+                choices.Add(new("", "☁ CLOUD · OPENAI (sent to OpenAI)", true));
                 var listed = OpenAIModelsFromSettings().ToList();
                 choices.AddRange((listed.Count > 0 ? listed : CloudCatalog.OpenAIKnown.ToList()).Select(m => new ChatModelChoice(m.Key, m.ToString())));
             }
-            choices.Add(new(AddCloudKey, "＋ Add a cloud model…"));
+            if (!keys.Has(CloudProvider.Anthropic) && !keys.Has(CloudProvider.OpenAI)) choices.Add(new("", "☁ CLOUD", true));
+            choices.Add(new(AddCloudKey, "＋ Connect a cloud model…"));
+            ChatModelPicker.ItemContainerStyle ??= HeaderAwareItemStyle();
             ChatModelPicker.ItemsSource = choices;
-            ChatModelPicker.SelectedItem = choices.FirstOrDefault(c => c.Key.Equals(app.Settings.ChatModelKey, StringComparison.OrdinalIgnoreCase)) ?? choices[0];
+            ChatModelPicker.SelectedItem = choices.FirstOrDefault(c => !c.IsHeader && c.Key.Equals(app.Settings.ChatModelKey, StringComparison.OrdinalIgnoreCase)) ?? choices[1];
         }
         finally { loadingChatModels = false; }
         UpdateChatPrivacy(); RefreshWebSearchToggle();
     }
+    /// <summary>Section headers in the model list are greyed, small and can't be chosen.</summary>
+    private Style HeaderAwareItemStyle()
+    {
+        var style = new Style(typeof(ComboBoxItem), TryFindResource(typeof(ComboBoxItem)) as Style);
+        var header = new DataTrigger { Binding = new Binding(nameof(ChatModelChoice.IsHeader)), Value = true };
+        header.Setters.Add(new Setter(IsEnabledProperty, false));
+        header.Setters.Add(new Setter(FocusableProperty, false));
+        header.Setters.Add(new Setter(FontSizeProperty, 11.0));
+        header.Setters.Add(new Setter(FontWeightProperty, FontWeights.SemiBold));
+        header.Setters.Add(new Setter(ForegroundProperty, new DynamicResourceExtension("MutedBrush")));
+        header.Setters.Add(new Setter(PaddingProperty, new Thickness(9, 10, 9, 3)));
+        style.Triggers.Add(header);
+        return style;
+    }
     private void UpdateChatPrivacy()
     {
         var cloud = SelectedCloudModel;
-        ChatPrivacyText.Text = cloud is null ? "🔒 Stays on this PC" : "☁ Sent to " + (cloud.Provider == CloudProvider.Anthropic ? "Anthropic" : "OpenAI") + " with your API key";
+        ChatPrivacyText.Text = cloud is null ? "🔒 Stays on this PC · " + (LocalModelName ?? "no local model yet")
+            : "☁ Cloud model · sent to " + (cloud.Provider == CloudProvider.Anthropic ? "Anthropic" : "OpenAI") + " with your API key";
         ChatPrivacyText.SetResourceReference(TextBlock.ForegroundProperty, cloud is null ? "MutedBrush" : "AccentTextBrush");
+        UpdateChatTargetBadge();
+    }
+    /// <summary>With a cloud model chosen, the status card says chat uses it and that Start/Stop are for the local model.</summary>
+    private void UpdateChatTargetBadge()
+    {
+        var cloud = SelectedCloudModel;
+        CloudChatBadge.Visibility = cloud is null ? Visibility.Collapsed : Visibility.Visible;
+        if (cloud is not null) CloudChatText.Text = "☁ Chatting with " + cloud.Label + " · cloud (" + (cloud.Provider == CloudProvider.Anthropic ? "Anthropic" : "OpenAI") + "). Start, Restart and Stop below are for your local model.";
+        StatusText.Text = (cloud is null ? "" : "Local model: ") + app.Server.State + " · " + app.Server.Compute;
     }
     private async void ChatModelChanged(object sender, SelectionChangedEventArgs e)
     {
         if (loadingChatModels || ChatModelPicker.SelectedItem is not ChatModelChoice choice) return;
-        if (choice.Key == AddCloudKey) { RefreshChatModels(); await NavigateAsync("Settings"); CloudSection.BringIntoView(); return; }
+        if (choice.IsHeader) { RefreshChatModels(); return; }
+        if (choice.Key == AddCloudKey) { RefreshChatModels(); await OpenAddModelsAsync(cloud: true); return; }
         if (chatBusy) { RefreshChatModels(); return; }
         SelectChatModel(choice.Key);
         await ChatModelSwitchedAsync();
     }
+    // ---- Add models page: local downloads and cloud connections ----------------------------------
+    internal async Task OpenAddModelsAsync(bool cloud)
+    {
+        ShowAddModelsTab(cloud);
+        await NavigateAsync("Downloads");
+    }
+    private void ShowAddModelsTab(bool cloud)
+    {
+        LocalModelsPanel.Visibility = cloud ? Visibility.Collapsed : Visibility.Visible;
+        CloudModelsPanel.Visibility = cloud ? Visibility.Visible : Visibility.Collapsed;
+        LocalModelsTab.Style = (Style)FindResource(cloud ? typeof(Button) : "PrimaryButton");
+        CloudModelsTab.Style = (Style)FindResource(cloud ? "PrimaryButton" : typeof(Button));
+    }
+    internal bool CloudTabShown => CloudModelsPanel.Visibility == Visibility.Visible;
+    private void LocalModelsTabClick(object sender, RoutedEventArgs e) => ShowAddModelsTab(false);
+    private void CloudModelsTabClick(object sender, RoutedEventArgs e) => ShowAddModelsTab(true);
+    private async void ConnectCloudClick(object sender, RoutedEventArgs e) => await OpenAddModelsAsync(cloud: true);
     /// <summary>Makes <paramref name="key"/> the chat model (saved), without UI side effects beyond the picker.</summary>
     internal void SelectChatModel(string key)
     {
@@ -101,6 +153,13 @@ public partial class MainWindow
         string State(CloudProvider p) => keys.Get(p) is { } k ? "Key saved (ends in …" + k[^4..] + ")" : "No key saved";
         AnthropicKeyStatus.Text = State(CloudProvider.Anthropic); OpenAIKeyStatus.Text = State(CloudProvider.OpenAI);
         SaveHistorySwitch.IsChecked = app.Settings.SaveChatHistory;
+        var connected = new List<string>();
+        if (keys.Has(CloudProvider.Anthropic)) connected.AddRange(CloudCatalog.Claude.Select(m => m.Label));
+        if (keys.Has(CloudProvider.OpenAI)) { var listed = OpenAIModelsFromSettings().ToList(); connected.AddRange((listed.Count > 0 ? listed : CloudCatalog.OpenAIKnown.ToList()).Select(m => m.Label)); }
+        var summary = connected.Count == 0 ? "None connected yet. Add a Claude or OpenAI API key to use cloud models in chat."
+            : connected.Count + " connected: " + string.Join(", ", connected.Take(8)) + (connected.Count > 8 ? " and " + (connected.Count - 8) + " more" : "") + ".";
+        CloudModelsAvailable.Text = connected.Count == 0 ? summary : "Available in chat — " + summary;
+        YourCloudModelsText.Text = summary;
         RefreshChatModels(); RefreshChatProjects();
     }
     private void SaveAnthropicKeyClick(object sender, RoutedEventArgs e) => SaveKey(CloudProvider.Anthropic, AnthropicKeyBox);
@@ -128,7 +187,7 @@ public partial class MainWindow
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             var models = await OpenAIChatBackend.ListModelsAsync(key, timeout.Token);
             app.Settings.OpenAIModels = models.Select(m => m.Id).ToList(); app.Save();
-            CloudStatus.Text = models.Count + " OpenAI chat models available."; RefreshChatModels();
+            LoadCloudSettings(); CloudStatus.Text = models.Count + " OpenAI chat models available.";
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or HttpRequestException) { CloudStatus.Text = ex is OperationCanceledException ? "OpenAI didn't answer in time." : ex.Message; }
     }
@@ -139,6 +198,6 @@ public partial class MainWindow
     {
         if (MessageBox.Show(this, "Delete all saved chats and their attached files from this PC? This can't be undone.", "Delete all chats", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         var count = Conversations.DeleteAll(); conversation = null; RefreshHistoryList();
-        CloudStatus.Text = count + " saved chats deleted.";
+        ChatsStatus.Text = count + " saved chats deleted.";
     }
 }

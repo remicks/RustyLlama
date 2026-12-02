@@ -1,9 +1,8 @@
-# RustyLlama v0.2.1
+# RustyLlama v0.2.2
 
-- **Projects:** group chats under a project with its own instructions and reference files. Pick the project in the chat toolbar, or start a new chat in it from the Projects page.
-- **Memory:** keep short facts every model should know about you, on a new Memory page. A Remember button under each chat message copies it there to edit and save.
-- **Web search:** a 🌐 Web toggle lets Claude and OpenAI models search the web while answering, with sources listed after the reply and the number of searches shown.
+- **Add models:** the Get models page is now **Add models**, with two tabs: **Download a local model** (the verified catalog, unchanged) and **Connect a cloud model**, where you add, remove and check your Claude and OpenAI API keys and see which models they unlock. Settings keeps a shortcut there, and **Your models** lists the connected cloud models.
+- **Clearer cloud models:** the chat Model list is grouped into **On this PC**, **☁ Cloud · Claude** and **☁ Cloud · OpenAI**. When a cloud model is chosen, the status card at the top says which one chat is using and that Start, Restart and Stop are for your local model.
+- **Tidier chat toolbar:** Chats, New chat, Model, Web and Project sit in one even row, with the privacy note on its own line underneath instead of wrapping one word per line.
+- **Fixes:** the Local entry in the chat Model list now names the model selected at the top while nothing is running, instead of the last model that ran. The left menu fits at the normal window height again, so Performance and Logs are no longer cut off. API key boxes now match the app theme.
 
-Memory is off until you turn it on, and nothing is remembered without you pressing Remember. Projects, memories and attached files stay on your PC and are sent only as part of a chat with a ☁ cloud model. Web search is billed by Anthropic or OpenAI per search, on top of tokens, and isn't available for local models.
-
-Validation: all application checks and the isolated WPF/WebView UI tests passed locally, including creating projects and chatting in them, saving memories and the Remember action, and the web search toggle. The tests use fake keys and do not call any cloud API, so live web searches were not exercised. GitHub Actions repeats the complete checks before publishing this release.
+Validation: all application checks and the isolated WPF/WebView UI tests passed locally, including the grouped model list, the cloud status badge, the Add models tabs and the toolbar and menu layout at the default window size. The tests use fake keys and do not call any cloud API. GitHub Actions repeats the complete checks before publishing this release.

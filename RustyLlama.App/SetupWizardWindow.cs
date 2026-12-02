@@ -20,7 +20,7 @@ internal sealed class SetupWizardWindow : Window
         ("Welcome", "Welcome to RustyLlama", "RustyLlama runs AI models on this PC. Nothing you type leaves your computer. This short setup picks a look, installs the runtime that runs models, and gets you a first model. You can change everything later in Settings."),
         ("Appearance", "Make it yours", "Pick a theme, font and chat style. The window previews your choices as you go."),
         ("Runtimes", "Install a runtime", "A runtime is the program that actually runs models. RustyLlama downloads the official build from GitHub and checks it against a pinned SHA-256 hash before using it."),
-        ("Model", "Choose a first model", "Pick a model to download now, use a GGUF file you already have, or skip and do this later from Get models."),
+        ("Model", "Choose a first model", "Pick a model to download now, use a GGUF file you already have, or skip and do this later from Add models."),
         ("Behavior", "How RustyLlama runs", "Choose how the app starts and where it lives while you work."),
         ("Finish", "Ready to go", "Review your choices. Nothing is saved until you press Finish."),
     ];
@@ -184,10 +184,10 @@ internal sealed class SetupWizardWindow : Window
                 var picker = new OpenFileDialog { Filter = "GGUF model (*.gguf)|*.gguf", CheckFileExists = true };
                 if (picker.ShowDialog(this) == true) { existingModel = picker.FileName; modelNote.Text = "Will add: " + existingModel; } else models.SelectedIndex = 0;
             }
-            else { existingModel = null; modelNote.Text = SelectedOffer() is { } o ? o.Summary : "You can download models any time from Get models."; }
+            else { existingModel = null; modelNote.Text = SelectedOffer() is { } o ? o.Summary : "You can download models any time from Add models."; }
         };
         panel.Children.Add(models); panel.Children.Add(copy); panel.Children.Add(licenseReviewed); panel.Children.Add(modelNote);
-        panel.Children.Add(Note("Downloads start after Finish and continue in Get models, verified against pinned SHA-256 hashes. Start with a smaller model at 4K context if you're unsure."));
+        panel.Children.Add(Note("Downloads start after Finish and continue in Add models, verified against pinned SHA-256 hashes. Start with a smaller model at 4K context if you're unsure."));
         return new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
     private ModelOffer? SelectedOffer() => models.SelectedIndex > 0 && models.SelectedIndex < models.Items.Count - 1 ? ModelCatalog.Offers.Where(o => o.Kind == "Text").ElementAt(models.SelectedIndex - 1) : null;
@@ -215,7 +215,7 @@ internal sealed class SetupWizardWindow : Window
         Row("Chat style", MainWindow.ChatStyles.First(s => s.Key == choices.ChatStyle).Label);
         Row("Text runtime", choices.TextRuntime ?? (File.Exists(app.Settings.TextRuntime) ? "Current: " + app.Settings.TextRuntime : SelectedText() is { } t ? t.Title + " (not installed yet — press Back to install, or do it later)" : "Not set"));
         Row("Image runtime", choices.ImageRuntime ?? "Not set");
-        Row("First model", choices.DownloadModel is { } m ? m.Name + (choices.ModelLicenseReviewed ? " — download starts after Finish" : " — opens in Get models for license review") : choices.ExistingModel ?? "Skip for now");
+        Row("First model", choices.DownloadModel is { } m ? m.Name + (choices.ModelLicenseReviewed ? " — download starts after Finish" : " — opens in Add models for license review") : choices.ExistingModel ?? "Skip for now");
         Row("Startup", (choices.StartWithWindows ? "With Windows" : "Manually") + (choices.StartInTray ? ", in the tray" : ""));
         Row("Window", (choices.CloseToTray ? "Close to tray" : "Close exits") + (choices.ShowInTaskbar ? ", taskbar button" : ", tray only"));
         Row("Updates", choices.CheckUpdates ? "Check daily" : "Only when I ask");

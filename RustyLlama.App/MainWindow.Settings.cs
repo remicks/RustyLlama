@@ -66,7 +66,7 @@ public partial class MainWindow
         if (logTimer is null) return;
         if (IsVisible && currentPage == "Logs") logTimer.Start(); else logTimer.Stop();
     }
-    private async void DownloadsClick(object sender, RoutedEventArgs e) => await NavigateAsync("Downloads");
+    private async void DownloadsClick(object sender, RoutedEventArgs e) => await OpenAddModelsAsync(cloud: false);
     private async void SettingsClick(object sender, RoutedEventArgs e) => await NavigateAsync("Settings");
     private void SaveSettingsClick(object sender, RoutedEventArgs e)
     {

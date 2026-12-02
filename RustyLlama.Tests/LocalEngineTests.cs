@@ -49,6 +49,19 @@ internal static class LocalEngineTests
             check(await Fails(()=>source.DiscoverAsync("other/test",default)),"Guided model discovery requires an approved publisher");
         }
         var file=Path.Combine(root,"model.gguf");
+        var compatible = (profile with { Engine = LocalEngineKind.LMStudio, Endpoint = "http://127.0.0.1:1234" }).WithCredential("test-private-token");
+        check(!JsonSerializer.Serialize(compatible).Contains("test-private-token") && compatible.Credential == "test-private-token", "Local API credentials use DPAPI and never serialize as plaintext");
+        using (var handler = new Handler((r, _) => {
+            check(r.Headers.Authorization?.Parameter == "test-private-token" && r.RequestUri!.Host == "127.0.0.1", "Compatible API sends credentials only to the configured loopback server");
+            return Task.FromResult(Json("data: {\"choices\":[{\"delta\":{\"content\":\"Ready\"}}]}\n\ndata: {\"choices\":[],\"usage\":{\"completion_tokens\":2,\"prompt_tokens\":4}}\n\ndata: [DONE]\n\n"));
+        }))
+        {
+            EngineMeasurement? metric = null;
+            var reply = await new ExternalChatBackend(compatible, measured: m => metric = m, handler: handler).StreamAsync("system", [new("user", "hello")], new(), new StreamingTests.InlineProgress<string>(_ => {}), default);
+            check(reply.Text == "Ready" && reply.Usage?.OutputTokens == 2 && metric?.TokensPerSecond is null, "Compatible SSE reads usage without inventing decode speed");
+        }
+        using (var handler = new Handler((_, _) => Task.FromResult(Json("data: {\"choices\":[]}\n\n"))))
+            check(await Fails(() => new ExternalChatBackend(compatible, handler: handler).StreamAsync("system", [], new(), new StreamingTests.InlineProgress<string>(_ => {}), default)), "Compatible SSE requires an explicit completion marker");
         using(var output=new BinaryWriter(File.Create(file))){output.Write(0x46554747U);output.Write(3U);output.Write(0UL);output.Write(2UL);void Text(string s){var b=Encoding.UTF8.GetBytes(s);output.Write((ulong)b.Length);output.Write(b);}Text("general.architecture");output.Write(8U);Text("qwen2");Text("qwen2.context_length");output.Write(4U);output.Write(32768U);}
         var info=await GgufInspector.ReadAsync(file,default);
         check(info.Architecture=="qwen2"&&info.TrainedContext==32768,"Guided local GGUF setup reads architecture and trained context without loading weights");

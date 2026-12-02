@@ -245,7 +245,7 @@
      </StackPanel>
      <ScrollViewer x:Name="LocalModelsPanel" Grid.Row="1" VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="0,0,12,16">
-        <Button Content="Guided local setup: Ollama or GGUF" Click="GuidedLocalSetupClick" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,0,0,16"/>
+        <Button Content="Guided local setup and connections" Click="GuidedLocalSetupClick" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,0,0,16"/>
         <TextBlock Text="Verified model catalog" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
         <TextBlock Text="Choose models for your own hardware. Download sizes are not total runtime memory requirements. Start text models at 4K context and images at 512x512; check your GPU/runtime support. Image and text workloads run one at a time." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,18"/>
         <ComboBox x:Name="CatalogFilter" SelectionChanged="CatalogFilterChanged"/>

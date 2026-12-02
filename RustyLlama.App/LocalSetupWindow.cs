@@ -26,6 +26,34 @@ internal sealed class LocalSetupWindow : Window
         var native = new StackPanel { Margin = new(12) }; var ollama = new StackPanel { Margin = new(12) };
         tabs.Items.Add(new TabItem { Header = "GGUF / Hugging Face", Content = new ScrollViewer { Content = native, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } });
         tabs.Items.Add(new TabItem { Header = "Ollama", Content = new ScrollViewer { Content = ollama, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } });
+        var compatible = new StackPanel { Margin = new(12) };
+        tabs.Items.Add(new TabItem { Header = "LM Studio / local API", Content = new ScrollViewer { Content = compatible, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } });
+        Label(compatible, "Connect a local OpenAI-compatible server");
+        Text(compatible, "In LM Studio, download a text model, choose GPU/context settings, load it, and start the server in Developer. For another host, enable /v1/models and streaming /v1/chat/completions. Enter the root address without /v1. Only 127.0.0.1 is accepted. The host controls inference and may route requests elsewhere: verify its privacy settings and local model before testing. RustyLlama does not start, stop or unload external services.");
+        Action(compatible, "Copy official LM Studio installation link", _ => { Clipboard.SetText("https://lmstudio.ai/download"); return Task.CompletedTask; });
+        var kind = new ComboBox { ItemsSource = new[] { LocalEngineKind.LMStudio, LocalEngineKind.OpenAICompatible }, SelectedIndex = 0 }; compatible.Children.Add(kind);
+        var address = new TextBox { Text = "http://127.0.0.1:1234" }; Label(compatible, "Local root address"); compatible.Children.Add(address);
+        var credential = new PasswordBox(); Label(compatible, "Optional server token (encrypted for this Windows user on this PC)"); compatible.Children.Add(credential);
+        var choices = new ComboBox();
+        LocalEngineProfile Profile(string id) => new LocalEngineProfile { Name = id, Model = id, Endpoint = address.Text.Trim(), Engine = (LocalEngineKind)kind.SelectedItem }.WithCredential(credential.Password);
+        Action(compatible, "Detect server and list models", async token => { using var client = new LocalEngineClient(); choices.ItemsSource = await client.ListModelsAsync(Profile("probe"), token); choices.SelectedIndex = choices.Items.Count > 0 ? 0 : -1; status.Text = "Choose a text model. The chat test checks compatibility, not the host's privacy policy."; });
+        compatible.Children.Add(choices);
+        Action(compatible, "Test and add local connection", async token => {
+            if (choices.SelectedItem is not EngineModel model) throw new ArgumentException("Detect and select a model first.");
+            await PrepareProbeAsync(); var profile = Profile(model.Id);
+            var reply = await new ExternalChatBackend(profile).StreamAsync("Be concise.", [new("user", "Reply with Ready.")], new(), new Progress<string>(s => status.Text = "Testing: " + s[..Math.Min(120, s.Length)]), token);
+            if (string.IsNullOrWhiteSpace(reply.Text)) throw new IOException("No text returned. Choose a chat-capable model.");
+            var saved = new LocalEngineStore(app.Store.LocalFolder).Save(profile with { TestedUtc = DateTimeOffset.UtcNow }); app.Settings.ChatModelKey = saved.Key;
+            if (!app.Save()) throw new IOException("Could not select this connection."); completed = true;
+        });
+        Label(compatible, "Saved connections"); var connections = new ComboBox();
+        void ReloadConnections() { connections.ItemsSource = new LocalEngineStore(app.Store.LocalFolder).Load(); connections.DisplayMemberPath = "Label"; connections.SelectedIndex = connections.Items.Count > 0 ? 0 : -1; }
+        ReloadConnections(); compatible.Children.Add(connections);
+        Action(compatible, "Remove selected connection", _ => {
+            if (connections.SelectedItem is not LocalEngineProfile selected) return Task.CompletedTask;
+            if (MessageBox.Show(this, "Remove this saved connection? Its model files and host service remain installed.", "Remove connection", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return Task.CompletedTask;
+            new LocalEngineStore(app.Store.LocalFolder).Remove(selected.Id); if (app.Settings.ChatModelKey == selected.Key) { app.Settings.ChatModelKey = "local"; app.Save(); } ReloadConnections(); status.Text = "Connection removed."; completed = true; return Task.CompletedTask;
+        });
         var bottom = new StackPanel { Margin = new(0, 10, 0, 0) }; var cancel = new Button { Content = "Cancel / close", HorizontalAlignment = HorizontalAlignment.Left };
         cancel.Click += async (_, _) => { if (work is { IsCompleted: false }) { closing = true; await CancelAsync(); } else Close(); };
         bottom.Children.Add(cancel); bottom.Children.Add(status); Grid.SetRow(bottom, 2); layout.Children.Add(bottom); Content = layout;

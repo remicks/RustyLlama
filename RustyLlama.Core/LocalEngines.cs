@@ -6,7 +6,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 namespace RustyLlama;
 
-public enum LocalEngineKind { Ollama }
+public enum LocalEngineKind { Ollama, LMStudio, OpenAICompatible }
 public sealed record LocalEngineProfile
 {
     public string Id { get; init; } = Guid.NewGuid().ToString("N");
@@ -16,6 +16,14 @@ public sealed record LocalEngineProfile
     public string Model { get; init; } = "";
     public int Context { get; init; } = 4096;
     public DateTimeOffset? TestedUtc { get; init; }
+    public string? ProtectedCredential { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? Credential => ProtectedCredential is null ? null : Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(ProtectedCredential), Encoding.UTF8.GetBytes("RustyLlama local engine v1"), DataProtectionScope.CurrentUser));
+    public LocalEngineProfile WithCredential(string value)
+    {
+        if (value.Length > 4096 || value.Any(char.IsControl)) throw new ArgumentException("Invalid local server credential.");
+        return this with { ProtectedCredential = value.Length == 0 ? null : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value), Encoding.UTF8.GetBytes("RustyLlama local engine v1"), DataProtectionScope.CurrentUser)) };
+    }
     public string Key => "server:" + Id;
     public string Label => Name + " (" + Engine + ")";
     public void Validate()
@@ -74,6 +82,7 @@ public sealed class LocalEngineClient : IDisposable
     {
         var root = Endpoint(profile.Endpoint);
         using var request = new HttpRequestMessage(method, new Uri(root, path));
+        if (profile.Credential is string key) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         if (body is not null) request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode) { var status = (int)response.StatusCode; response.Dispose(); throw new IOException($"Local engine returned HTTP {status}. Check that its server is running and its local model is installed."); }
@@ -89,6 +98,18 @@ public sealed class LocalEngineClient : IDisposable
     }
     public async Task<IReadOnlyList<EngineModel>> ListModelsAsync(LocalEngineProfile profile, CancellationToken token)
     {
+        if (profile.Engine != LocalEngineKind.Ollama)
+        {
+            using var listing = await SendAsync(profile, HttpMethod.Get, "v1/models", null, token).ConfigureAwait(false);
+            using var document = await ReadJsonAsync(listing, token).ConfigureAwait(false);
+            var discovered = new List<EngineModel>();
+            foreach (var item in document.RootElement.GetProperty("data").EnumerateArray())
+            {
+                if (discovered.Count >= 1000) throw new IOException("Too many engine models.");
+                var id = item.GetProperty("id").GetString() ?? ""; (profile with { Model = id }).Validate(); discovered.Add(new(id));
+            }
+            return discovered;
+        }
         using var response = await SendAsync(profile, HttpMethod.Get, "api/tags", null, token).ConfigureAwait(false);
         using var json = await ReadJsonAsync(response, token).ConfigureAwait(false);
         var result = new List<EngineModel>();
@@ -112,7 +133,7 @@ public sealed class LocalEngineClient : IDisposable
         bool complete = false;
         await foreach (var line in JsonLinesAsync(response, token).ConfigureAwait(false))
         {
-            using var json = JsonDocument.Parse(line); var root = json.RootElement;
+            if (string.IsNullOrWhiteSpace(line)) continue; using var json = JsonDocument.Parse(line); var root = json.RootElement;
             if (root.TryGetProperty("error", out _)) throw new IOException("Ollama could not download that model. Check its library name and server logs.");
             var status = root.TryGetProperty("status", out var s) ? s.GetString() : null;
             if (status == "success") complete = true;
@@ -140,7 +161,7 @@ public sealed class LocalEngineClient : IDisposable
             total += read; if (total > 16_777_216) throw new IOException("Local engine response exceeded its limit.");
             for (int i = 0; i < read; i++)
             {
-                if (buffer[i] == 10) { if (line.Length > 0) { yield return Encoding.UTF8.GetString(line.ToArray()).TrimEnd('\r'); line.SetLength(0); } }
+                if (buffer[i] == 10) { yield return Encoding.UTF8.GetString(line.ToArray()).TrimEnd('\r'); line.SetLength(0); }
                 else { if (line.Length >= 65536) throw new IOException("Local engine event exceeded its limit."); line.WriteByte(buffer[i]); }
             }
         }
@@ -171,6 +192,8 @@ public sealed class ExternalChatBackend(LocalEngineProfile profile, Action<Token
         if (turns.Any(t => t.Attachments?.Any(a => !a.IsText) == true)) throw new NotSupportedException("This local connection currently supports text and code attachments only.");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(TimeSpan.FromMinutes(5));
         using var client = new LocalEngineClient(handler);
+        if (profile.Engine != LocalEngineKind.Ollama)
+            return await OpenAIEngineChat.StreamAsync(client, profile, system, turns, progress, telemetry, measured, timeout.Token).ConfigureAwait(false);
         await client.VerifyLocalModelAsync(profile, timeout.Token).ConfigureAwait(false);
         var messages = new List<object> { new { role = "system", content = system } };
         messages.AddRange(turns.Select(t => (object)new { role = t.Role, content = ChatText.WithTextAttachments(t) }));
@@ -182,7 +205,7 @@ public sealed class ExternalChatBackend(LocalEngineProfile profile, Action<Token
         {
             await foreach (var line in LocalEngineClient.JsonLinesAsync(response, timeout.Token).ConfigureAwait(false))
             {
-                using var json = JsonDocument.Parse(line); var root = json.RootElement;
+                if (string.IsNullOrWhiteSpace(line)) continue; using var json = JsonDocument.Parse(line); var root = json.RootElement;
                 if (root.TryGetProperty("error", out _)) throw new IOException("The local engine rejected this request. Check its model and context configuration.");
                 if (root.TryGetProperty("message", out var message) && message.TryGetProperty("content", out var text) && text.GetString() is { Length: > 0 } delta)
                 {

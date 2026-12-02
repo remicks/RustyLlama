@@ -20,6 +20,8 @@
      <TextBlock Text="WORKSPACE" Style="{StaticResource NavHeader}"/>
      <Button x:Name="ChatNav" Click="ChatClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE8BD;"/><TextBlock Text="Chat"/></StackPanel></Button>
      <Button x:Name="ImagesNav" Click="ImagesClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xEB9F;"/><TextBlock Text="Images"/></StackPanel></Button>
+     <Button x:Name="ProjectsNav" Click="ProjectsClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE8B7;"/><TextBlock Text="Projects"/></StackPanel></Button>
+     <Button x:Name="MemoryNav" Click="MemoryClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xEA80;"/><TextBlock Text="Memory"/></StackPanel></Button>
      <TextBlock Text="MODELS" Style="{StaticResource NavHeader}"/>
      <Button x:Name="ModelsNav" Click="ModelsClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE8F1;"/><TextBlock Text="Your models"/></StackPanel></Button>
      <Button x:Name="DownloadsNav" Click="DownloadsClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE896;"/><TextBlock Text="Get models"/></StackPanel></Button>
@@ -80,6 +82,9 @@
       <Button Content="New chat" Click="NewChatClick" DockPanel.Dock="Left"/>
       <TextBlock Text="Model" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" Margin="8,0,8,0" DockPanel.Dock="Left"/>
       <ComboBox x:Name="ChatModelPicker" MinWidth="260" DockPanel.Dock="Left" SelectionChanged="ChatModelChanged" ToolTip="Choose which model answers. ☁ models run in the cloud with your API key; the local model stays on this PC."/>
+      <CheckBox x:Name="WebSearchToggle" Content="🌐 Web" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="10,0,0,0" Click="WebSearchToggleClick" ToolTip="Let the cloud model search the web for this chat. Searches are billed by Anthropic or OpenAI per search, on top of tokens. Not available for the local model."/>
+      <TextBlock Text="Project" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" Margin="12,0,8,0" DockPanel.Dock="Left"/>
+      <ComboBox x:Name="ChatProjectPicker" MinWidth="160" DockPanel.Dock="Left" SelectionChanged="ChatProjectChanged" ToolTip="Use a project's instructions and reference files in this chat"/>
       <TextBlock x:Name="ChatPrivacyText" VerticalAlignment="Center" FontSize="12" Margin="10,0,0,0" DockPanel.Dock="Left"/>
      </DockPanel>
      <Border x:Name="HistoryPane" Grid.Row="1" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="8" Margin="0,0,10,0" Visibility="Collapsed">
@@ -246,6 +251,40 @@
       </StackPanel>
       <ProgressBar x:Name="DownloadBar" Minimum="0" Maximum="100" Margin="0,20,0,10"/>
       <TextBlock x:Name="DownloadStatus" Text="Choose a model to get started." Foreground="{DynamicResource MutedBrush}"/>
+     </StackPanel>
+    </ScrollViewer>
+    <Grid x:Name="ProjectsPage" Visibility="Collapsed">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="240"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+     <DockPanel Margin="0,0,16,0">
+      <TextBlock Text="Projects" Style="{StaticResource HeadingText}" DockPanel.Dock="Top" Margin="0,0,0,8"/>
+      <StackPanel Orientation="Horizontal" DockPanel.Dock="Bottom" Margin="0,8,0,0"><Button Content="New project" Click="NewProjectClick" Style="{StaticResource PrimaryButton}"/><Button Content="Delete" Click="DeleteProjectClick"/></StackPanel>
+      <ListBox x:Name="ProjectList" SelectionChanged="ProjectSelectionChanged" DisplayMemberPath="Name" Background="Transparent" BorderThickness="0"/>
+     </DockPanel>
+     <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+      <StackPanel x:Name="ProjectEditor" Margin="0,0,12,12" IsEnabled="False">
+       <TextBlock Text="A project gives its chats shared instructions and reference files. Pick the project in the chat toolbar. Local models get the first 6,000 characters of reference files; cloud models get much more." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+       <TextBlock Text="Name"/><TextBox x:Name="ProjectNameBox" MaxLength="80" Margin="0,6,0,12"/>
+       <TextBlock Text="Instructions (how the model should behave in this project)"/>
+       <TextBox x:Name="ProjectInstructionsBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="140" MaxLength="20000" VerticalScrollBarVisibility="Auto" Margin="0,6,0,12"/>
+       <TextBlock Text="Reference files (text and code)"/>
+       <ListBox x:Name="ProjectFilesList" MinHeight="80" MaxHeight="200" Margin="0,6,0,6"/>
+       <StackPanel Orientation="Horizontal" Margin="0,0,0,14"><Button Content="Add files…" Click="AddProjectFilesClick"/><Button Content="Remove file" Click="RemoveProjectFileClick"/></StackPanel>
+       <StackPanel Orientation="Horizontal"><Button Content="Save project" Click="SaveProjectClick" Style="{StaticResource PrimaryButton}"/><Button Content="New chat in this project" Click="ChatInProjectClick"/></StackPanel>
+       <TextBlock x:Name="ProjectStatus" Foreground="{DynamicResource AccentTextBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,10,0,0"/>
+      </StackPanel>
+     </ScrollViewer>
+    </Grid>
+    <ScrollViewer x:Name="MemoryPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+     <StackPanel Margin="0,0,12,12">
+      <TextBlock Text="Memory" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
+      <TextBlock Text="Facts you want every model to know about you, like your name, your setup or how you like answers. They are kept on this PC and added to each chat while memory is on. With a ☁ model they are sent to that company along with your messages." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+      <CheckBox x:Name="MemoryEnabledSwitch" Content="Use memory in chats" Style="{StaticResource SettingSwitch}" Click="MemoryEnabledClick" Margin="0,0,0,14"/>
+      <TextBlock Text="Add something to remember"/>
+      <DockPanel Margin="0,6,0,12"><Button Content="Remember" Click="AddMemoryClick" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource PrimaryButton}"/><TextBox x:Name="NewMemoryBox" MaxLength="500"/></DockPanel>
+      <ListBox x:Name="MemoryList" DisplayMemberPath="Text" MinHeight="120" MaxHeight="360" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+      <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><Button Content="Forget selected" Click="ForgetMemoryClick"/><Button Content="Forget everything" Click="ForgetAllMemoryClick" Style="{StaticResource QuietButton}"/></StackPanel>
+      <TextBlock Text="Tip: the Remember button under any chat message copies it here so you can edit it before saving." Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,12,0,0"/>
+      <TextBlock x:Name="MemoryStatus" Foreground="{DynamicResource AccentTextBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"/>
      </StackPanel>
     </ScrollViewer>
     <ScrollViewer x:Name="ImagesPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">

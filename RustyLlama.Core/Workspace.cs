@@ -3,8 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 namespace RustyLlama;
 
-// Framework for step 2 (projects and memory). Storage and prompt composition are in place and used by chat;
-// the screens for creating projects and editing memory come in a later release.
+// Projects and memory: storage and system-prompt composition used by chat (screens in MainWindow.Workspace.cs).
 
 /// <summary>A project: custom instructions plus reference files used by every chat in it.</summary>
 public sealed class Project
@@ -43,6 +42,12 @@ public sealed class ProjectStore(string folder)
         Directory.CreateDirectory(Dir(project.Id)); File.WriteAllBytes(Path.Combine(Dir(project.Id), name), file.Data);
         if (!project.Files.Contains(name)) project.Files.Add(name);
         Save(project);
+    }
+    public void RemoveFile(Project project, string name)
+    {
+        var path = Path.Combine(Dir(project.Id), Path.GetFileName(name));
+        if (File.Exists(path)) File.Delete(path);
+        project.Files.Remove(name); Save(project);
     }
     /// <summary>Reference files as text, up to <paramref name="maxChars"/> in total (local models have small context windows).</summary>
     public IReadOnlyList<(string Name, string Text)> ReadFiles(Project project, int maxChars)

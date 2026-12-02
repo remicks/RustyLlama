@@ -1,6 +1,6 @@
 # RustyLlama
 
-Version **0.2.0** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **0.2.1** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
 ## Install
 
@@ -80,7 +80,11 @@ Pick the model in the chat toolbar: **🖥 Local** stays on this PC; **☁** mod
 
 **Saved chats.** Chats are saved on this PC (in your RustyLlama data folder, or the portable `Data` folder) with their attachments, and listed under **Chats** in the toolbar with search, reopen and delete. **New chat** starts a fresh one; restarting or switching the local model no longer clears the conversation. Turn saving off or delete everything in **Settings > Cloud models > Saved chats**.
 
-**Groundwork for what's next.** Projects (instructions plus reference files per chat), memory (facts to remember, editable) and web search for cloud models are built into the chat engine and storage, but have no screens yet; they are switched off until a later release adds them.
+**Projects (v0.2.1).** The **Projects** page holds named projects, each with instructions (how the model should behave) and text or code reference files. Pick a project in the chat toolbar, or use **New chat in this project**; the project's instructions and files are given to the model in every chat in it, and saved chats remember their project. Local models receive the first 6,000 characters of reference files; cloud models receive far more.
+
+**Memory (v0.2.1).** The **Memory** page keeps short facts you want every model to know (your setup, your name, how you like answers). They are added to chats only while **Use memory in chats** is on (off by default). The **Remember** button under any chat message copies it to Memory so you can edit it down before saving. Memories stay on this PC, but are sent along with your messages when you use a ☁ model.
+
+**Web search (v0.2.1).** The **🌐 Web** toggle in the chat toolbar lets Claude and OpenAI models search the web while answering (it is unavailable for the local model). The activity line shows *Searching the web*, sources are listed after the answer, and each reply shows how many searches ran. Providers bill searches per search on top of tokens. OpenAI web search uses OpenAI's Responses API.
 
 ## Overlays and quick chat
 

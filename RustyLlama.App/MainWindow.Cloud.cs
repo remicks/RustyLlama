@@ -25,7 +25,7 @@ public partial class MainWindow
             ChatModelPicker.SelectedItem = choices.FirstOrDefault(c => c.Key.Equals(app.Settings.ChatModelKey, StringComparison.OrdinalIgnoreCase)) ?? choices[0];
         }
         finally { loadingChatModels = false; }
-        UpdateChatPrivacy();
+        UpdateChatPrivacy(); RefreshWebSearchToggle();
     }
     private void UpdateChatPrivacy()
     {
@@ -101,7 +101,7 @@ public partial class MainWindow
         string State(CloudProvider p) => keys.Get(p) is { } k ? "Key saved (ends in …" + k[^4..] + ")" : "No key saved";
         AnthropicKeyStatus.Text = State(CloudProvider.Anthropic); OpenAIKeyStatus.Text = State(CloudProvider.OpenAI);
         SaveHistorySwitch.IsChecked = app.Settings.SaveChatHistory;
-        RefreshChatModels();
+        RefreshChatModels(); RefreshChatProjects();
     }
     private void SaveAnthropicKeyClick(object sender, RoutedEventArgs e) => SaveKey(CloudProvider.Anthropic, AnthropicKeyBox);
     private async void SaveOpenAIKeyClick(object sender, RoutedEventArgs e) { if (SaveKey(CloudProvider.OpenAI, OpenAIKeyBox)) await RefreshOpenAIModelsAsync(); }

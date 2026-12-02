@@ -135,13 +135,17 @@ public partial class MainWindow : Window
         DownloadsPage.Visibility = page == "Downloads" ? Visibility.Visible : Visibility.Collapsed;
         PerformancePage.Visibility = page == "Performance" ? Visibility.Visible : Visibility.Collapsed;
         ImagesPage.Visibility = page == "Images" ? Visibility.Visible : Visibility.Collapsed;
+        ProjectsPage.Visibility = page == "Projects" ? Visibility.Visible : Visibility.Collapsed;
+        MemoryPage.Visibility = page == "Memory" ? Visibility.Visible : Visibility.Collapsed;
         UpdatesPage.Visibility = page == "Updates" ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.Text = page switch { "Chat" => "Chat", "Images" => "Image studio", "Updates" => "App updates", "Models" => "Your models", "Appearance" => "Make it yours", "Settings" => "App settings", "Downloads" => "Get models", "Performance" => "Performance history", _ => "Server logs" };
-        PageSubtitle.Text = page switch { "Chat" => "Your local model, or Claude and OpenAI models with your own API key.", "Images" => "Create images with your local GPU or CPU.", "Updates" => "Check for and install new versions from GitHub.", "Models" => "Keep your local models and runtimes in one place.", "Appearance" => "A familiar look, shared with Rusty's PC Toolkit.", "Settings" => "Choose how RustyLlama runs in the background.", "Downloads" => "Verified downloads from the official publisher.", "Performance" => "Session measurements for your in-app requests.", _ => "See what your local runtime is doing." };
-        foreach (var pair in new[] { (ChatNav, "Chat"), (ModelsNav, "Models"), (AppearanceNav, "Appearance"), (LogsNav, "Logs"), (SettingsNav, "Settings"), (DownloadsNav, "Downloads"), (PerformanceNav, "Performance"), (ImagesNav, "Images"), (UpdatesNav, "Updates") })
+        PageTitle.Text = page switch { "Chat" => "Chat", "Images" => "Image studio", "Projects" => "Projects", "Memory" => "Memory", "Updates" => "App updates", "Models" => "Your models", "Appearance" => "Make it yours", "Settings" => "App settings", "Downloads" => "Get models", "Performance" => "Performance history", _ => "Server logs" };
+        PageSubtitle.Text = page switch { "Chat" => "Your local model, or Claude and OpenAI models with your own API key.", "Projects" => "Shared instructions and reference files for related chats.", "Memory" => "Things every model should know about you.", "Images" => "Create images with your local GPU or CPU.", "Updates" => "Check for and install new versions from GitHub.", "Models" => "Keep your local models and runtimes in one place.", "Appearance" => "A familiar look, shared with Rusty's PC Toolkit.", "Settings" => "Choose how RustyLlama runs in the background.", "Downloads" => "Verified downloads from the official publisher.", "Performance" => "Session measurements for your in-app requests.", _ => "See what your local runtime is doing." };
+        foreach (var pair in new[] { (ChatNav, "Chat"), (ProjectsNav, "Projects"), (MemoryNav, "Memory"), (ModelsNav, "Models"), (AppearanceNav, "Appearance"), (LogsNav, "Logs"), (SettingsNav, "Settings"), (DownloadsNav, "Downloads"), (PerformanceNav, "Performance"), (ImagesNav, "Images"), (UpdatesNav, "Updates") })
             pair.Item1.Tag = pair.Item2 == page ? "Selected" : null;
         SyncSidebarPage();
         if (page == "Models") LoadEditor();
+        if (page == "Projects") LoadProjectsPage();
+        if (page == "Memory") LoadMemoryPage();
         if (page == "Logs") RefreshLogs();
         if (page == "Performance") RefreshPerformance();
         if (page == "Chat" && ChatAvailable) await EnsureChatAsync();
@@ -294,7 +298,7 @@ public partial class MainWindow : Window
         await ScriptAsync("restoreMessages", history.Select(m =>
         {
             var meta = Meta(m);
-            string? usage = meta.Usage is { } u ? $"{u.InputTokens + u.OutputTokens:N0} tokens" + (u.Cost is { } c ? $" · ${c:0.0000}" : "") : null;
+            string? usage = meta.Usage is { } u ? $"{u.InputTokens + u.OutputTokens:N0} tokens" + (u.Cost is { } c ? $" · ${c:0.0000}" : "") + (u.WebSearches > 0 ? $" · {u.WebSearches} web search{(u.WebSearches == 1 ? "" : "es")}" : "") : null;
             return new { role = m.Role, content = m.Content, time = meta.Time.ToString("o"), model = meta.Model, usage,
                 files = meta.Attachments.Select(a => new { name = a.Name, kind = a.IsImage ? "image" : a.IsPdf ? "pdf" : "text" }).ToArray() };
         }).ToArray());

@@ -46,20 +46,37 @@ public sealed class AnthropicChatBackend(string apiKey, CloudModel model) : ICha
         if (UsesFallbacks) { betas.Add(Anthropic.Models.Beta.AnthropicBeta.ServerSideFallback2026_07_01); parameters = parameters with { Fallbacks = new Default() }; }
         if (options.WebSearch) parameters = parameters with { Tools = [new BetaWebSearchTool20260209()] };
         if (betas.Count > 0) parameters = parameters with { Betas = betas };
-        var text = new StringBuilder(); long input = 0, output = 0; string? stop = null;
+        var text = new StringBuilder(); long input = 0, output = 0; string? stop = null; int searches = 0;
+        var sources = new List<WebSource>();
         try
         {
             await foreach (var e in client.Beta.Messages.CreateStreaming(parameters, token).WithCancellation(token))
             {
                 if (e.TryPickStart(out var start)) input = start.Message.Usage.InputTokens;
+                else if (e.TryPickContentBlockStart(out var blockStart))
+                {
+                    // Web search: the server runs the search, then streams its results before Claude writes about them.
+                    if (blockStart.ContentBlock.TryPickBetaServerToolUse(out _)) options.Status?.Report("Searching the web");
+                    else if (blockStart.ContentBlock.TryPickBetaWebSearchToolResult(out var found))
+                    {
+                        options.Status?.Report("Reading search results");
+                        if (found.Content.TryPickBetaWebSearchResultBlocks(out var results))
+                            foreach (var r in results) sources.Add(new WebSource(r.Title ?? "", r.Url));
+                    }
+                }
                 else if (e.TryPickContentBlockDelta(out var delta) && delta.Delta.TryPickText(out var piece)) { text.Append(piece.Text); progress.Report(text.ToString()); }
-                else if (e.TryPickDelta(out var md)) { output = md.Usage.OutputTokens; if (md.Delta.StopReason is { } reason) stop = reason.ToString(); }
+                else if (e.TryPickDelta(out var md))
+                {
+                    output = md.Usage.OutputTokens;
+                    if (md.Usage.ServerToolUse is { } tools) searches = (int)tools.WebSearchRequests;
+                    if (md.Delta.StopReason is { } reason) stop = reason.ToString();
+                }
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { throw new IOException(ChatText.Friendly(ex, "Claude"), ex); }
         string? note = stop?.Contains("refusal", StringComparison.OrdinalIgnoreCase) == true ? "Claude declined this request." :
             stop?.Contains("max_tokens", StringComparison.OrdinalIgnoreCase) == true ? "The reply reached its length limit." : null;
-        return new ChatReply(text.ToString(), new ChatUsage(input, output, model.Cost(input, output)), note);
+        return new ChatReply(ChatText.WithSources(text.ToString(), sources), new ChatUsage(input, output, model.Cost(input, output), searches), note, sources);
     }
 }
 
@@ -70,7 +87,7 @@ public sealed class OpenAIChatBackend(string apiKey, CloudModel model) : IChatBa
     public bool IsCloud => true;
     public bool SupportsImages => true;
     public bool SupportsPdfs => true;
-    public bool SupportsWebSearch => false; // framework only: Chat Completions web search is not wired up yet
+    public bool SupportsWebSearch => true; // through the Responses API (see StreamWithWebSearchAsync)
     internal static OChat Message(ChatTurn turn)
     {
         if (turn.Role == "assistant") return new AssistantChatMessage(turn.Content);
@@ -87,6 +104,7 @@ public sealed class OpenAIChatBackend(string apiKey, CloudModel model) : IChatBa
     }
     public async Task<ChatReply> StreamAsync(string system, IReadOnlyList<ChatTurn> turns, ChatOptions options, IProgress<string> progress, CancellationToken token)
     {
+        if (options.WebSearch) return await StreamWithWebSearchAsync(system, turns, options, progress, token).ConfigureAwait(false);
         var client = new ChatClient(model.Id, new ApiKeyCredential(apiKey));
         var messages = new List<OChat> { new SystemChatMessage(system) };
         messages.AddRange(turns.Select(Message));
@@ -102,10 +120,53 @@ public sealed class OpenAIChatBackend(string apiKey, CloudModel model) : IChatBa
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { throw new IOException(ChatText.Friendly(ex, "OpenAI"), ex); }
         string? note = finish?.Contains("Length", StringComparison.OrdinalIgnoreCase) == true ? "The reply reached its length limit." :
-            finish?.Contains("Filter", StringComparison.OrdinalIgnoreCase) == true ? "OpenAI's content filter stopped this reply." :
-            options.WebSearch ? "Web search isn't available for OpenAI models in RustyLlama yet; answered without it." : null;
+            finish?.Contains("Filter", StringComparison.OrdinalIgnoreCase) == true ? "OpenAI's content filter stopped this reply." : null;
         return new ChatReply(text.ToString(), input + output > 0 ? new ChatUsage(input, output, model.Cost(input, output)) : null, note);
     }
+#pragma warning disable OPENAI001 // the Responses API is marked evaluation-only in the SDK; it is OpenAI's route for built-in web search
+    /// <summary>Web search on OpenAI runs through the Responses API with its built-in web search tool.</summary>
+    private async Task<ChatReply> StreamWithWebSearchAsync(string system, IReadOnlyList<ChatTurn> turns, ChatOptions options, IProgress<string> progress, CancellationToken token)
+    {
+        var client = new OpenAI.Responses.ResponsesClient(new ApiKeyCredential(apiKey));
+        var items = new List<OpenAI.Responses.ResponseItem> { OpenAI.Responses.ResponseItem.CreateSystemMessageItem(system) };
+        foreach (var t in turns)
+        {
+            if (t.Role == "assistant") { items.Add(OpenAI.Responses.ResponseItem.CreateAssistantMessageItem(t.Content)); continue; }
+            var parts = new List<OpenAI.Responses.ResponseContentPart>();
+            foreach (var f in t.Attachments ?? [])
+            {
+                if (f.IsImage) parts.Add(OpenAI.Responses.ResponseContentPart.CreateInputImagePart(BinaryData.FromBytes(f.Data), f.MediaType));
+                else if (f.IsPdf) parts.Add(OpenAI.Responses.ResponseContentPart.CreateInputFilePart(BinaryData.FromBytes(f.Data), f.MediaType, f.Name));
+            }
+            parts.Add(OpenAI.Responses.ResponseContentPart.CreateInputTextPart(ChatText.WithTextAttachments(t) is { Length: > 0 } s ? s : "(see attached files)"));
+            items.Add(OpenAI.Responses.ResponseItem.CreateUserMessageItem(parts));
+        }
+        var request = new OpenAI.Responses.CreateResponseOptions(model.Id, items);
+        request.Tools.Add(OpenAI.Responses.ResponseTool.CreateWebSearchTool());
+        var text = new StringBuilder(); long input = 0, output = 0; int searches = 0; var sources = new List<WebSource>();
+        try
+        {
+            var stream = await client.CreateResponseStreamingAsync(request, token).ConfigureAwait(false);
+            await foreach (var update in stream.WithCancellation(token))
+            {
+                switch (update)
+                {
+                    case OpenAI.Responses.StreamingResponseWebSearchCallSearchingUpdate: options.Status?.Report("Searching the web"); searches++; break;
+                    case OpenAI.Responses.StreamingResponseOutputTextDeltaUpdate delta: text.Append(delta.Delta); progress.Report(text.ToString()); break;
+                    case OpenAI.Responses.StreamingResponseCompletedUpdate done:
+                        if (done.Response.Usage is { } usage) { input = usage.InputTokenCount; output = usage.OutputTokenCount; }
+                        foreach (var message in done.Response.OutputItems.OfType<OpenAI.Responses.MessageResponseItem>())
+                            foreach (var part in message.Content)
+                                foreach (var note in part.OutputTextAnnotations)
+                                    if (note is OpenAI.Responses.UriCitationMessageAnnotation link) sources.Add(new WebSource(link.Title ?? "", link.Uri.ToString()));
+                        break;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { throw new IOException(ChatText.Friendly(ex, "OpenAI"), ex); }
+        return new ChatReply(ChatText.WithSources(text.ToString(), sources), new ChatUsage(input, output, model.Cost(input, output), searches), null, sources);
+    }
+#pragma warning restore OPENAI001
     /// <summary>Chat models the key can use, from OpenAI's model list.</summary>
     public static async Task<IReadOnlyList<CloudModel>> ListModelsAsync(string apiKey, CancellationToken token)
     {

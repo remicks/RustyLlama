@@ -67,5 +67,16 @@ internal static class CloudTests
         var prompt = SystemPrompt.Build(projects.Get(project.Id), projects.ReadFiles(project, 10_000), memory.Load());
         check(prompt.StartsWith(SystemPrompt.Base) && prompt.Contains("Radeon RX 9070 XT") && prompt.Contains("British English") && prompt.Contains("Release on Fridays") && projects.ReadFiles(project, 7).Single().Text == "Release",
               "Projects and memory build the system prompt, with reference files capped for small contexts");
+        projects.RemoveFile(project, "notes.md");
+        check(projects.Get(project.Id)!.Files.Count == 0 && projects.ReadFiles(project, 10_000).Count == 0 && !File.Exists(Path.Combine(root, "Projects", project.Id, "notes.md")), "Removing a project file deletes it");
+        bool binaryRefused = false; try { projects.AddFile(project, a1); } catch (NotSupportedException) { binaryRefused = true; }
+        check(binaryRefused, "Project reference files must be text or code");
+
+        // Web search results: sources are listed once each, after the answer, and searches are counted for billing.
+        var withSources = ChatText.WithSources("The answer.  ", [new WebSource("Docs", "https://example.com/a"), new WebSource("", "https://example.com/b"), new WebSource("Docs again", "https://example.com/a")]);
+        check(withSources == "The answer.\n\nSources:\n• Docs — https://example.com/a\n• https://example.com/b" && ChatText.WithSources("Plain.", []) == "Plain." && new ChatUsage(1, 2, null, 3).WebSearches == 3,
+              "Web search sources are listed once after the answer and searches are counted");
+        check(new AnthropicChatBackend("k", CloudCatalog.Claude[0]).SupportsWebSearch && new OpenAIChatBackend("k", CloudCatalog.OpenAIKnown[1]).SupportsWebSearch && !new LocalChatBackend(new ModelServer(new ProfileStore(Path.Combine(root, "srv2")), false)).SupportsWebSearch,
+              "Web search is offered for Claude and OpenAI models, not the local model");
     }
 }

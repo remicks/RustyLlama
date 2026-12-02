@@ -19,6 +19,7 @@ public partial class MainWindow
     }
     private readonly ConditionalWeakTable<ChatMessage, ChatMeta> chatMeta = new();
     private readonly List<ChatAttachment> pendingAttachments = [];
+    private string? cloudStatus;
     private Conversation? conversation;
     internal ConversationStore Conversations => new(Path.Combine(app.Store.Folder, "Chats"));
     internal CloudKeyStore CloudKeys => new(app.Store.LocalFolder);
@@ -88,6 +89,7 @@ public partial class MainWindow
                 ImagePromptBox.Text = text; await NavigateAsync("Images"); return;
             }
             if (command == "draft") { if (text.Length <= 24000) draftText = text; return; }
+            if (command == "remember") { await RememberFromChatAsync(text); return; }
             if (command == "copy")
             {
                 if (text.Length > 1_048_576) return;
@@ -156,7 +158,8 @@ public partial class MainWindow
         history.Add(Stamp(new ChatMessage("user", text), files));
         TrimHistory();
         await RestoreChatAsync();
-        var started = DateTime.UtcNow;
+        var started = DateTime.UtcNow; cloudStatus = null;
+        var status = new Progress<string>(phase => { if (!finished && session == chatSession) { cloudStatus = phase; if (IsVisible) _ = ScriptAsync("setActivity", DescribeActivity(started, backend)); } });
         var progress = new Progress<string>(value => {
             if (finished || session != chatSession) return;
             partialResponse = value;
@@ -172,7 +175,7 @@ public partial class MainWindow
             while (recent.Count > 1 && recent.Sum(m => m.Content.Length) > budget) recent.RemoveAt(0);
             while (recent.Count > 1 && recent[0].Role != "user") recent.RemoveAt(0);
             var turns = recent.Select(m => new ChatTurn(m.Role, m.Content, m.Role == "user" ? Meta(m).Attachments : null)).ToList();
-            var reply = await backend.StreamAsync(BuildSystemPrompt(backend), turns, new ChatOptions(WebSearch: app.Settings.WebSearchEnabled && backend.SupportsWebSearch), progress, requestCancellation.Token);
+            var reply = await backend.StreamAsync(BuildSystemPrompt(backend), turns, new ChatOptions(WebSearch: app.Settings.WebSearchEnabled && backend.SupportsWebSearch, Status: status), progress, requestCancellation.Token);
             if (session == chatSession) history.Add(Stamp(new ChatMessage("assistant", reply.Text), model: backend.Label, usage: reply.Usage));
             notice = reply.Note;
         }
@@ -192,7 +195,7 @@ public partial class MainWindow
     /// <summary>Base instructions plus, when set up, the chat's project and remembered facts (framework for projects and memory).</summary>
     private string BuildSystemPrompt(IChatBackend backend)
     {
-        var project = Projects.Get(conversation?.ProjectId);
+        var project = Projects.Get(conversation?.ProjectId ?? activeProjectId);
         var files = project is null ? [] : Projects.ReadFiles(project, backend.IsCloud ? 400_000 : 6_000);
         return SystemPrompt.Build(project, files, app.Settings.MemoryEnabled ? Memory.Load() : []);
     }
@@ -201,6 +204,9 @@ public partial class MainWindow
     {
         var elapsed = DateTime.UtcNow - started;
         var time = elapsed.TotalMinutes >= 1 ? $"{(int)elapsed.TotalMinutes}m {elapsed.Seconds:00}s" : $"{elapsed.Seconds}s";
+        // Provider phases (e.g. "Searching the web") show until the reply text starts.
+        if (backend.IsCloud && cloudStatus is { } phaseText && partialResponse.Length == 0)
+            return new { phase = "reading", label = phaseText, detail = backend.Label, elapsed = time };
         if (backend.IsCloud)
             return partialResponse.Length > 0 ? new { phase = "writing", label = "Writing", detail = backend.Label, elapsed = time } : new { phase = "thinking", label = "Thinking", detail = backend.Label, elapsed = time };
         var tokens = app.Server.Tokens;
@@ -228,7 +234,7 @@ public partial class MainWindow
         try
         {
             var store = Conversations;
-            conversation ??= new Conversation { Title = Conversation.TitleFrom(history.First(m => m.Role == "user").Content), ModelKey = app.Settings.ChatModelKey };
+            conversation ??= new Conversation { Title = Conversation.TitleFrom(history.First(m => m.Role == "user").Content), ModelKey = app.Settings.ChatModelKey, ProjectId = activeProjectId };
             conversation.ModelKey = app.Settings.ChatModelKey;
             conversation.Messages = history.Select(m =>
             {
@@ -247,7 +253,7 @@ public partial class MainWindow
         if (chatBusy) return;
         SaveConversation();
         conversation = null; history.Clear(); partialResponse = ""; pendingAttachments.Clear();
-        await SendAttachmentsAsync(); await RestoreChatAsync(); RefreshHistoryList();
+        await SendAttachmentsAsync(); await RestoreChatAsync(); RefreshHistoryList(); RefreshChatProjects();
     }
     internal async Task OpenConversationAsync(string id)
     {
@@ -268,6 +274,7 @@ public partial class MainWindow
             history.Add(message);
         }
         if (CloudCatalog.Find(loaded.ModelKey, OpenAIModelsFromSettings()) is not null || loaded.ModelKey == "local") SelectChatModel(loaded.ModelKey);
+        activeProjectId = loaded.ProjectId; RefreshChatProjects();
         await RestoreChatAsync(); RefreshHistoryList();
     }
 }

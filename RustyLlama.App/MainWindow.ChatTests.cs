@@ -41,7 +41,7 @@ public partial class MainWindow
             await ScriptAsync("restoreMessages", new[] { new { role = "assistant", content = "```html\n<img src=x onerror=alert(1)>\n```\n<script>alert(2)</script>" } });
             if (!await Js("document.querySelectorAll('#messages .bubble img,#messages script').length===0 && document.querySelectorAll('#messages .avatar img').length===1 && document.querySelector('code').textContent.includes('<img') && document.querySelector('.code-bar button').textContent==='Copy code'")) throw new InvalidOperationException("Code rendering is not inert or copy controls are missing.");
             await RestoreChatAsync();
-            if (!await Js("document.querySelectorAll('.message').length===2 && document.querySelectorAll('.message .actions .action').length===3 && document.querySelector('.message.user time').textContent.length>0"))
+            if (!await Js("document.querySelectorAll('.message').length===2 && document.querySelectorAll('.message .actions .action').length===5 && document.querySelector('.message.user time').textContent.length>0"))
                 throw new InvalidOperationException("Messages are missing copy buttons or times.");
             foreach (var (key, _) in ChatStyles)
             {
@@ -89,6 +89,40 @@ public partial class MainWindow
             if (history.Count != savedCount || Meta(history.First(m => m.Content == "summarise the file")).Attachments.SingleOrDefault()?.Text != "remember the milk") throw new InvalidOperationException("Reopening the saved chat lost messages or files.");
             SaveUiSnapshot("chat-v020.png");
             ShowHistory(false);
+            // Projects: a chat in a project gets its instructions and files; the chat remembers its project.
+            await NavigateAsync("Projects");
+            NewProjectClick(this, new RoutedEventArgs());
+            ProjectNameBox.Text = "UI project"; ProjectInstructionsBox.Text = "Always answer like a pirate.";
+            SaveProjectClick(this, new RoutedEventArgs());
+            var uiProject = Projects.List().Single(p => p.Name == "UI project");
+            Projects.AddFile(uiProject, new ChatAttachment("glossary.md", "text/plain", System.Text.Encoding.UTF8.GetBytes("Arr means yes.")));
+            ShowProject(Projects.Get(uiProject.Id));
+            if (ProjectFilesList.Items.Count != 1) throw new InvalidOperationException("Project file not listed.");
+            SaveUiSnapshot("projects-page.png");
+            ChatInProjectClick(this, new RoutedEventArgs()); await Task.Delay(100);
+            var localBackend = new LocalChatBackend(app.Server);
+            if (currentPage != "Chat" || (ChatProjectPicker.SelectedItem as ProjectChoice)?.Id != uiProject.Id || !BuildSystemPrompt(localBackend).Contains("pirate") || !BuildSystemPrompt(localBackend).Contains("Arr means yes"))
+                throw new InvalidOperationException("New chat in a project did not apply its instructions and files.");
+            int beforeProjectChat = history.Count;
+            await web!.CoreWebView2.ExecuteScriptAsync("promptBox.value='ahoy';promptBox.dispatchEvent(new Event('input'));send.click();");
+            await Wait(() => Task.FromResult(!chatBusy && history.Count == beforeProjectChat + 2), "project chat reply");
+            if (Conversations.Load(conversation!.Id)?.ProjectId != uiProject.Id) throw new InvalidOperationException("The chat did not remember its project.");
+            // Memory: off by default; once on, remembered facts reach the system prompt. Remember on a message pre-fills Memory.
+            if (BuildSystemPrompt(localBackend).Contains("loves tea")) throw new InvalidOperationException("Memory leaked while off.");
+            await web!.CoreWebView2.ExecuteScriptAsync("[...document.querySelectorAll('.message.user .action')].find(b=>b.textContent==='Remember').click()");
+            await Wait(() => Task.FromResult(currentPage == "Memory" && NewMemoryBox.Text == "ahoy"), "Remember opens Memory with the message");
+            NewMemoryBox.Text = "The user loves tea."; AddMemoryClick(this, new RoutedEventArgs());
+            MemoryEnabledSwitch.IsChecked = true; MemoryEnabledClick(this, new RoutedEventArgs());
+            if (MemoryList.Items.Count != 1 || !BuildSystemPrompt(localBackend).Contains("loves tea") || !app.Store.Load().MemoryEnabled) throw new InvalidOperationException("Memory did not reach the prompt.");
+            SaveUiSnapshot("memory-page.png");
+            MemoryEnabledSwitch.IsChecked = false; MemoryEnabledClick(this, new RoutedEventArgs());
+            // Web search is a cloud feature: the toggle is off and disabled for the local model.
+            await NavigateAsync("Chat"); RefreshWebSearchToggle();
+            if (WebSearchToggle.IsEnabled || WebSearchToggle.IsChecked == true) throw new InvalidOperationException("Web search toggle should be unavailable for the local model.");
+            CloudKeys.Set(CloudProvider.OpenAI, "sk-proj-UITESTUITESTUITESTUITEST"); RefreshChatModels(); SelectChatModel("openai:gpt-5.4-mini");
+            if (!WebSearchToggle.IsEnabled) throw new InvalidOperationException("Web search toggle should be available for a cloud model.");
+            SelectChatModel("local"); CloudKeys.Remove(CloudProvider.OpenAI); RefreshChatModels();
+            activeProjectId = null; await NewChatAsync();
             // Quick chat bar: asks the running model, then hands the exchange to the main chat.
             app.OpenChatBar(); var bar = app.ChatBar!;
             if (!bar.IsVisible) throw new InvalidOperationException("Chat bar did not open.");
@@ -118,7 +152,7 @@ public partial class MainWindow
                 if (keys.Set(78, "Shift+A", () => { }) is null) throw new InvalidOperationException("An unsafe shortcut was accepted.");
             }
             await NavigateAsync("Performance");
-            if (PerformanceRows.Items.Count != 3) throw new InvalidOperationException("Streaming performance records (two main chat replies and the quick chat bar) were not displayed: " + PerformanceRows.Items.Count);
+            if (PerformanceRows.Items.Count != 4) throw new InvalidOperationException("Streaming performance records (three main chat replies and the quick chat bar) were not displayed: " + PerformanceRows.Items.Count);
             await ToggleGamingModeAsync(false);
             if (!app.Server.GamingMode || app.Server.IsReady || StartButton.IsEnabled || !app.Store.Load().GamingMode) throw new InvalidOperationException("Gaming mode UI/persistence failed.");
             await ToggleGamingModeAsync(false);

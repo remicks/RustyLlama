@@ -106,10 +106,12 @@ public sealed record ChatAttachment(string Name, string MediaType, byte[] Data)
 }
 
 public sealed record ChatTurn(string Role, string Content, IReadOnlyList<ChatAttachment>? Attachments = null);
-public sealed record ChatUsage(long InputTokens, long OutputTokens, decimal? Cost);
-public sealed record ChatReply(string Text, ChatUsage? Usage, string? Note = null);
-/// <summary>Per-request options. WebSearch is the framework for cloud web search (step 3): Claude supports it; other backends say they don't.</summary>
-public sealed record ChatOptions(bool WebSearch = false);
+/// <summary>Token use, estimated token cost, and how many web searches the provider ran (billed separately per search).</summary>
+public sealed record ChatUsage(long InputTokens, long OutputTokens, decimal? Cost, int WebSearches = 0);
+public sealed record WebSource(string Title, string Url);
+public sealed record ChatReply(string Text, ChatUsage? Usage, string? Note = null, IReadOnlyList<WebSource>? Sources = null);
+/// <summary>Per-request options. Status receives short phase updates such as "Searching the web".</summary>
+public sealed record ChatOptions(bool WebSearch = false, IProgress<string>? Status = null);
 
 /// <summary>One way of chatting: the local model, Claude or OpenAI.</summary>
 public interface IChatBackend
@@ -141,6 +143,14 @@ public sealed class LocalChatBackend(ModelServer server) : IChatBackend
 
 public static class ChatText
 {
+    /// <summary>Appends a plain-text source list (the chat renders text only, so links are shown, not clickable).</summary>
+    public static string WithSources(string text, IReadOnlyList<WebSource>? sources)
+    {
+        if (sources is not { Count: > 0 }) return text;
+        var sb = new StringBuilder(text.TrimEnd()).Append("\n\nSources:");
+        foreach (var s in sources.DistinctBy(s => s.Url).Take(12)) sb.Append("\n• ").Append(s.Title.Length > 0 ? s.Title + " — " : "").Append(s.Url);
+        return sb.ToString();
+    }
     /// <summary>The message text with attached text files appended as fenced blocks (for models that only take text).</summary>
     public static string WithTextAttachments(ChatTurn turn)
     {

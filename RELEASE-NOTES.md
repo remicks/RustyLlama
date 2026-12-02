@@ -1,9 +1,9 @@
-# RustyLlama v0.2.0
+# RustyLlama v0.2.1
 
-- **Cloud models:** chat with Claude (Opus 5.5, Sonnet 5.5, Haiku 5.5) and OpenAI models using your own API key, alongside your local model. Pick the model in the chat toolbar; ☁ models are clearly labelled as leaving your PC.
-- **Attachments:** a 📎 button adds images and PDFs for cloud models, and text or code files for every model.
-- **Saved chats:** conversations are saved on your PC with their attachments, with a searchable Chats list to reopen or delete them. Restarting the local model no longer clears the conversation.
+- **Projects:** group chats under a project with its own instructions and reference files. Pick the project in the chat toolbar, or start a new chat in it from the Projects page.
+- **Memory:** keep short facts every model should know about you, on a new Memory page. A Remember button under each chat message copies it there to edit and save.
+- **Web search:** a 🌐 Web toggle lets Claude and OpenAI models search the web while answering, with sources listed after the reply and the number of searches shown.
 
-Each reply shows which model wrote it, its tokens and an estimated cost. API keys are encrypted for your Windows account on this PC, never travel on a portable copy and never appear in logs. API use is billed by Anthropic or OpenAI separately from any Claude or ChatGPT subscription. The quick chat bar uses the same model as the main chat. Projects, memory and web search are built into the chat engine but have no screens yet; they arrive in a later release.
+Memory is off until you turn it on, and nothing is remembered without you pressing Remember. Projects, memories and attached files stay on your PC and are sent only as part of a chat with a ☁ cloud model. Web search is billed by Anthropic or OpenAI per search, on top of tokens, and isn't available for local models.
 
-Validation: all application checks and the isolated WPF/WebView UI tests passed locally, including encrypted key storage, model switching, attachments, saving and reopening chats, and how Claude requests are built. The tests use a fake key and do not call any cloud API, so live Claude and OpenAI replies were not exercised. GitHub Actions repeats the complete checks before publishing this release.
+Validation: all application checks and the isolated WPF/WebView UI tests passed locally, including creating projects and chatting in them, saving memories and the Remember action, and the web search toggle. The tests use fake keys and do not call any cloud API, so live web searches were not exercised. GitHub Actions repeats the complete checks before publishing this release.

@@ -69,6 +69,7 @@ function addMessage(role,text,time,extra){
   row.rawText=text;
   const actions=document.createElement('div');actions.className='actions';
   actions.append(button('Copy','Copy this message',()=>post({type:'copy',text:row.rawText})));
+  actions.append(button('Remember','Save something from this message to Memory',()=>post({type:'remember',text:row.rawText})));
   if(!user)actions.append(button('Use as image prompt','Send this reply to the image studio',()=>post({type:'imagePrompt',text:row.rawText})));
   const files=fileChips(extra.files||[]);
   content.append(header);if(files)content.append(files);content.append(bubble,actions);row.append(avatar,content);setHeader(row);

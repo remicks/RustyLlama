@@ -5,7 +5,7 @@ public partial class MainWindow
     private SidebarDock? dock;
     private bool syncingSidebarPage;
     private static readonly (string Key, string Label)[] SidebarPages =
-        [("Chat", "Chat"), ("Images", "Images"), ("Models", "Your models"), ("Downloads", "Get models"),
+        [("Chat", "Chat"), ("Images", "Images"), ("Projects", "Projects"), ("Memory", "Memory"), ("Models", "Your models"), ("Downloads", "Get models"),
          ("Appearance", "Appearance"), ("Settings", "Settings"), ("Updates", "Updates"), ("Performance", "Performance"), ("Logs", "Logs")];
     internal bool SidebarActive => app.Settings.SidebarEnabled;
 

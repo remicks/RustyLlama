@@ -74,7 +74,7 @@ public partial class MainWindow
         if (loadingChatModels || ChatModelPicker.SelectedItem is not ChatModelChoice choice) return;
         if (choice.IsHeader) { RefreshChatModels(); return; }
         if (choice.Key == AddCloudKey) { RefreshChatModels(); await OpenAddModelsAsync(cloud: true); return; }
-        if (chatBusy) { RefreshChatModels(); return; }
+        if (chatBusy || app.ChatBar?.Busy == true) { RefreshChatModels(); return; }
         SelectChatModel(choice.Key);
         await ChatModelSwitchedAsync();
     }

@@ -1,6 +1,6 @@
 # RustyLlama
 
-Version **0.2.4** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **0.3.0** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
 ## Install
 
@@ -133,3 +133,19 @@ Copyright (C) 2026 remicks (Degenerates Inc.)
 RustyLlama is free, open-source software licensed under the [GNU General Public License v3.0](LICENSE). You may use, study, change and share it. Anyone who distributes a modified version must also make its source available under GPL-3.0. RustyLlama is provided without any warranty; see the license for details.
 
 Bundled fonts, the WebView2, Anthropic and OpenAI libraries, and user-provided runtimes and model weights keep their own licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The license covers the code, not the RustyLlama, RMPCS or Degenerates Inc. names and artwork. How releases will be signed is described in the [code signing policy](CODE-SIGNING-POLICY.md).
+
+## Guided local engines and model tools (v0.3.0)
+
+Open **Add models > Download a local model > Guided local setup and connections**:
+
+- **GGUF / Hugging Face:** pick a local file or enter an approved publisher's `owner/repository`. Review its model card, license, quantization and size, download a pinned single-file GGUF, then choose a trusted llama.cpp runtime, compute and context. A short runtime/chat test is required before saving.
+- **Ollama:** copy the official installation link, install/start its local server yourself, detect installed models, optionally pull a reviewed library model, and test/add it. Cloud aliases are excluded. Ollama owns GPU selection, storage and service lifetime.
+- **LM Studio / local API:** install LM Studio from its official site, download/load a text model, configure GPU/context and start its Developer server. Select LM Studio or another OpenAI-compatible host, enter a root address such as `http://127.0.0.1:1234` (without `/v1`), discover models, then test/add one. Optional bearer credentials are DPAPI encrypted for this Windows user on this PC. Remove connections in the same tab.
+
+These connections currently support text and code attachments. They use the normal chat model picker, saved chats, quick chat and session performance history. Managed text and image workloads remain serialized; RustyLlama does not unload external applications' models. Local addresses do not prove that a host performs local inference: verify the host's privacy/proxy settings. Exact decode speed and GPU usage are unavailable when a compatible server does not report them.
+
+The chat **Task** selector adds balanced, coding or reasoning instructions to subsequent messages without changing models or overriding host configuration. **Image workflow** opens the existing stable-diffusion.cpp image studio.
+
+Under **Performance > Compare models with the same prompt**, choose two local models and run an explicit sequential comparison. The app stops its managed model before testing and afterward; restart your preferred model when finished. Results include bounded response samples and available speed/time/RAM measurements. Unload unused models in external hosts yourself for comparable memory conditions.
+
+Large verified model downloads retain completed parallel chunks on cancellation. Download the same pinned model again to rehash and reuse intact chunks. The final size/header/publisher SHA-256 checks still apply. Unfinished chunks, small downloads, or hosts without byte ranges restart. **Add models > Manage model storage** lists weights directly inside the configured download folder, checks duplicates using SHA-256 and deletes only explicitly selected unreferenced files. It also discards retained download parts. Linked folders/files and external engine libraries are excluded.

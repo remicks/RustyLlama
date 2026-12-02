@@ -18,6 +18,8 @@ internal sealed class LocalSetupWindow : Window
     internal LocalSetupWindow(App app)
     {
         this.app = app;
+        void ServerChanged() { if (app.Server.GamingMode) _ = Dispatcher.BeginInvoke(() => cancellation?.Cancel()); }
+        app.Server.Changed += ServerChanged; Closed += (_, _) => app.Server.Changed -= ServerChanged;
         Title = "Guided local model setup"; Width = 740; Height = 720; MinWidth = 520; MinHeight = 480; WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(BackgroundProperty, "WindowBrush"); SetResourceReference(ForegroundProperty, "TextBrush"); SetResourceReference(FontFamilyProperty, "UiFontFamily"); FontSize = 14;
         var layout = new Grid { Margin = new(22) }; layout.RowDefinitions.Add(new() { Height = GridLength.Auto }); layout.RowDefinitions.Add(new()); layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -90,7 +92,8 @@ internal sealed class LocalSetupWindow : Window
             await PrepareProbeAsync();
             var profile = new ModelProfile { Name = Path.GetFileNameWithoutExtension(localFile)[..Math.Min(100, Path.GetFileNameWithoutExtension(localFile).Length)], Model = localFile, Executable = runtime.Text.Trim(), Context = (int)context.SelectedItem, Acceleration = (string)compute.SelectedItem };
             profile.Validate(); nativeTest = true;
-            try { await app.Server.StartAsync(profile); token.ThrowIfCancellationRequested(); _ = await app.Server.ChatAsync([new("user", "Reply with Ready.")], token); }
+            try { await app.Server.StartAsync(profile); token.ThrowIfCancellationRequested(); var reply = await app.Server.ChatAsync([new("user", "Reply with Ready.")], token); if (string.IsNullOrWhiteSpace(reply)) throw new IOException("The model test returned no text."); }
+            catch { await app.Server.StopAsync(); throw; }
             finally { nativeTest = false; if (token.IsCancellationRequested) await app.Server.StopAsync(); }
             app.Settings.Profiles.Add(profile); app.Settings.SelectedId = profile.Id; app.Settings.TextRuntime = profile.Executable; app.Settings.ChatModelKey = "local";
             if (!app.Save()) throw new IOException("The tested profile could not be saved.");
@@ -151,7 +154,7 @@ internal sealed class LocalSetupWindow : Window
         foreach (var button in actions) button.IsEnabled = false;
         try { status.Text = "Working…"; await action(token); }
         catch (OperationCanceledException) { status.Text = "Setup cancelled. No unverified profile was added."; }
-        catch (Exception ex) when (ex is IOException or ArgumentException or InvalidOperationException or System.Net.Http.HttpRequestException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is IOException or ArgumentException or InvalidOperationException or System.Net.Http.HttpRequestException or System.Text.Json.JsonException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or FormatException or System.Collections.Generic.KeyNotFoundException)
         { status.Text = ex is System.Net.Http.HttpRequestException ? "The local engine or publisher could not be reached. Check installation, server address and connection." : ex.Message; }
         finally { foreach (var button in actions) button.IsEnabled = true; cancellation?.Dispose(); cancellation = null; work = null; if (completed) DialogResult = true; else if (closing) _ = Dispatcher.BeginInvoke(Close); }
     }

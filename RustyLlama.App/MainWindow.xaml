@@ -95,6 +95,11 @@
        <StackPanel Orientation="Horizontal"><TextBlock Text="Project"/>
        <ComboBox x:Name="ChatProjectPicker" Width="170" SelectionChanged="ChatProjectChanged" ToolTip="Use a project's instructions and reference files in this chat"/></StackPanel>
       </WrapPanel>
+      <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
+       <TextBlock Text="Task" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" Margin="4,0,8,0"/>
+       <ComboBox x:Name="TaskPresetPicker" Width="160" Height="38" Margin="0,0,8,0" SelectionChanged="TaskPresetChanged" ToolTip="Applies instructions to new messages without switching models or changing host GPU settings"/>
+       <Button Content="Image workflow" Height="38" Margin="0" Click="ImagesClick" ToolTip="Open image generation; text presets do not turn a text model into an image model"/>
+      </WrapPanel>
       <TextBlock x:Name="ChatPrivacyText" FontSize="12" Margin="2,0,0,0" TextTrimming="CharacterEllipsis"/>
      </StackPanel>
      <Border x:Name="HistoryPane" Grid.Row="1" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="8" Margin="0,0,10,0" Visibility="Collapsed">
@@ -246,6 +251,7 @@
      <ScrollViewer x:Name="LocalModelsPanel" Grid.Row="1" VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="0,0,12,16">
         <Button Content="Guided local setup and connections" Click="GuidedLocalSetupClick" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,0,0,16"/>
+        <Button Content="Manage model storage" Click="ModelStorageClick" HorizontalAlignment="Left" Margin="0,0,0,16"/>
         <TextBlock Text="Verified model catalog" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
         <TextBlock Text="Choose models for your own hardware. Download sizes are not total runtime memory requirements. Start text models at 4K context and images at 512x512; check your GPU/runtime support. Image and text workloads run one at a time." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,18"/>
         <ComboBox x:Name="CatalogFilter" SelectionChanged="CatalogFilterChanged"/>
@@ -383,6 +389,7 @@
       <TextBlock Text="Compare your local models" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
       <TextBlock Text="Last 200 in-app requests, kept only for this session. External clients still update live token speed. RAM is the model process working set at completion, not GPU VRAM. Missing measurements are shown as unavailable." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,16"/>
       <Button Content="Clear performance history" Click="ClearPerformanceClick" HorizontalAlignment="Left" Margin="0,0,0,16"/>
+      <Button Content="Compare models with the same prompt" Click="ModelComparisonClick" HorizontalAlignment="Left" Margin="0,0,0,16"/>
       <TextBlock x:Name="PerformanceEmpty" Text="Send a chat message to record your first measurement." Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,14"/>
       <ItemsControl x:Name="PerformanceRows">
        <ItemsControl.ItemTemplate><DataTemplate>

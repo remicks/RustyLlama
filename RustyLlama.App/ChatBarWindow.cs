@@ -90,19 +90,19 @@ internal sealed class ChatBarWindow : Window
     internal async Task AskAsync()
     {
         var text = input.Text.Trim();
-        if (text.Length == 0 || Busy || text.Length > 8000 || app.Window.CurrentBackend(out _) is not { } backend) return;
+        if (text.Length == 0 || Busy || app.Window.MainChatBusy || text.Length > 8000 || app.Window.CurrentBackend(out _) is not { } backend) return;
         generation = new CancellationTokenSource(); var started = DateTime.UtcNow;
         conversation.Add(new ChatMessage("user", text)); input.Clear(); answer.Text = ""; status.Text = "Thinking…"; Refresh(); status.Visibility = Visibility.Visible;
         var progress = new Progress<string>(value =>
         {
             answer.Text = value; answer.ScrollToEnd();
-            var t = app.Server.Tokens; var secs = (int)(DateTime.UtcNow - started).TotalSeconds;
+            var t = app.Window.ExternalSelected ? app.Window.ExternalTokens : app.Server.Tokens; var secs = (int)(DateTime.UtcNow - started).TotalSeconds;
             status.Text = "Writing" + (!backend.IsCloud && t.Rate is double r ? $" · {r:0} tok/s" : "") + $" · {secs}s"; Refresh(); status.Visibility = Visibility.Visible;
         });
         try
         {
             var turns = conversation.TakeLast(6).SkipWhile(m => m.Role != "user").Select(m => new ChatTurn(m.Role, m.Content)).ToList();
-            var result = await backend.StreamAsync("You are a helpful assistant answering quick questions. Be concise. Use fenced code blocks for code.", turns, new ChatOptions(), progress, generation.Token);
+            var result = await backend.StreamAsync("You are a helpful assistant answering quick questions. Be concise. Use fenced code blocks for code. " + TaskPresets.Find(app.Settings.TaskPreset).Instructions, turns, new ChatOptions(), progress, generation.Token);
             var reply = result.Text;
             answer.Text = reply; conversation.Add(new ChatMessage("assistant", reply)); status.Text = result.Note ?? (result.Usage?.Cost is { } cost ? $"{result.Usage.InputTokens + result.Usage.OutputTokens:N0} tokens · ${cost:0.0000}" : "");
         }
@@ -114,10 +114,13 @@ internal sealed class ChatBarWindow : Window
     /// <summary>UI tests: horizontal and vertical gap (px) between the placeholder text and where typed text starts.</summary>
     internal (double X, double Y) HintOffsetForTest()
     {
+        // Measure an actual glyph: an unfocused empty WPF TextBox can report a zero-height caret.
+        var previous = input.Text; input.Text = "x"; hint.Visibility = Visibility.Visible;
         UpdateLayout();
         var caret = input.GetRectFromCharacterIndex(0);
         var caretInField = input.TranslatePoint(caret.TopLeft, (UIElement)hint.Parent);
         var hintInField = hint.TranslatePoint(new Point(0, 0), (UIElement)hint.Parent);
+        input.Text = previous;
         return (Math.Abs(caretInField.X - hintInField.X), Math.Abs(caretInField.Y + caret.Height / 2 - (hintInField.Y + hint.ActualHeight / 2)));
     }
     internal bool ModelPickerShownForTest => modelPicker.IsVisible && modelPicker.SelectedItem is ModelProfile;

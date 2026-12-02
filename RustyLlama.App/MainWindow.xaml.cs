@@ -26,6 +26,8 @@ public partial class MainWindow : Window
     {
         this.app = app;
         InitializeComponent();
+        TaskPresetPicker.ItemsSource = TaskPresets.All;
+        TaskPresetPicker.SelectedItem = TaskPresets.Find(app.Settings.TaskPreset);
         ModelPicker.ItemsSource = app.Settings.Profiles;
         ModelPicker.SelectedItem = app.Settings.Profiles.FirstOrDefault(p => p.Id == app.Settings.SelectedId) ?? app.Settings.Profiles.FirstOrDefault();
         RuntimePicker.ItemsSource = new[] { "llama.cpp", "llamafile" };
@@ -168,7 +170,7 @@ public partial class MainWindow : Window
     private async void StopClick(object sender, RoutedEventArgs e) => await StopModelAsync();
     internal async Task StartSelectedAsync()
     {
-        if (app.IsUiTest || app.Server.GamingMode) return;
+        if (app.IsUiTest || app.Server.GamingMode || localWorkflowOpen) return;
             if (Selected is null || app.Server.IsBusy) return;
         try
         {

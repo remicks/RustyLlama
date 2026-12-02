@@ -22,7 +22,8 @@ public partial class MainWindow
     {
         var folder = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd('\\');
         if (app.Store.PortableRoot is not null) return "portable";
-        return string.Equals(new Installation().ExistingFolder()?.TrimEnd('\\'), folder, StringComparison.OrdinalIgnoreCase) ? "installed" : "unzipped";
+        try { return string.Equals(new Installation().ExistingFolder()?.TrimEnd('\\'), folder, StringComparison.OrdinalIgnoreCase) ? "installed" : "unzipped"; }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException) { return "unknown"; }
     }
     private void LoadCopySettings()
     {
@@ -32,6 +33,7 @@ public partial class MainWindow
         {
             "portable" => "This is a portable copy in " + folder + ". Its settings, models and runtimes are kept in that folder, so it works from a USB stick on any PC.",
             "installed" => "This copy is installed for your Windows account in " + folder + ". Copy it to a USB stick to use your models on other PCs, or switch to a portable copy.",
+            "unknown" => "This copy runs from " + folder + ". Windows installer metadata is unavailable for this account; installation status could not be checked.",
             _ => "This copy was unzipped to " + folder + " and keeps its settings on this PC. Install it for shortcuts and an Installed apps entry, or make it portable.",
         };
         SwitchPortableButton.Visibility = kind == "portable" ? Visibility.Collapsed : Visibility.Visible;

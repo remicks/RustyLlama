@@ -87,6 +87,8 @@ public sealed partial class ModelDownloader : IDisposable
         ValidateOffer(offer);
         if (!await gate.WaitAsync(0, token).ConfigureAwait(false)) throw new InvalidOperationException("One model download is already in progress.");
         string? partial = null;
+        FileStream? downloadLock = null;
+        bool keepResume = false;
         PartialFileRetained = false;
         try
         {
@@ -102,9 +104,15 @@ public sealed partial class ModelDownloader : IDisposable
                 return target;
             }
             var drive = new DriveInfo(Path.GetPathRoot(folder)!);
-            if (drive.AvailableFreeSpace < offer.Bytes + 536870912) throw new IOException("There is not enough free space for the model plus 512 MB of headroom.");
-            partial = target + "." + Guid.NewGuid().ToString("N") + ".partial";
             var parallel = offer.Bytes >= ParallelThreshold;
+            var resumePath = target + "." + offer.Sha256[..16] + ".partial";
+            long allocated = parallel && File.Exists(resumePath) && (File.GetAttributes(resumePath) & (FileAttributes.ReparsePoint | FileAttributes.SparseFile)) == 0 ? Math.Min(offer.Bytes, new FileInfo(resumePath).Length) : 0;
+            if (drive.AvailableFreeSpace < offer.Bytes - allocated + 536870912) throw new IOException("There is not enough free space for the remaining model data plus 512 MB of headroom.");
+            var lockPath = target + ".download.lock";
+            if (File.Exists(lockPath) && (File.GetAttributes(lockPath) & FileAttributes.ReparsePoint) != 0) throw new IOException("A download lock cannot be a link.");
+            downloadLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+            partial = parallel ? target + "." + offer.Sha256[..16] + ".partial" : target + "." + Guid.NewGuid().ToString("N") + ".partial";
+            if (File.Exists(partial) && (File.GetAttributes(partial) & FileAttributes.ReparsePoint) != 0) throw new IOException("A partial model cannot be a link.");
             var chunk = (offer.Bytes + Connections - 1) / Connections;
             using var response = await OpenAsync(offer.Download, token, parallel ? 0 : null, parallel ? chunk - 1 : null).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.PartialContent)
@@ -116,6 +124,7 @@ public sealed partial class ModelDownloader : IDisposable
             else
             {
                 if (response.Content.Headers.ContentLength is long size && size != offer.Bytes) throw new IOException("The server returned an unexpected model size.");
+                if (parallel) { File.Delete(partial); File.Delete(partial + ".resume.json"); }
                 await using (var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
                 await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, FileOptions.Asynchronous | FileOptions.SequentialScan))
                 using (var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
@@ -147,13 +156,21 @@ public sealed partial class ModelDownloader : IDisposable
             }
             token.ThrowIfCancellationRequested();
             File.Move(partial, target, false);
+            File.Delete(partial + ".resume.json");
             partial = null;
             progress?.Report(new(offer.Bytes, offer.Bytes, "Verified"));
             return target;
         }
+        catch (OperationCanceledException) { keepResume = token.IsCancellationRequested; throw; }
+        catch (HttpRequestException) { keepResume = true; throw; }
         finally
         {
-            if (partial is not null) { try { File.Delete(partial); } catch (IOException) { PartialFileRetained = true; } catch (UnauthorizedAccessException) { PartialFileRetained = true; } }
+            if (partial is not null)
+            {
+                if (keepResume && File.Exists(partial + ".resume.json")) PartialFileRetained = true;
+                else try { File.Delete(partial); File.Delete(partial + ".resume.json"); } catch (IOException) { PartialFileRetained = true; } catch (UnauthorizedAccessException) { PartialFileRetained = true; }
+            }
+            downloadLock?.Dispose();
             gate.Release();
         }
     }

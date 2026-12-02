@@ -42,3 +42,15 @@ Reviewed 2026-11-30. Focused implementation review and regression checks; not an
 - Binaries are unsigned. Native runtimes are trusted local code, not sandboxed by RustyLlama. Model-parser bugs remain possible. Keep Windows, WebView2, runtimes and GPU drivers updated.
 - Tests validate DPAPI, but the restricted test environment cannot fully establish normal-user NTFS ACL hardening. Malware running as the same Windows user is outside this protection boundary.
 - Runtime cleanup failures or abrupt power loss can leave private temporary files or stale discovery metadata. Always verify readiness. No guarantee of perfect security, compatibility or subscription savings is made.
+
+## v0.3.0 local engines and model tools
+
+- Per-PC external connection profiles validate model IDs and strict HTTP 127.0.0.1 root endpoints; proxies, cookies and redirects are disabled. Optional bearer tokens use Windows DPAPI and are excluded from plaintext JSON properties and portable settings.
+- Ollama /api/show is checked for remote_host/remote_model before chat; known cloud IDs are excluded. Custom hosts can relay requests despite a loopback address; the app states this privacy boundary and never treats a protocol test as proof of local inference.
+- Native Ollama NDJSON and compatible SSE are bounded, cancellable and require completion markers. Unavailable engine metrics are not fabricated. Connections never kill or unload host-owned services.
+- Public Hugging Face discovery accepts approved publishers and pins immutable revision/size/SHA-256. Local GGUF metadata parsing is bounded and does not execute model code. A user-triggered runtime/chat test precedes profile creation.
+- Retained parallel downloads use exclusive cross-instance locks and rehash saved chunk content before reuse; the full publisher digest is mandatory before installation. A local chunk digest only detects changed cached bytes; it is not publisher authenticity.
+- Storage actions are scoped to direct model files in the configured local folder, reject reparse points, recheck references and changed sizes, and require exclusive access plus explicit user confirmation before deletion. No external engine libraries are traversed.
+- New tests use synthetic responses/files. Hardware/GPU compatibility and third-party runtime behavior require a real setup test on the destination PC.
+
+Release validation completed locally: 209 automated checks passed with registry installation tests excluded by the sandbox; all 18 announcement safeguards passed; the full isolated WPF/WebView UI test passed, including the new dialogs in dark/light themes. NuGet audit refresh was blocked locally (NU1900); the release runner repeats normal restore/build and the full checks including installation tests before publication.

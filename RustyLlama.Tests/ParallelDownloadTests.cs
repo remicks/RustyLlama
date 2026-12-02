@@ -114,5 +114,34 @@ internal static class ParallelDownloadTests
             new DownloadProgress(0, 100, "Waiting", double.NaN).Remaining is null &&
             new DownloadProgress(50, 100, "Downloading", 25).ToString().Contains("MB/s"),
             "Download status reports bounded speed and remaining time without invalid estimates");
+        var resumeFolder = Path.Combine(root, "resume"); Directory.CreateDirectory(resumeFolder);
+        var partial = Path.Combine(resumeFolder, offer.FileName + "." + offer.Sha256[..16] + ".partial");
+        await File.WriteAllBytesAsync(partial, data);
+        var hashes = Enumerable.Range(0, 4).Select(i => Convert.ToHexString(SHA256.HashData(data.AsSpan((int)(i * chunk), (int)Math.Min(chunk, offer.Bytes - i * chunk))))).ToArray();
+        await File.WriteAllTextAsync(partial + ".resume.json", System.Text.Json.JsonSerializer.Serialize(new { Hash = offer.Sha256, Bytes = offer.Bytes, Parts = hashes }));
+        using (var changed = new FileStream(partial, FileMode.Open, FileAccess.Write)) { changed.Position = chunk + 8; changed.WriteByte(0); }
+        var resumed = new ConcurrentBag<long>();
+        using (var dl = new ModelDownloader(new Handler((request, _) => { resumed.Add(request.Headers.Range!.Ranges.Single().From!.Value); return Task.FromResult(Range(request)); })))
+        {
+            var path = await dl.DownloadAsync(offer, resumeFolder, null, default);
+            check(resumed.Count == 2 && resumed.Contains(chunk) && File.Exists(path) && !File.Exists(partial + ".resume.json"), "Resume rehashes retained chunks, redownloads altered content and verifies the final publisher digest");
+        }
+        var lockedFolder = Path.Combine(root, "locked"); Directory.CreateDirectory(lockedFolder);
+        using (var held = new FileStream(Path.Combine(lockedFolder, offer.FileName + ".download.lock"), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+        using (var dl = new ModelDownloader(new Handler((request, _) => Task.FromResult(Range(request)))))
+            check(await Fails(() => dl.DownloadAsync(offer, lockedFolder, null, default)), "A second downloader cannot modify the same model while its cross-instance lock is held");
+        var interruptedFolder = Path.Combine(root, "interrupted");
+        using (var cancel = new CancellationTokenSource())
+        using (var dl = new ModelDownloader(new Handler((request, _) => Task.FromResult(Range(request)))))
+        {
+            var progress = new StreamingTests.InlineProgress<DownloadProgress>(p => { if (p.Stage == "Saved resumable part") cancel.Cancel(); });
+            check(await Fails(() => dl.DownloadAsync(offer, interruptedFolder, progress, cancel.Token)) && dl.PartialFileRetained && Directory.EnumerateFiles(interruptedFolder, "*.resume.json").Any(), "Explicit cancellation retains completed chunks after every writer stops");
+        }
+        using (var dl = new ModelDownloader(new Handler((request, _) => Task.FromResult(Range(request)))))
+        {
+            bool reused = false;
+            var path = await dl.DownloadAsync(offer, interruptedFolder, new StreamingTests.InlineProgress<DownloadProgress>(p => { if (p.Stage.StartsWith("Resuming") && p.Received > 0) reused = true; }), default);
+            check(reused && File.Exists(path), "A retry resumes a real cancelled download and installs only the fully verified model");
+        }
     }
 }

@@ -28,7 +28,7 @@ public sealed record LocalEngineProfile
     public string Label => Name + " (" + Engine + ")";
     public void Validate()
     {
-        if (!Guid.TryParseExact(Id, "N", out _) || Name.Length is < 1 or > 100 || Name.Any(char.IsControl) ||
+        if (!Guid.TryParseExact(Id, "N", out _) || Name is null || Name.Length is < 1 or > 100 || Name.Any(char.IsControl) || Model is null || ProtectedCredential?.Length > 8192 ||
             !Enum.IsDefined(Engine) || Context is < 512 or > 32768) throw new ArgumentException("Invalid local engine profile.");
         LocalEngineClient.Endpoint(Endpoint);
         if (!Regex.IsMatch(Model, @"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$") || Model.Contains("..") || Model.EndsWith("-cloud", StringComparison.OrdinalIgnoreCase))
@@ -197,8 +197,8 @@ public sealed class ExternalChatBackend(LocalEngineProfile profile, Action<Token
         await client.VerifyLocalModelAsync(profile, timeout.Token).ConfigureAwait(false);
         var messages = new List<object> { new { role = "system", content = system } };
         messages.AddRange(turns.Select(t => (object)new { role = t.Role, content = ChatText.WithTextAttachments(t) }));
-        using var response = await client.SendAsync(profile, HttpMethod.Post, "api/chat", new { model = profile.Model, stream = true, messages, options = new { num_ctx = profile.Context, num_predict = 1024, temperature = 0.3 } }, timeout.Token).ConfigureAwait(false);
         var clock = Stopwatch.StartNew(); double? first = null; int? count = null; double? speed = null; long input = 0;
+        using var response = await client.SendAsync(profile, HttpMethod.Post, "api/chat", new { model = profile.Model, stream = true, messages, options = new { num_ctx = profile.Context, num_predict = 1024, temperature = 0.3 } }, timeout.Token).ConfigureAwait(false);
         var output = new StringBuilder(); bool done = false; long reportAt = 0;
         telemetry?.Invoke(new("Generating"));
         try
@@ -225,10 +225,11 @@ public sealed class ExternalChatBackend(LocalEngineProfile profile, Action<Token
             }
             if (!done) throw new IOException("The local response stopped before completion.");
             progress.Report(output.ToString());
+            var elapsed = clock.Elapsed.TotalMilliseconds;
             var compute = "Compute unavailable";
             try { using var probe = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token); probe.CancelAfter(TimeSpan.FromSeconds(2)); compute = await client.ComputeAsync(profile, probe.Token).ConfigureAwait(false); }
             catch (Exception ex) when (ex is IOException or HttpRequestException or JsonException or OperationCanceledException) { }
-            measured?.Invoke(new(count, speed, clock.Elapsed.TotalMilliseconds, first, compute));
+            measured?.Invoke(new(count, speed, elapsed, first, compute));
             return new(output.ToString(), count is int total ? new(input, total, null) : null, compute);
         }
         finally { telemetry?.Invoke(new("Idle", LastRate: speed, LastTokens: count ?? 0)); }

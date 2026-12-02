@@ -55,6 +55,7 @@ public partial class MainWindow
     internal IChatBackend? CurrentBackend(out string problem)
     {
         problem = "";
+        if (localWorkflowOpen) { problem = "Finish local model setup or model tools before sending another chat request."; return null; }
         if (ExternalSelected)
         {
             if (app.Server.GamingMode || app.Server.ImageBusy || app.Server.State is "Starting" or "Ready") { problem = "Stop the managed model and turn off Gaming mode before using another local engine."; return null; }
@@ -142,6 +143,7 @@ public partial class MainWindow
     private async Task SubmitChatAsync(string text)
     {
         if (chatBusy) return;
+        if (app.ChatBar?.Busy == true) { await ScriptAsync("showNotice", "Finish the quick chat request first."); await ScriptAsync("setBusy", false); return; }
         var backend = CurrentBackend(out var problem);
         if (backend is null) { await ScriptAsync("showNotice", problem); await ScriptAsync("setBusy", false); return; }
         var files = pendingAttachments.ToList();
@@ -204,7 +206,7 @@ public partial class MainWindow
     {
         var project = Projects.Get(conversation?.ProjectId ?? activeProjectId);
         var files = project is null ? [] : Projects.ReadFiles(project, backend.IsCloud ? 400_000 : 6_000);
-        return SystemPrompt.Build(project, files, app.Settings.MemoryEnabled ? Memory.Load() : []);
+        return SystemPrompt.Build(project, files, app.Settings.MemoryEnabled ? Memory.Load() : []) + "\n\nTask preference: " + TaskPresets.Find(app.Settings.TaskPreset).Instructions;
     }
     /// <summary>What the model is doing right now, for the animated status line under the chat.</summary>
     private object DescribeActivity(DateTime started, IChatBackend backend)

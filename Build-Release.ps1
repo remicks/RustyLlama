@@ -11,7 +11,7 @@ if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 dotnet publish .\RustyLlama.App\RustyLlama.App.csproj -c Release -r win-x64 --self-contained $selfContained -p:PublishSingleFile=false -o $out
 if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
 Copy-Item .\README.md,.\SHARING.md,.\THIRD-PARTY-NOTICES.md,.\SECURITY-REVIEW.md,.\Get-LocalModelStatus.ps1 -Destination $out -Force
-if (Get-ChildItem -LiteralPath $out -File -Recurse | Where-Object { $_.Name -in @('settings.json','connection.json','latest-server.log','prompt.txt') -or $_.Extension -in @('.gguf','.safetensors','.partial') }) {
+if (Get-ChildItem -LiteralPath $out -File -Recurse | Where-Object { $_.Name -in @('settings.json','connection.json','local-engines.json','cloud-keys.dat','latest-server.log','prompt.txt') -or $_.Extension -in @('.gguf','.safetensors','.partial') -or $_.Name -like '*.resume.json' }) {
     throw 'Refusing to package private settings, keys, prompts, logs or model weights.'
 }
 Compress-Archive -Path "$out\*" -DestinationPath "$out.zip" -Force

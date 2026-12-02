@@ -65,6 +65,7 @@ public sealed class Preferences
     // Chat (v0.2.0): which model answers in chat ("local" or a cloud key such as "anthropic:claude-sonnet-5-5"), saved history,
     // and the framework switches for memory and web search.
     public string ChatModelKey { get; set; } = "local";
+    public string TaskPreset { get; set; } = "balanced";
     public bool SaveChatHistory { get; set; } = true;
     public bool MemoryEnabled { get; set; }
     public bool WebSearchEnabled { get; set; }

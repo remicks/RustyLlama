@@ -157,7 +157,7 @@ public partial class MainWindow
         finally
         {
             downloadCancellation?.Dispose(); downloadCancellation = null;
-            if (downloader.PartialFileRetained) DownloadStatus.Text += " A temporary file could not be removed; check the download folder.";
+            if (downloader.PartialFileRetained) DownloadStatus.Text += " Retained download parts can be resumed by downloading the same model again, or discarded in Model storage.";
             DownloadButton.IsEnabled = true; CancelDownloadButton.IsEnabled = false; CatalogPicker.IsEnabled = true;
         }
     }
@@ -195,6 +195,22 @@ public partial class MainWindow
             foreach (var look in Enum.GetValues<TrayLook>()) { using var trayIcon = TrayIconFactory.Create(look); if (trayIcon.Width <= 0) throw new InvalidOperationException("Tray icon failed: " + look); }
         }
         app.Settings.AccentName = "Midnight Purple"; app.Settings.ThemeMode = "Dark"; ThemeManager.Apply(app.Settings);
+        // Local-engine/model tools render without contacting an engine or loading weights.
+        foreach (var mode in new[] { "Dark", "Light" })
+        {
+            app.Settings.ThemeMode = mode; ThemeManager.Apply(app.Settings);
+            var localSetup = new LocalSetupWindow(app) { Owner = this }; localSetup.Show();
+            var tabs = ((Grid)localSetup.Content).Children.OfType<TabControl>().Single();
+            if (tabs.Items.Count != 3) throw new InvalidOperationException("Guided engine tabs missing.");
+            for (int i = 0; i < tabs.Items.Count; i++) { tabs.SelectedIndex = i; await Task.Delay(30); SaveUiSnapshot($"local-setup-{mode}-{i}.png", (FrameworkElement)localSetup.Content); }
+            localSetup.Close();
+            foreach (var storage in new[] { true, false })
+            {
+                var tools = new ModelToolsWindow(app, storage) { Owner = this }; tools.Show(); await Task.Delay(30);
+                SaveUiSnapshot($"model-tools-{mode}-{storage}.png", (FrameworkElement)tools.Content); tools.Close();
+            }
+        }
+        app.Settings.ThemeMode = "Dark"; ThemeManager.Apply(app.Settings);
         await NavigateAsync("Settings");
         SaveSettingsClick(this, new RoutedEventArgs());
         var stored = app.Store.Load();
@@ -244,7 +260,7 @@ public partial class MainWindow
         await copier.CopyAppOnlyForTestAsync(usb); copier.Close();
         if (!File.Exists(Path.Combine(usb, "RustyLlama.exe")) || !PortableLayout.IsPortable(usb) || !File.Exists(Path.Combine(usb, "Data", "settings.json")) || Directory.Exists(Path.Combine(usb, "Models")) && Directory.EnumerateFiles(Path.Combine(usb, "Models")).Any())
             throw new InvalidOperationException("Copy to folder did not produce a portable copy: " + copier.StatusText);
-        if (CopyKindName() != (app.Store.PortableRoot is null ? "unzipped" : "portable") || CopyModeText.Text.Length == 0) throw new InvalidOperationException("Copy mode description is wrong: " + CopyKindName());
+        if (CopyKindName() != "unknown" && CopyKindName() != (app.Store.PortableRoot is null ? "unzipped" : "portable") || CopyModeText.Text.Length == 0 || CopyKindName() == "unknown" && !CopyModeText.Text.Contains("unavailable")) throw new InvalidOperationException("Copy mode description is wrong: " + CopyKindName());
         Directory.Delete(Path.GetDirectoryName(usb)!, true);
         // Setup wizard: cancelling saves nothing and undoes the theme preview; Finish saves the choices.
         var before = File.ReadAllText(app.Store.SettingsPath); var accentBefore = ThemeManager.Accent;

@@ -7,3 +7,5 @@ The bundled fonts retain their original names and licenses. See Fonts/OFL-*.txt 
 Microsoft.Web.WebView2 SDK is distributed under Microsoft's package license: https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4370.26/License
 
 WebView2 Runtime is supplied by Microsoft separately. llama.cpp/llamafile and model weights are user-provided and subject to their respective licenses; they are not included in RustyLlama.
+
+The official Anthropic C# SDK (NuGet package `Anthropic`, Apache-2.0, https://licenses.nuget.org/Apache-2.0) and the official OpenAI .NET library (NuGet package `OpenAI`, MIT, https://licenses.nuget.org/MIT) are included for optional cloud chat. They are used only when the user adds their own API key; Claude and OpenAI models run on those companies' services under the user's own account and terms.

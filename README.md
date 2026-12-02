@@ -1,6 +1,6 @@
 # RustyLlama
 
-Version **0.1.16** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **0.2.0** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
 ## Install
 
@@ -69,6 +69,18 @@ Chat supports streamed text, inert fenced code blocks, basic highlighting and co
 Generated chat content never executes commands, HTML or scripts. Generated content never executes commands, HTML or scripts. Rejected prompts preserve the draft. Chat stays in bounded session memory and clears on model restart/app exit. WebView2 maintains normal local browser data. No conversation export or attachments are provided.
 
 In-app and tray hover show sampled token speed/count/activity and the last runtime timing, including external coding clients on the owned server. Unsupported telemetry is labeled unavailable. Performance retains the last 200 **in-app** request measurements in memory: model, compute, context, outcome, generation speed, first-token latency, total elapsed time and process working-set RAM at completion. RAM is not GPU VRAM or a peak; missing readings remain unavailable. Clear history at any time.
+
+## Cloud models, attachments and saved chats (v0.2.0)
+
+**Cloud models.** Besides your local model, chat can use **Claude** (Opus 5.5, Sonnet 5.5, Haiku 5.5) and **OpenAI** models with your own API key — useful as a simple, fast chat app when you don't need the full Claude or ChatGPT apps. Add keys in **Settings > Cloud models** (from console.anthropic.com and platform.openai.com; *Copy console link* gives the address). API use is billed per use by each company and is separate from a Claude or ChatGPT subscription; subscription logins can't be used by other apps. After saving an OpenAI key, RustyLlama asks OpenAI which chat models your key can use (**Refresh model list**).
+
+Pick the model in the chat toolbar: **🖥 Local** stays on this PC; **☁** models send your messages and attached files to that company, and the toolbar says so. Each reply shows which model wrote it, its tokens and an estimated cost where the price is known. Claude Opus and Sonnet requests opt into Anthropic's server-side refusal fallbacks. Keys are encrypted with Windows DPAPI for your account on this PC, kept in this PC's app-data folder (never in a portable copy), shown only as their last four characters, and never logged. The quick chat bar uses the same model as the main chat.
+
+**Attachments.** The 📎 button adds up to 10 files per message: images (PNG, JPEG, GIF, WebP) and PDFs for cloud models, and text or code files for every model (the local model receives them inline as text). Files over 20 MB are refused.
+
+**Saved chats.** Chats are saved on this PC (in your RustyLlama data folder, or the portable `Data` folder) with their attachments, and listed under **Chats** in the toolbar with search, reopen and delete. **New chat** starts a fresh one; restarting or switching the local model no longer clears the conversation. Turn saving off or delete everything in **Settings > Cloud models > Saved chats**.
+
+**Groundwork for what's next.** Projects (instructions plus reference files per chat), memory (facts to remember, editable) and web search for cloud models are built into the chat engine and storage, but have no screens yet; they are switched off until a later release adds them.
 
 ## Overlays and quick chat
 

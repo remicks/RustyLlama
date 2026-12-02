@@ -49,29 +49,32 @@ function clock(value){const d=value?new Date(value):new Date();return isNaN(d)?'
 function setHeader(row){
   // Compact (IRC) style shows "[12:04] <you>"; other styles show the plain name and time.
   const irc=view.style==='compact',name=row.querySelector('.name'),time=row.querySelector('time');
-  const base=row.classList.contains('user')?'You':view.assistantName;
+  const base=row.classList.contains('user')?'You':(row.dataset.model||view.assistantName);
   name.textContent=irc?'<'+(row.classList.contains('user')?'you':base)+'>':base;
   time.textContent=irc?'['+row.dataset.clock+']':row.dataset.clock;
 }
 function button(text,title,action){const b=document.createElement('button');b.type='button';b.className='action';b.textContent=text;b.title=title;b.addEventListener('click',action);return b;}
-function addMessage(role,text,time){
+function addMessage(role,text,time,extra){
+  extra=extra||{};
   const user=role==='user',previous=messages.lastElementChild;
-  const row=document.createElement('article');row.className='message '+(user?'user':'assistant');row.dataset.clock=clock(time);
+  const row=document.createElement('article');row.className='message '+(user?'user':'assistant');row.dataset.clock=clock(time);if(!user&&extra.model)row.dataset.model=String(extra.model).slice(0,60);
   if(previous&&previous.classList.contains('message')&&previous.classList.contains(user?'user':'assistant'))row.classList.add('grouped');
   const avatar=document.createElement('div');avatar.className='avatar';avatar.setAttribute('aria-hidden','true');
   if(user)avatar.textContent='You';else{const img=document.createElement('img');img.src='llama.png';img.alt='';avatar.append(img);}
   const content=document.createElement('div');content.className='content';
   const header=document.createElement('header');const name=document.createElement('span');name.className='name';const stamp=document.createElement('time');header.append(name,stamp);
+  if(extra.usage){const u=document.createElement('span');u.className='usage';u.textContent=String(extra.usage);header.append(u);}
   const bubble=document.createElement('div');bubble.className='bubble';
   if(user)bubble.textContent=text;else renderContent(bubble,text);
   row.rawText=text;
   const actions=document.createElement('div');actions.className='actions';
   actions.append(button('Copy','Copy this message',()=>post({type:'copy',text:row.rawText})));
   if(!user)actions.append(button('Use as image prompt','Send this reply to the image studio',()=>post({type:'imagePrompt',text:row.rawText})));
-  content.append(header,bubble,actions);row.append(avatar,content);setHeader(row);
+  const files=fileChips(extra.files||[]);
+  content.append(header);if(files)content.append(files);content.append(bubble,actions);row.append(avatar,content);setHeader(row);
   messages.append(row);keepActivityLast();return row;
 }
-function restoreMessages(items){liveRow=null;messages.replaceChildren();if(!items.length)messages.append(welcome.cloneNode(true));for(const item of items)addMessage(item.role,item.content,item.time);keepActivityLast();messages.scrollTop=messages.scrollHeight;}
+function restoreMessages(items){liveRow=null;messages.replaceChildren();if(!items.length)messages.append(welcome.cloneNode(true));for(const item of items)addMessage(item.role,item.content,item.time,{model:item.model,usage:item.usage,files:item.files});keepActivityLast();messages.scrollTop=messages.scrollHeight;}
 function updateAssistant(text){if(!liveRow)liveRow=addMessage('assistant','');liveRow.rawText=text;renderContent(liveRow.querySelector('.bubble'),text);messages.scrollTop=messages.scrollHeight;}
 function setDraft(text){if(promptBox.value!==text)promptBox.value=text;}
 function acceptDraft(text){if(promptBox.value.trim()===text){promptBox.value='';post({type:'draft',text:''});}}
@@ -79,7 +82,7 @@ function setReady(value){ready=value;updateControls()}
 function setBusy(value){busy=value;updateControls();if(!busy&&document.hasFocus())promptBox.focus()}
 function updateControls(){send.disabled=!ready||busy;promptBox.disabled=false;cancel.hidden=!busy;send.hidden=busy;clear.disabled=busy;}
 function showNotice(text){document.getElementById('notice').textContent=text}
-function submit(){const text=promptBox.value.trim();if(!text||!ready||busy)return;showNotice('');setBusy(true);post({type:'send',text:text});}
+function submit(){const text=promptBox.value.trim();if(!text&&!pending.length||!ready||busy)return;showNotice('');setBusy(true);post({type:'send',text:text});}
 promptBox.addEventListener('input',()=>post({type:'draft',text:promptBox.value}));
 send.addEventListener('click',submit);promptBox.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();submit()}});
 cancel.addEventListener('click',()=>post({type:'cancel'}));clear.addEventListener('click',()=>{showNotice('');post({type:'clear'})});updateControls();
@@ -95,3 +98,25 @@ function setActivity(state){
   activity.hidden=false;keepActivityLast();messages.scrollTop=messages.scrollHeight;
 }
 function keepActivityLast(){const a=document.getElementById('activity');if(a&&!a.hidden&&messages.lastElementChild!==a)messages.append(a);}
+
+// Attachments: chips for files waiting to be sent, and on sent messages. Names only; file contents never enter the page.
+const kinds={image:'🖼',pdf:'📄',text:'📝'};
+let pending=[];
+function fileChips(list){
+  if(!list||!list.length)return null;
+  const wrap=document.createElement('div');wrap.className='files';
+  for(const f of list){const chip=document.createElement('span');chip.className='file';chip.textContent=(kinds[f.kind]||'📎')+' '+String(f.name).slice(0,80);wrap.append(chip);}
+  return wrap;
+}
+function setAttachments(list){
+  pending=Array.isArray(list)?list:[];
+  const box=document.getElementById('attachments');box.replaceChildren();
+  pending.forEach((f,i)=>{
+    const chip=document.createElement('span');chip.className='file pending';
+    chip.textContent=(kinds[f.kind]||'📎')+' '+String(f.name).slice(0,60);
+    const x=document.createElement('button');x.type='button';x.className='remove';x.textContent='×';x.title='Remove '+f.name;x.addEventListener('click',()=>post({type:'removeAttachment',index:i}));
+    chip.append(x);box.append(chip);
+  });
+  box.hidden=pending.length===0;
+}
+document.getElementById('attach').addEventListener('click',()=>post({type:'attach'}));

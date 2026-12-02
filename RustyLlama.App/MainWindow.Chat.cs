@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Win32;
 namespace RustyLlama;
 
 public partial class MainWindow
@@ -7,9 +8,28 @@ public partial class MainWindow
     private Task? activeChatTask;
     internal static readonly (string Key, string Label)[] ChatStyles =
         [("bubbles", "Bubbles (text message)"), ("discord", "Discord"), ("classic", "Classic (document)"), ("compact", "Compact (IRC / terminal)")];
-    // Send times live beside the history (by reference) so ChatMessage stays exactly what the model API receives.
-    private readonly ConditionalWeakTable<ChatMessage, StrongBox<DateTime>> chatTimes = new();
-    private ChatMessage Stamp(ChatMessage message) { chatTimes.AddOrUpdate(message, new StrongBox<DateTime>(DateTime.Now)); return message; }
+    /// <summary>Details kept beside each history message (by reference), so ChatMessage stays exactly what a model API receives.</summary>
+    private sealed class ChatMeta
+    {
+        public DateTime Time = DateTime.Now;
+        public List<ChatAttachment> Attachments = [];
+        public List<StoredAttachment>? Stored;
+        public string? Model;
+        public ChatUsage? Usage;
+    }
+    private readonly ConditionalWeakTable<ChatMessage, ChatMeta> chatMeta = new();
+    private readonly List<ChatAttachment> pendingAttachments = [];
+    private Conversation? conversation;
+    internal ConversationStore Conversations => new(Path.Combine(app.Store.Folder, "Chats"));
+    internal CloudKeyStore CloudKeys => new(app.Store.LocalFolder);
+    internal ProjectStore Projects => new(Path.Combine(app.Store.Folder, "Projects"));
+    internal MemoryStore Memory => new(app.Store.Folder);
+    private ChatMeta Meta(ChatMessage m) => chatMeta.GetValue(m, _ => new ChatMeta());
+    private ChatMessage Stamp(ChatMessage message, IEnumerable<ChatAttachment>? files = null, string? model = null, ChatUsage? usage = null)
+    {
+        var meta = new ChatMeta { Attachments = files?.ToList() ?? [], Model = model, Usage = usage };
+        chatMeta.AddOrUpdate(message, meta); return message;
+    }
     private void ReadChatView()
     {
         app.Settings.ChatStyle = ChatStyles[Math.Max(0, ChatStylePicker.SelectedIndex)].Key;
@@ -21,8 +41,32 @@ public partial class MainWindow
     private Task SendChatViewCoreAsync(Preferences s) => ScriptAsync("applyChatView", new
     {
         style = s.ChatStyle, timestamps = s.ChatTimestamps, avatars = s.ChatAvatars, density = s.ChatDensity,
-        assistantName = app.Server.ActiveProfile?.Name is { Length: > 0 } name ? name : "Local assistant",
+        assistantName = ChatModelLabel,
     });
+
+    // ---- Which model answers -------------------------------------------------------------------
+    internal bool CloudSelected => !app.Settings.ChatModelKey.Equals("local", StringComparison.OrdinalIgnoreCase);
+    internal CloudModel? SelectedCloudModel => CloudSelected ? CloudCatalog.Find(app.Settings.ChatModelKey, OpenAIModelsFromSettings()) : null;
+    private IEnumerable<CloudModel> OpenAIModelsFromSettings() => CloudCatalog.OpenAIFromListing(app.Settings.OpenAIModels);
+    internal string ChatModelLabel => SelectedCloudModel?.Label ?? (app.Server.ActiveProfile?.Name is { Length: > 0 } name ? name : "Local assistant");
+    /// <summary>The backend for the chosen model, or null with a reason the chat can't send yet.</summary>
+    internal IChatBackend? CurrentBackend(out string problem)
+    {
+        problem = "";
+        if (!CloudSelected)
+        {
+            if (app.Server.GamingMode) { problem = "Turn off Gaming mode before using the local model, or pick a cloud model."; return null; }
+            if (!app.Server.IsReady) { problem = "Start a local model, or pick a cloud model in the chat model list."; return null; }
+            return new LocalChatBackend(app.Server);
+        }
+        var model = SelectedCloudModel;
+        if (model is null) { problem = "The selected cloud model is no longer available. Pick another model."; return null; }
+        var key = CloudKeys.Get(model.Provider);
+        if (key is null) { problem = "Add your " + model.ProviderName + " API key in Settings > Cloud models to use " + model.Label + "."; return null; }
+        return model.Provider == CloudProvider.Anthropic ? new AnthropicChatBackend(key, model) : new OpenAIChatBackend(key, model);
+    }
+    internal bool ChatAvailable => CurrentBackend(out _) is not null;
+
     private async void ChatMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (!ReferenceEquals(sender, web?.CoreWebView2) || !e.Source.StartsWith("https://rustyllama.local/", StringComparison.Ordinal)) return;
@@ -32,7 +76,10 @@ public partial class MainWindow
             if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String) return;
             var command = type.GetString();
             if (command == "cancel") { generation?.Cancel(); return; }
-            if (command == "clear") { if (!chatBusy) { history.Clear(); partialResponse = ""; await RestoreChatAsync(); } return; }
+            if (command == "clear") { if (!chatBusy) { await NewChatAsync(); } return; }
+            if (command == "attach") { await PickAttachmentsAsync(); return; }
+            if (command == "removeAttachment" && doc.RootElement.TryGetProperty("index", out var idx) && idx.TryGetInt32(out var i) && i >= 0 && i < pendingAttachments.Count)
+            { pendingAttachments.RemoveAt(i); await SendAttachmentsAsync(); return; }
             if (!doc.RootElement.TryGetProperty("text", out var input) || input.ValueKind != JsonValueKind.String) return;
             var text = input.GetString() ?? "";
             if (command == "imagePrompt")
@@ -52,43 +99,82 @@ public partial class MainWindow
         }
         catch (JsonException) { }
     }
+
+    // ---- Attachments -----------------------------------------------------------------------------
+    private async Task PickAttachmentsAsync()
+    {
+        var picker = new OpenFileDialog
+        {
+            Multiselect = true, CheckFileExists = true, Title = "Attach files",
+            Filter = "Images, PDFs and text files|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.pdf;" + string.Join(";", ChatAttachment.TextExtensions.Select(x => "*" + x)) + "|All files|*.*",
+        };
+        if (picker.ShowDialog(this) != true) return;
+        var problems = new List<string>();
+        foreach (var path in picker.FileNames)
+        {
+            if (pendingAttachments.Count >= 10) { problems.Add("Up to 10 files can be attached to one message."); break; }
+            try { pendingAttachments.Add(ChatAttachment.FromFile(path)); }
+            catch (Exception ex) when (ex is IOException or NotSupportedException or UnauthorizedAccessException) { problems.Add(ex.Message); }
+        }
+        await AddAttachmentsAsync([], problems);
+    }
+    internal async Task AddAttachmentsAsync(IEnumerable<ChatAttachment> files, List<string>? problems = null)
+    {
+        pendingAttachments.AddRange(files);
+        problems ??= [];
+        var backend = CurrentBackend(out _);
+        if (backend is { SupportsImages: false } && pendingAttachments.Any(a => !a.IsText)) problems.Add("The local model can read text and code files only. Pick a Claude or OpenAI model for images and PDFs.");
+        await SendAttachmentsAsync();
+        if (problems.Count > 0) await ScriptAsync("showNotice", string.Join("\n", problems.Distinct()));
+    }
+    private Task SendAttachmentsAsync() => ScriptAsync("setAttachments", pendingAttachments.Select(a => new { name = a.Name, kind = a.IsImage ? "image" : a.IsPdf ? "pdf" : "text", size = a.Data.LongLength }).ToArray());
+
+    // ---- Sending ---------------------------------------------------------------------------------
     private async Task SubmitChatAsync(string text)
     {
         if (chatBusy) return;
-        if (!app.Server.IsReady || app.Server.GamingMode)
-        { await ScriptAsync("showNotice", "Turn off Gaming mode and start a model before sending."); await ScriptAsync("setBusy", false); return; }
-        int context = app.Server.ActiveProfile?.Context ?? 8192;
+        var backend = CurrentBackend(out var problem);
+        if (backend is null) { await ScriptAsync("showNotice", problem); await ScriptAsync("setBusy", false); return; }
+        var files = pendingAttachments.ToList();
+        if (text.Length == 0 && files.Count == 0) { await ScriptAsync("setBusy", false); return; }
+        if (!backend.SupportsImages && files.Any(f => !f.IsText))
+        { await ScriptAsync("showNotice", "The local model can read text and code files only. Remove images/PDFs or pick a cloud model."); await ScriptAsync("setBusy", false); return; }
+        // Local models have small context windows; cloud models get a generous history.
+        int context = backend.IsCloud ? 400_000 : app.Server.ActiveProfile?.Context ?? 8192;
         int output = Math.Clamp(context / 4, 128, 2048);
-        int budget = Math.Clamp((context - output - 256) * 2, 256, 100000);
-        if (text.Length == 0 || text.Length > 24000 || text.Length > budget)
-        { await ScriptAsync("showNotice", "This message is too long for the selected context. Your draft has been kept; shorten it or increase context in Models."); await ScriptAsync("setBusy", false); return; }
+        int budget = backend.IsCloud ? 600_000 : Math.Clamp((context - output - 256) * 2, 256, 100000);
+        int messageSize = text.Length + files.Where(f => f.IsText).Sum(f => f.Data.Length);
+        if (text.Length > 24000 || !backend.IsCloud && messageSize > budget)
+        { await ScriptAsync("showNotice", "This message is too long for the selected context. Your draft has been kept; shorten it, increase context in Models, or pick a cloud model."); await ScriptAsync("setBusy", false); return; }
         chatBusy = true; partialResponse = "";
         var session = chatSession;
         var requestCancellation = new CancellationTokenSource(); generation = requestCancellation;
         bool finished = false;
         if (draftText.Trim() == text) draftText = "";
         await ScriptAsync("acceptDraft", text);
-        history.Add(Stamp(new ChatMessage("user", text)));
+        pendingAttachments.Clear(); await SendAttachmentsAsync();
+        history.Add(Stamp(new ChatMessage("user", text), files));
         TrimHistory();
         await RestoreChatAsync();
         var started = DateTime.UtcNow;
         var progress = new Progress<string>(value => {
             if (finished || session != chatSession) return;
             partialResponse = value;
-            if (IsVisible) { _ = ScriptAsync("updateAssistant", value); _ = ScriptAsync("setActivity", DescribeActivity(started)); }
+            if (IsVisible) { _ = ScriptAsync("updateAssistant", value); _ = ScriptAsync("setActivity", DescribeActivity(started, backend)); }
         });
         string? notice = null;
         var activity = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-        activity.Tick += (_, _) => { if (!finished && session == chatSession) _ = ScriptAsync("setActivity", DescribeActivity(started)); };
-        activity.Start(); _ = ScriptAsync("setActivity", DescribeActivity(started));
+        activity.Tick += (_, _) => { if (!finished && session == chatSession) _ = ScriptAsync("setActivity", DescribeActivity(started, backend)); };
+        activity.Start(); _ = ScriptAsync("setActivity", DescribeActivity(started, backend));
         try
         {
-            var recent = history.TakeLast(20).ToList();
+            var recent = history.TakeLast(backend.IsCloud ? 60 : 20).ToList();
             while (recent.Count > 1 && recent.Sum(m => m.Content.Length) > budget) recent.RemoveAt(0);
             while (recent.Count > 1 && recent[0].Role != "user") recent.RemoveAt(0);
-            var messages = new[] { new ChatMessage("system", "You are a helpful local coding assistant. Give accurate, concise explanations and code. State uncertainty clearly. Use fenced code blocks for code.") }.Concat(recent).ToArray();
-            var answer = await app.Server.ChatStreamAsync(messages, progress, requestCancellation.Token);
-            if (session == chatSession) history.Add(Stamp(new ChatMessage("assistant", answer)));
+            var turns = recent.Select(m => new ChatTurn(m.Role, m.Content, m.Role == "user" ? Meta(m).Attachments : null)).ToList();
+            var reply = await backend.StreamAsync(BuildSystemPrompt(backend), turns, new ChatOptions(WebSearch: app.Settings.WebSearchEnabled && backend.SupportsWebSearch), progress, requestCancellation.Token);
+            if (session == chatSession) history.Add(Stamp(new ChatMessage("assistant", reply.Text), model: backend.Label, usage: reply.Usage));
+            notice = reply.Note;
         }
         catch (OperationCanceledException) { notice = "Generation stopped. Any received text has been kept."; KeepPartial(); }
         catch (Exception ex) { notice = ex.Message; KeepPartial(); }
@@ -97,18 +183,27 @@ public partial class MainWindow
             finished = true; activity.Stop(); await ScriptAsync("setActivity", (object?)null!); requestCancellation.Dispose();
             if (ReferenceEquals(generation, requestCancellation)) generation = null;
             chatBusy = false;
-            if (session == chatSession) { partialResponse = ""; TrimHistory(); }
+            if (session == chatSession) { partialResponse = ""; TrimHistory(); SaveConversation(); }
             await RestoreChatAsync();
             if (notice is not null && session == chatSession) await ScriptAsync("showNotice", notice);
         }
-        void KeepPartial() { if (session == chatSession && partialResponse.Length > 0) history.Add(Stamp(new ChatMessage("assistant", partialResponse))); }
+        void KeepPartial() { if (session == chatSession && partialResponse.Length > 0) history.Add(Stamp(new ChatMessage("assistant", partialResponse), model: backend.Label)); }
+    }
+    /// <summary>Base instructions plus, when set up, the chat's project and remembered facts (framework for projects and memory).</summary>
+    private string BuildSystemPrompt(IChatBackend backend)
+    {
+        var project = Projects.Get(conversation?.ProjectId);
+        var files = project is null ? [] : Projects.ReadFiles(project, backend.IsCloud ? 400_000 : 6_000);
+        return SystemPrompt.Build(project, files, app.Settings.MemoryEnabled ? Memory.Load() : []);
     }
     /// <summary>What the model is doing right now, for the animated status line under the chat.</summary>
-    private object DescribeActivity(DateTime started)
+    private object DescribeActivity(DateTime started, IChatBackend backend)
     {
-        var tokens = app.Server.Tokens;
         var elapsed = DateTime.UtcNow - started;
         var time = elapsed.TotalMinutes >= 1 ? $"{(int)elapsed.TotalMinutes}m {elapsed.Seconds:00}s" : $"{elapsed.Seconds}s";
+        if (backend.IsCloud)
+            return partialResponse.Length > 0 ? new { phase = "writing", label = "Writing", detail = backend.Label, elapsed = time } : new { phase = "thinking", label = "Thinking", detail = backend.Label, elapsed = time };
+        var tokens = app.Server.Tokens;
         string phase, label;
         if (partialResponse.Length > 0) (phase, label) = ("writing", "Writing");
         else if (tokens.Phase == "Processing prompt") (phase, label) = ("reading", "Reading your message");
@@ -118,10 +213,61 @@ public partial class MainWindow
     }
     private void TrimHistory()
     {
-        while (history.Count > 80 || history.Sum(m => m.Content.Length) > 160000)
+        while (history.Count > 200 || history.Sum(m => m.Content.Length) > 1_000_000)
         {
             if (history.Count <= 1) break;
             history.RemoveRange(0, Math.Min(2, history.Count - 1));
         }
+    }
+
+    // ---- Saved conversations ---------------------------------------------------------------------
+    /// <summary>Saves the current chat (when history saving is on). Attachments are written once, beside the chat.</summary>
+    internal void SaveConversation()
+    {
+        if (!app.Settings.SaveChatHistory || history.Count == 0) return;
+        try
+        {
+            var store = Conversations;
+            conversation ??= new Conversation { Title = Conversation.TitleFrom(history.First(m => m.Role == "user").Content), ModelKey = app.Settings.ChatModelKey };
+            conversation.ModelKey = app.Settings.ChatModelKey;
+            conversation.Messages = history.Select(m =>
+            {
+                var meta = Meta(m);
+                meta.Stored ??= meta.Attachments.Select(a => store.SaveAttachment(conversation.Id, a)).ToList();
+                return new StoredMessage { Role = m.Role, Content = m.Content, Time = meta.Time, Attachments = meta.Stored, Model = meta.Model,
+                    InputTokens = meta.Usage?.InputTokens, OutputTokens = meta.Usage?.OutputTokens, Cost = meta.Usage?.Cost };
+            }).ToList();
+            store.Save(conversation);
+            RefreshHistoryList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { app.Server.Log("Chat could not be saved: " + ex.Message); }
+    }
+    internal async Task NewChatAsync()
+    {
+        if (chatBusy) return;
+        SaveConversation();
+        conversation = null; history.Clear(); partialResponse = ""; pendingAttachments.Clear();
+        await SendAttachmentsAsync(); await RestoreChatAsync(); RefreshHistoryList();
+    }
+    internal async Task OpenConversationAsync(string id)
+    {
+        if (chatBusy) return;
+        var store = Conversations;
+        if (store.Load(id) is not { } loaded) return;
+        SaveConversation();
+        conversation = loaded; history.Clear(); partialResponse = "";
+        foreach (var m in loaded.Messages)
+        {
+            var message = new ChatMessage(m.Role, m.Content);
+            chatMeta.AddOrUpdate(message, new ChatMeta
+            {
+                Time = m.Time, Model = m.Model, Stored = m.Attachments,
+                Attachments = m.Attachments.Select(a => store.LoadAttachment(loaded.Id, a)).OfType<ChatAttachment>().ToList(),
+                Usage = m.InputTokens is { } i && m.OutputTokens is { } o ? new ChatUsage(i, o, m.Cost) : null,
+            });
+            history.Add(message);
+        }
+        if (CloudCatalog.Find(loaded.ModelKey, OpenAIModelsFromSettings()) is not null || loaded.ModelKey == "local") SelectChatModel(loaded.ModelKey);
+        await RestoreChatAsync(); RefreshHistoryList();
     }
 }

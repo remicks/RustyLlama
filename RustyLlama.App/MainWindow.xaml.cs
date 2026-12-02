@@ -50,7 +50,7 @@ public partial class MainWindow : Window
         LoadEditor();
         LoadWindowPreferences();
         UpdateStatus.Text = "Current version: " + UpdateService.Current; VersionLabel.Text = "RustyLlama · v" + UpdateService.Current; RefreshRollbackState();
-        LoadOverlaySettings(); LoadCopySettings();
+        LoadOverlaySettings(); LoadCopySettings(); LoadCloudSettings();
         InitializeAppearancePreview();
         initializing = false;
         app.Server.Changed += ServerChanged;
@@ -71,7 +71,7 @@ public partial class MainWindow : Window
     {
         Show(); if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
-        if (currentPage == "Chat" && app.Server.IsReady) _ = EnsureChatAsync();
+        if (currentPage == "Chat" && ChatAvailable) _ = EnsureChatAsync();
     }
     private void ClosingWindow(object? sender, CancelEventArgs e)
     {
@@ -90,7 +90,7 @@ public partial class MainWindow : Window
         WebHost.Children.Clear(); old?.Dispose();
         ChatPlaceholder.Visibility = Visibility.Visible;
     }
-    private void ServerChanged() => Dispatcher.BeginInvoke(() => { UpdateState(); if (IsVisible && currentPage == "Chat" && app.Server.IsReady) _ = EnsureChatAsync(); });
+    private void ServerChanged() => Dispatcher.BeginInvoke(() => { UpdateState(); if (!CloudSelected) RefreshChatModels(); if (IsVisible && currentPage == "Chat" && ChatAvailable) _ = EnsureChatAsync(); });
     private void UpdateState()
     {
         UpdateTokens();
@@ -102,7 +102,8 @@ public partial class MainWindow : Window
         RestartButton.IsEnabled = !app.Server.GamingMode && !app.Server.IsBusy && app.Server.IsReady;
         StopButton.IsEnabled = app.Server.ImageBusy || app.Server.State is "Ready" or "Starting";
         ModelPicker.IsEnabled = !app.Server.IsBusy;
-        if (!app.Server.IsReady && web is not null) { generation?.Cancel(); _ = NotifyChatStateAsync(); }
+        // A local model stopping cancels a local reply; cloud chats carry on.
+        if (web is not null) { if (!CloudSelected && !app.Server.IsReady) generation?.Cancel(); _ = NotifyChatStateAsync(); }
         UpdateModelPrompt();
     }
     /// <summary>When no model (or no runtime) is installed, the chat area says so and offers the ways to get one.</summary>
@@ -135,15 +136,15 @@ public partial class MainWindow : Window
         PerformancePage.Visibility = page == "Performance" ? Visibility.Visible : Visibility.Collapsed;
         ImagesPage.Visibility = page == "Images" ? Visibility.Visible : Visibility.Collapsed;
         UpdatesPage.Visibility = page == "Updates" ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.Text = page switch { "Chat" => "Local chat", "Images" => "Image studio", "Updates" => "App updates", "Models" => "Your models", "Appearance" => "Make it yours", "Settings" => "App settings", "Downloads" => "Get models", "Performance" => "Performance history", _ => "Server logs" };
-        PageSubtitle.Text = page switch { "Chat" => "A dedicated space for your local coding assistant.", "Images" => "Create images with your local GPU or CPU.", "Updates" => "Check for and install new versions from GitHub.", "Models" => "Keep your local models and runtimes in one place.", "Appearance" => "A familiar look, shared with Rusty's PC Toolkit.", "Settings" => "Choose how RustyLlama runs in the background.", "Downloads" => "Verified downloads from the official publisher.", "Performance" => "Session measurements for your in-app requests.", _ => "See what your local runtime is doing." };
+        PageTitle.Text = page switch { "Chat" => "Chat", "Images" => "Image studio", "Updates" => "App updates", "Models" => "Your models", "Appearance" => "Make it yours", "Settings" => "App settings", "Downloads" => "Get models", "Performance" => "Performance history", _ => "Server logs" };
+        PageSubtitle.Text = page switch { "Chat" => "Your local model, or Claude and OpenAI models with your own API key.", "Images" => "Create images with your local GPU or CPU.", "Updates" => "Check for and install new versions from GitHub.", "Models" => "Keep your local models and runtimes in one place.", "Appearance" => "A familiar look, shared with Rusty's PC Toolkit.", "Settings" => "Choose how RustyLlama runs in the background.", "Downloads" => "Verified downloads from the official publisher.", "Performance" => "Session measurements for your in-app requests.", _ => "See what your local runtime is doing." };
         foreach (var pair in new[] { (ChatNav, "Chat"), (ModelsNav, "Models"), (AppearanceNav, "Appearance"), (LogsNav, "Logs"), (SettingsNav, "Settings"), (DownloadsNav, "Downloads"), (PerformanceNav, "Performance"), (ImagesNav, "Images"), (UpdatesNav, "Updates") })
             pair.Item1.Tag = pair.Item2 == page ? "Selected" : null;
         SyncSidebarPage();
         if (page == "Models") LoadEditor();
         if (page == "Logs") RefreshLogs();
         if (page == "Performance") RefreshPerformance();
-        if (page == "Chat" && app.Server.IsReady) await EnsureChatAsync();
+        if (page == "Chat" && ChatAvailable) await EnsureChatAsync();
         UpdateLogTimer();
     }
     private async void ChatClick(object sender, RoutedEventArgs e) => await NavigateAsync("Chat");
@@ -160,7 +161,8 @@ public partial class MainWindow : Window
             if (Selected is null || app.Server.IsBusy) return;
         try
         {
-            generation?.Cancel(); chatSession++; partialResponse = ""; history.Clear(); ReleaseChat();
+            // Starting or switching the local model keeps the conversation (it is saved); only a local reply in progress stops.
+            if (!CloudSelected && chatBusy) { generation?.Cancel(); }
             await app.Server.StartAsync(Selected);
             UpdateState();
             if (IsVisible && currentPage == "Chat") await EnsureChatAsync();
@@ -243,7 +245,7 @@ public partial class MainWindow : Window
 
     private async Task EnsureChatAsync()
     {
-        if (web is not null || !app.Server.IsReady || !IsVisible) return;
+        if (web is not null || !ChatAvailable || !IsVisible) return;
         var view = new WebView2(); web = view; WebHost.Children.Add(view);
         try
         {
@@ -289,12 +291,18 @@ public partial class MainWindow : Window
     }
     private async Task RestoreChatAsync()
     {
-        await ScriptAsync("restoreMessages", history.Select(m => new { role = m.Role, content = m.Content, time = chatTimes.TryGetValue(m, out var t) ? t.Value.ToString("o") : null }).ToArray());
+        await ScriptAsync("restoreMessages", history.Select(m =>
+        {
+            var meta = Meta(m);
+            string? usage = meta.Usage is { } u ? $"{u.InputTokens + u.OutputTokens:N0} tokens" + (u.Cost is { } c ? $" · ${c:0.0000}" : "") : null;
+            return new { role = m.Role, content = m.Content, time = meta.Time.ToString("o"), model = meta.Model, usage,
+                files = meta.Attachments.Select(a => new { name = a.Name, kind = a.IsImage ? "image" : a.IsPdf ? "pdf" : "text" }).ToArray() };
+        }).ToArray());
         if (partialResponse.Length > 0) await ScriptAsync("updateAssistant", partialResponse);
         await ScriptAsync("setDraft", draftText);
         await ScriptAsync("setBusy", chatBusy);
     }
-    private Task NotifyChatStateAsync() => ScriptAsync("setReady", app.Server.IsReady);
+    private Task NotifyChatStateAsync() => ScriptAsync("setReady", ChatAvailable);
     private async Task ScriptAsync(string function, object value)
     {
         try { if (web?.CoreWebView2 is { } core) await core.ExecuteScriptAsync(function + "(" + JsonSerializer.Serialize(value) + ");"); }

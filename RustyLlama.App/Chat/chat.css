@@ -48,3 +48,12 @@ button{font:inherit;cursor:pointer;border:0;border-radius:8px;background:var(--a
 @keyframes pulse{0%,100%{opacity:.35;transform:scale(.8)}50%{opacity:1;transform:scale(1.15)}}
 @keyframes shimmer{from{background-position:100% 0}to{background-position:-150% 0}}
 @media (prefers-reduced-motion:reduce){#activity .pulse,#activity .activity-label{animation:none}#activity .activity-label{color:var(--text);background:none}}
+
+/* Attachments and per-reply usage */
+#attachments{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}#attachments[hidden]{display:none}
+.files{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 6px}
+.file{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:3px 9px;border:1px solid var(--border);border-radius:999px;background:var(--raised);color:var(--text);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file .remove{background:transparent;color:var(--muted);padding:0 0 0 4px;font-size:14px;line-height:1;align-self:center}.file .remove:hover{color:var(--text)}
+#attach{background:transparent;color:var(--muted);border:1px solid var(--border);padding:8px 11px;font-size:16px;align-self:flex-end}#attach:hover{color:var(--text);border-color:var(--accentText)}
+header .usage{font-size:11px;color:var(--muted);opacity:.8}body.no-time header .usage{display:none}
+body[data-style=bubbles] .user .files{justify-content:flex-end}

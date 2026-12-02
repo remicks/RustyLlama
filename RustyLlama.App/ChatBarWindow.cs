@@ -15,6 +15,7 @@ internal sealed class ChatBarWindow : Window
     private readonly Button copy = new() { Content = "Copy" }, openInChat = new() { Content = "Open in chat" }, clear = new() { Content = "New question" };
     private readonly StackPanel actions = new() { Orientation = Orientation.Horizontal, Margin = new(0, 10, 0, 0) };
     private readonly List<ChatMessage> conversation = [];
+    private readonly System.Windows.Documents.Run brandModel = new() { FontSize = 12 };
     private CancellationTokenSource? generation;
     internal bool Busy => generation is not null;
     internal string AnswerText => answer.Text;
@@ -37,7 +38,7 @@ internal sealed class ChatBarWindow : Window
         var rusty = new System.Windows.Documents.Run("Rusty") { FontWeight = FontWeights.Bold }; rusty.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "AccentTextBrush");
         var llama = new System.Windows.Documents.Run("Llama") { FontWeight = FontWeights.SemiBold };
         var tag = new System.Windows.Documents.Run("  ·  quick chat") { FontSize = 12 }; tag.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "MutedBrush");
-        brand.Inlines.Add(rusty); brand.Inlines.Add(llama); brand.Inlines.Add(tag); brand.SetResourceReference(TextBlock.FontFamilyProperty, "HeadingFontFamily");
+        brand.Inlines.Add(rusty); brand.Inlines.Add(llama); brand.Inlines.Add(tag); brand.Inlines.Add(brandModel); brandModel.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "MutedBrush"); brand.SetResourceReference(TextBlock.FontFamilyProperty, "HeadingFontFamily");
         var header = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 0, 0, 8) }; header.Children.Add(logo); header.Children.Add(brand);
         var field = new Grid { VerticalAlignment = VerticalAlignment.Center }; field.Children.Add(hint); field.Children.Add(input);
         var row = new DockPanel(); DockPanel.SetDock(stop, Dock.Right); DockPanel.SetDock(send, Dock.Right);
@@ -71,7 +72,8 @@ internal sealed class ChatBarWindow : Window
         var s = app.Server; bool hasAnswer = answer.Text.Length > 0;
         answer.Visibility = hasAnswer ? Visibility.Visible : Visibility.Collapsed;
         copy.Visibility = openInChat.Visibility = clear.Visibility = hasAnswer && !Busy ? Visibility.Visible : Visibility.Collapsed;
-        start.Visibility = !s.IsReady && !s.GamingMode && !s.IsBusy ? Visibility.Visible : Visibility.Collapsed;
+        var backend = app.Window.CurrentBackend(out var problem);
+        start.Visibility = !app.Window.CloudSelected && !s.IsReady && !s.GamingMode && !s.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         // With no model running, pick which one to start; shown only when there is something to choose.
         modelPicker.Visibility = start.Visibility == Visibility.Visible && app.Settings.Profiles.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (modelPicker.Visibility == Visibility.Visible && !ReferenceEquals(modelPicker.ItemsSource, app.Settings.Profiles) || modelPicker.Items.Count != app.Settings.Profiles.Count)
@@ -79,27 +81,29 @@ internal sealed class ChatBarWindow : Window
         if (modelPicker.SelectedItem is null) modelPicker.SelectedItem = app.Settings.Profiles.FirstOrDefault(p => p.Id == app.Settings.SelectedId) ?? app.Settings.Profiles.FirstOrDefault();
         actions.Visibility = actions.Children.OfType<Button>().Any(b => b.Visibility == Visibility.Visible) ? Visibility.Visible : Visibility.Collapsed;
         send.Visibility = Busy ? Visibility.Collapsed : Visibility.Visible; stop.Visibility = Busy ? Visibility.Visible : Visibility.Collapsed;
-        send.IsEnabled = s.IsReady && !s.GamingMode;
-        if (!Busy) status.Text = s.GamingMode ? "Gaming mode is on — turn it off to ask questions." : s.State == "Starting" ? "Loading the model…" : !s.IsReady ? "The model isn't running." : "";
+        send.IsEnabled = backend is not null;
+        if (!Busy) status.Text = backend is not null ? "" : app.Window.CloudSelected ? problem : s.GamingMode ? "Gaming mode is on — turn it off to ask questions." : s.State == "Starting" ? "Loading the model…" : "The model isn't running.";
+        brandModel.Text = "  ·  " + app.Window.ChatModelLabel;
         status.Visibility = status.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
     internal async Task AskAsync()
     {
         var text = input.Text.Trim();
-        if (text.Length == 0 || Busy || !app.Server.IsReady || app.Server.GamingMode || text.Length > 8000) return;
+        if (text.Length == 0 || Busy || text.Length > 8000 || app.Window.CurrentBackend(out _) is not { } backend) return;
         generation = new CancellationTokenSource(); var started = DateTime.UtcNow;
         conversation.Add(new ChatMessage("user", text)); input.Clear(); answer.Text = ""; status.Text = "Thinking…"; Refresh(); status.Visibility = Visibility.Visible;
         var progress = new Progress<string>(value =>
         {
             answer.Text = value; answer.ScrollToEnd();
             var t = app.Server.Tokens; var secs = (int)(DateTime.UtcNow - started).TotalSeconds;
-            status.Text = "Writing" + (t.Rate is double r ? $" · {r:0} tok/s" : "") + $" · {secs}s"; Refresh(); status.Visibility = Visibility.Visible;
+            status.Text = "Writing" + (!backend.IsCloud && t.Rate is double r ? $" · {r:0} tok/s" : "") + $" · {secs}s"; Refresh(); status.Visibility = Visibility.Visible;
         });
         try
         {
-            var messages = new[] { new ChatMessage("system", "You are a helpful local assistant answering quick questions. Be concise. Use fenced code blocks for code.") }.Concat(conversation.TakeLast(6)).ToArray();
-            var reply = await app.Server.ChatStreamAsync(messages, progress, generation.Token);
-            answer.Text = reply; conversation.Add(new ChatMessage("assistant", reply)); status.Text = "";
+            var turns = conversation.TakeLast(6).SkipWhile(m => m.Role != "user").Select(m => new ChatTurn(m.Role, m.Content)).ToList();
+            var result = await backend.StreamAsync("You are a helpful assistant answering quick questions. Be concise. Use fenced code blocks for code.", turns, new ChatOptions(), progress, generation.Token);
+            var reply = result.Text;
+            answer.Text = reply; conversation.Add(new ChatMessage("assistant", reply)); status.Text = result.Note ?? (result.Usage?.Cost is { } cost ? $"{result.Usage.InputTokens + result.Usage.OutputTokens:N0} tokens · ${cost:0.0000}" : "");
         }
         catch (OperationCanceledException) { status.Text = "Stopped."; if (answer.Text.Length > 0) conversation.Add(new ChatMessage("assistant", answer.Text)); }
         catch (Exception ex) { status.Text = ex.Message; }

@@ -1,0 +1,71 @@
+using System.Text;
+using Anthropic.Models.Beta.Messages;
+using RustyLlama;
+internal static class CloudTests
+{
+    public static async Task RunAsync(string root, Action<bool, string> check)
+    {
+        Directory.CreateDirectory(root);
+        // Keys: DPAPI-encrypted, never stored in plain text, validated by shape.
+        var keys = new CloudKeyStore(Path.Combine(root, "local"));
+        const string fakeClaude = "sk-ant-api03-TESTKEYTESTKEYTESTKEY", fakeOpenAI = "sk-proj-TESTKEYTESTKEYTESTKEY";
+        keys.Set(CloudProvider.Anthropic, fakeClaude); keys.Set(CloudProvider.OpenAI, " " + fakeOpenAI + " ");
+        var raw = File.ReadAllBytes(Path.Combine(root, "local", "cloud-keys.dat"));
+        check(keys.Get(CloudProvider.Anthropic) == fakeClaude && keys.Get(CloudProvider.OpenAI) == fakeOpenAI && !Encoding.UTF8.GetString(raw).Contains("TESTKEY") && !Encoding.Unicode.GetString(raw).Contains("TESTKEY"),
+              "Cloud API keys are encrypted for this Windows user and read back");
+        bool rejected = false; try { keys.Set(CloudProvider.Anthropic, "sk-proj-not-an-anthropic-key-123"); } catch (ArgumentException) { rejected = true; }
+        keys.Remove(CloudProvider.OpenAI);
+        check(rejected && !keys.Has(CloudProvider.OpenAI) && keys.Has(CloudProvider.Anthropic), "Keys of the wrong shape are refused and keys can be removed");
+        check(ChatText.Friendly(new Exception("401 invalid x-api-key sk-ant-api03-SECRETSECRETSECRET"), "Claude").Contains("rejected the API key") &&
+              !ChatText.Friendly(new Exception("weird failure with sk-proj-SECRETSECRETSECRET123"), "OpenAI").Contains("SECRETSECRET"),
+              "Cloud errors become short messages and never show an API key");
+
+        // Catalog: current Claude models, OpenAI listing filtered to chat models, prices only where known.
+        var listed = CloudCatalog.OpenAIFromListing(["gpt-6.2-sol", "gpt-image-2", "text-embedding-3-large", "gpt-5.4-mini", "gpt-realtime", "whisper-1", "o3", "gpt-6.2-sol-2026-09-01"]);
+        check(CloudCatalog.Claude.Select(m => m.Id).SequenceEqual(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]) &&
+              listed.Select(m => m.Id).SequenceEqual(["gpt-5.4-mini", "gpt-6.2-sol", "o3"]) && listed.Single(m => m.Id == "o3").InputPerMillion is null &&
+              CloudCatalog.Claude[1].Cost(1_000_000, 100_000) == 3.00m && CloudCatalog.Find("openai:o3")?.Id == "o3",
+              "Cloud model list: current Claude models, OpenAI chat models only, and cost estimates");
+
+        // Attachments.
+        var png = Path.Combine(root, "pic.png"); File.WriteAllBytes(png, [0x89, 0x50, 0x4E, 0x47]);
+        var code = Path.Combine(root, "main.cs"); File.WriteAllText(code, "class A {}");
+        var exe = Path.Combine(root, "tool.exe"); File.WriteAllText(exe, "MZ");
+        var a1 = ChatAttachment.FromFile(png); var a2 = ChatAttachment.FromFile(code);
+        bool exeRefused = false; try { ChatAttachment.FromFile(exe); } catch (NotSupportedException) { exeRefused = true; }
+        check(a1.IsImage && a1.MediaType == "image/png" && a2.IsText && exeRefused, "Attachments accept images, PDFs and text/code files and refuse others");
+        var turn = new ChatTurn("user", "What is this?", [a1, a2]);
+        var blocks = AnthropicChatBackend.UserContent(turn);
+        check(blocks.Count == 3 && blocks[0].Value is BetaImageBlockParam && blocks[1].Value is BetaRequestDocumentBlock && blocks[2].Value is BetaTextBlockParam t && t.Text == "What is this?",
+              "Claude requests carry images, documents and the message text");
+        check(ChatText.WithTextAttachments(turn).Contains("Attached file main.cs") && ChatText.WithTextAttachments(turn).Contains("class A {}"), "Text attachments are inlined for text-only models");
+        bool localRefused = false;
+        try { await new LocalChatBackend(new ModelServer(new ProfileStore(Path.Combine(root, "srv")), false)).StreamAsync("s", [turn], new(), new Progress<string>(), default); }
+        catch (NotSupportedException ex) { localRefused = ex.Message.Contains("cloud model"); }
+        check(localRefused, "Local models explain that images and PDFs need a cloud model");
+
+        // Saved conversations with attachments.
+        var chats = new ConversationStore(Path.Combine(root, "Chats"));
+        var c = new Conversation { Title = Conversation.TitleFrom("  How do I   reverse a linked list in C# without recursion, step by step please?  "), ModelKey = "anthropic:claude-sonnet-5-5" };
+        var stored = chats.SaveAttachment(c.Id, a1);
+        c.Messages.Add(new StoredMessage { Role = "user", Content = "reverse a list", Attachments = [stored] });
+        c.Messages.Add(new StoredMessage { Role = "assistant", Content = "Use three pointers.", Model = "Claude Sonnet 5.5", InputTokens = 10, OutputTokens = 5, Cost = 0.0001m });
+        chats.Save(c);
+        var back = chats.Load(c.Id)!;
+        check(c.Title.Length <= 60 && c.Title.EndsWith("…") && back.Messages.Count == 2 && back.Messages[1].Cost == 0.0001m && chats.LoadAttachment(c.Id, back.Messages[0].Attachments[0])?.Data.Length == 4,
+              "Chats are saved with their attachments, models and costs");
+        check(chats.Search("three pointers").Count == 1 && chats.Search("nothing like this").Count == 0 && chats.List().Single().Messages == 2, "Saved chats can be listed and searched");
+        bool badId = false; try { chats.Load("../../escape"); } catch (ArgumentException) { badId = true; }
+        chats.Delete(c.Id);
+        check(badId && chats.List().Count == 0 && !Directory.Exists(Path.Combine(root, "Chats", c.Id)), "Deleting a chat removes its files; ids cannot point outside the folder");
+
+        // Projects and memory (framework for step 2) feed the system prompt.
+        var projects = new ProjectStore(Path.Combine(root, "Projects"));
+        var project = new Project { Name = "RustyLlama", Instructions = "Answer in British English." }; projects.Save(project);
+        projects.AddFile(project, new ChatAttachment("notes.md", "text/plain", Encoding.UTF8.GetBytes("Release on Fridays.")));
+        var memory = new MemoryStore(Path.Combine(root, "mem")); memory.Add("My GPU is a Radeon RX 9070 XT.");
+        var prompt = SystemPrompt.Build(projects.Get(project.Id), projects.ReadFiles(project, 10_000), memory.Load());
+        check(prompt.StartsWith(SystemPrompt.Base) && prompt.Contains("Radeon RX 9070 XT") && prompt.Contains("British English") && prompt.Contains("Release on Fridays") && projects.ReadFiles(project, 7).Single().Text == "Release",
+              "Projects and memory build the system prompt, with reference files capped for small contexts");
+    }
+}

@@ -56,6 +56,39 @@ public partial class MainWindow
             Clipboard.Clear();
             await web!.CoreWebView2.ExecuteScriptAsync("document.querySelector('.message.assistant .action').click()");
             await Wait(() => Task.FromResult(Clipboard.ContainsText() && Clipboard.GetText() == "Simulated streamed response."), "per-message copy");
+            // v0.2.0 chat: model picker with cloud models once a key exists (a fake key; nothing is sent to any cloud API here).
+            RefreshChatModels();
+            if (ChatModelPicker.Items.Count != 2 || CloudSelected) throw new InvalidOperationException("Without keys the picker should offer the local model and Add a cloud model.");
+            CloudKeys.Set(CloudProvider.Anthropic, "sk-ant-api03-UITESTUITESTUITESTUITEST");
+            RefreshChatModels(); SelectChatModel("anthropic:claude-sonnet-5-5"); await ChatModelSwitchedAsync();
+            if (!CloudSelected || CurrentBackend(out _) is not AnthropicChatBackend || !ChatPrivacyText.Text.Contains("Anthropic") || ChatModelPicker.Items.Count != 5 || ChatModelLabel != "Claude Sonnet 5.5")
+                throw new InvalidOperationException("Choosing a Claude model did not apply: " + ChatPrivacyText.Text);
+            await Wait(() => Js("document.body.dataset.style.length>0 && ready"), "chat ready with a cloud model");
+            SelectChatModel("local"); await ChatModelSwitchedAsync(); CloudKeys.Remove(CloudProvider.Anthropic); RefreshChatModels();
+            if (CloudSelected || !ChatPrivacyText.Text.Contains("Stays on this PC")) throw new InvalidOperationException("Switching back to the local model failed.");
+            // Attachments: a text file goes to the local model; an image is refused with a pointer to cloud models.
+            await AddAttachmentsAsync([new ChatAttachment("notes.md", "text/plain", System.Text.Encoding.UTF8.GetBytes("remember the milk"))]);
+            await Wait(() => Js("!document.getElementById('attachments').hidden && document.querySelectorAll('#attachments .file').length===1"), "attachment chip");
+            await AddAttachmentsAsync([new ChatAttachment("pic.png", "image/png", [0x89, 0x50])]);
+            await Wait(() => Js("document.getElementById('notice').textContent.includes('text and code files only')"), "local model refuses images");
+            pendingAttachments.RemoveAll(a => a.IsImage); await SendAttachmentsAsync();
+            int beforeSend = history.Count;
+            await web!.CoreWebView2.ExecuteScriptAsync("promptBox.value='summarise the file';promptBox.dispatchEvent(new Event('input'));send.click();");
+            await Wait(() => Task.FromResult(!chatBusy && history.Count == beforeSend + 2), "send with attachment");
+            if (Meta(history[^2]).Attachments.SingleOrDefault()?.Name != "notes.md" || pendingAttachments.Count != 0) throw new InvalidOperationException("The attachment was not sent with the message.");
+            await Wait(() => Js("[...document.querySelectorAll('.message.user .file')].some(f=>f.textContent.includes('notes.md')) && document.getElementById('attachments').hidden"), "sent message shows its file");
+            // Saved chats: saved automatically, a new chat starts empty, and the saved one reopens with its files.
+            var saved = Conversations.List();
+            if (saved.Count != 1 || saved[0].Messages != history.Count) throw new InvalidOperationException("The chat was not saved: " + saved.Count);
+            int savedCount = history.Count; var savedId = saved[0].Id;
+            await NewChatAsync();
+            if (history.Count != 0) throw new InvalidOperationException("New chat did not start empty.");
+            ShowHistory(true); await Task.Delay(50);
+            if (HistoryList.Items.Count != 1) throw new InvalidOperationException("Saved chats list is empty.");
+            await OpenConversationAsync(savedId);
+            if (history.Count != savedCount || Meta(history.First(m => m.Content == "summarise the file")).Attachments.SingleOrDefault()?.Text != "remember the milk") throw new InvalidOperationException("Reopening the saved chat lost messages or files.");
+            SaveUiSnapshot("chat-v020.png");
+            ShowHistory(false);
             // Quick chat bar: asks the running model, then hands the exchange to the main chat.
             app.OpenChatBar(); var bar = app.ChatBar!;
             if (!bar.IsVisible) throw new InvalidOperationException("Chat bar did not open.");
@@ -85,7 +118,7 @@ public partial class MainWindow
                 if (keys.Set(78, "Shift+A", () => { }) is null) throw new InvalidOperationException("An unsafe shortcut was accepted.");
             }
             await NavigateAsync("Performance");
-            if (PerformanceRows.Items.Count != 2) throw new InvalidOperationException("Streaming performance records (main chat and quick chat bar) were not displayed: " + PerformanceRows.Items.Count);
+            if (PerformanceRows.Items.Count != 3) throw new InvalidOperationException("Streaming performance records (two main chat replies and the quick chat bar) were not displayed: " + PerformanceRows.Items.Count);
             await ToggleGamingModeAsync(false);
             if (!app.Server.GamingMode || app.Server.IsReady || StartButton.IsEnabled || !app.Store.Load().GamingMode) throw new InvalidOperationException("Gaming mode UI/persistence failed.");
             await ToggleGamingModeAsync(false);

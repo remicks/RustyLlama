@@ -62,6 +62,13 @@ public sealed class Preferences
     public int SidebarWidth { get; set; } = 400;
     /// <summary>"Pending" (new user), "Later", "Skipped" or "Done". Existing installs default to Done so upgrades are not interrupted.</summary>
     public string SetupWizard { get; set; } = "Done";
+    // Chat (v0.2.0): which model answers in chat ("local" or a cloud key such as "anthropic:claude-sonnet-5-5"), saved history,
+    // and the framework switches for memory and web search.
+    public string ChatModelKey { get; set; } = "local";
+    public bool SaveChatHistory { get; set; } = true;
+    public bool MemoryEnabled { get; set; }
+    public bool WebSearchEnabled { get; set; }
+    public List<string> OpenAIModels { get; set; } = [];
     // Usage overlay
     public bool OverlayOnStart { get; set; }
     public string OverlayCorner { get; set; } = "Top right";

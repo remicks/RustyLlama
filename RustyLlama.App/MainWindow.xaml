@@ -72,7 +72,27 @@
    </Border>
    <Grid Grid.Row="2">
     <Grid x:Name="ChatPage">
-     <Border x:Name="ChatPlaceholder" Background="{DynamicResource SurfaceBrush}" CornerRadius="12" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1">
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <Grid.ColumnDefinitions><ColumnDefinition x:Name="HistoryColumn" Width="0"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+     <!-- Chat toolbar: which model answers, saved chats, new chat. -->
+     <DockPanel Grid.ColumnSpan="2" Margin="0,0,0,10" LastChildFill="False">
+      <Button x:Name="HistoryToggle" Content="Chats" Click="HistoryToggleClick" DockPanel.Dock="Left" ToolTip="Show or hide saved chats"/>
+      <Button Content="New chat" Click="NewChatClick" DockPanel.Dock="Left"/>
+      <TextBlock Text="Model" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" Margin="8,0,8,0" DockPanel.Dock="Left"/>
+      <ComboBox x:Name="ChatModelPicker" MinWidth="260" DockPanel.Dock="Left" SelectionChanged="ChatModelChanged" ToolTip="Choose which model answers. ☁ models run in the cloud with your API key; the local model stays on this PC."/>
+      <TextBlock x:Name="ChatPrivacyText" VerticalAlignment="Center" FontSize="12" Margin="10,0,0,0" DockPanel.Dock="Left"/>
+     </DockPanel>
+     <Border x:Name="HistoryPane" Grid.Row="1" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="8" Margin="0,0,10,0" Visibility="Collapsed">
+      <DockPanel>
+       <TextBlock Text="Search chats" DockPanel.Dock="Top" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="4,0,0,4"/>
+       <TextBox x:Name="HistorySearch" DockPanel.Dock="Top" TextChanged="HistorySearchChanged" ToolTip="Search saved chats by title or text" Margin="0,0,0,8"/>
+       <Button Content="Delete chat" Click="DeleteChatClick" DockPanel.Dock="Bottom" Style="{StaticResource QuietButton}" Margin="0,6,0,0" ToolTip="Delete the selected saved chat"/>
+       <ListBox x:Name="HistoryList" SelectionChanged="HistorySelectionChanged" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.ItemTemplate><DataTemplate><StackPanel Margin="2,4"><TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/><TextBlock Text="{Binding Updated, StringFormat='{}{0:MMM d, h:mm tt}'}" FontSize="11" Foreground="{DynamicResource MutedBrush}"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+       </ListBox>
+      </DockPanel>
+     </Border>
+     <Border x:Name="ChatPlaceholder" Grid.Row="1" Grid.Column="1" Background="{DynamicResource SurfaceBrush}" CornerRadius="12" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1">
       <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="400" Margin="32">
        <TextBlock x:Name="PlaceholderTitle" Text="Ready when you are." FontSize="25" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
        <TextBlock x:Name="PlaceholderBody" Text="Start your selected model to open chat here.&#10;No browser windows. No terminal windows." Foreground="{DynamicResource MutedBrush}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,0" LineHeight="23"/>
@@ -84,7 +104,7 @@
        <TextBlock x:Name="ChatError" Foreground="{DynamicResource AccentTextBrush}" TextWrapping="Wrap" Margin="0,20,0,0"/>
       </StackPanel>
      </Border>
-     <Grid x:Name="WebHost"/>
+     <Grid x:Name="WebHost" Grid.Row="1" Grid.Column="1"/>
     </Grid>
     <ScrollViewer x:Name="ModelsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
      <StackPanel Margin="0,0,12,12">
@@ -153,6 +173,20 @@
       <CheckBox x:Name="SidebarReserveSwitch" Content="Reserve desktop space while visible (maximized apps leave room)" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <StackPanel Orientation="Horizontal" Margin="0,0,0,6"><Button Content="Apply sidebar settings" Click="ApplySidebarClick"/></StackPanel>
       <TextBlock x:Name="SidebarStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,24"/>
+      <StackPanel x:Name="CloudSection">
+       <TextBlock Text="Cloud models" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
+       <TextBlock Text="Use Claude or OpenAI models in chat with your own API key (billed per use by each company, separately from a Claude or ChatGPT subscription). Messages and attached files for a ☁ model are sent to that company; the local model stays on this PC. Keys are encrypted for your Windows account on this PC and never travel on a portable copy." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+       <TextBlock Text="Claude (Anthropic) API key" FontWeight="SemiBold"/>
+       <DockPanel Margin="0,6,0,4"><Button Content="Remove" Click="RemoveAnthropicKeyClick" DockPanel.Dock="Right" Margin="8,0,0,0"/><Button Content="Save key" Click="SaveAnthropicKeyClick" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource PrimaryButton}"/><PasswordBox x:Name="AnthropicKeyBox" ToolTip="Starts with sk-ant-"/></DockPanel>
+       <DockPanel Margin="0,0,0,14"><Button Content="Copy console link" Click="CopyAnthropicConsoleClick" DockPanel.Dock="Right" Style="{StaticResource QuietButton}"/><TextBlock x:Name="AnthropicKeyStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center"/></DockPanel>
+       <TextBlock Text="OpenAI API key" FontWeight="SemiBold"/>
+       <DockPanel Margin="0,6,0,4"><Button Content="Remove" Click="RemoveOpenAIKeyClick" DockPanel.Dock="Right" Margin="8,0,0,0"/><Button Content="Save key" Click="SaveOpenAIKeyClick" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource PrimaryButton}"/><PasswordBox x:Name="OpenAIKeyBox" ToolTip="Starts with sk-"/></DockPanel>
+       <DockPanel Margin="0,0,0,10"><Button Content="Copy console link" Click="CopyOpenAIConsoleClick" DockPanel.Dock="Right" Style="{StaticResource QuietButton}"/><Button Content="Refresh model list" Click="RefreshOpenAIModelsClick" DockPanel.Dock="Right" Style="{StaticResource QuietButton}"/><TextBlock x:Name="OpenAIKeyStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center"/></DockPanel>
+       <TextBlock Text="Saved chats" FontWeight="SemiBold" Margin="0,6,0,6"/>
+       <CheckBox x:Name="SaveHistorySwitch" Content="Save chats on this PC (in your RustyLlama data folder)" Style="{StaticResource SettingSwitch}" Click="SaveHistoryClick" Margin="0,0,0,8"/>
+       <Button Content="Delete all saved chats" Click="DeleteAllChatsClick" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+       <TextBlock x:Name="CloudStatus" Foreground="{DynamicResource AccentTextBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,24"/>
+      </StackPanel>
       <TextBlock Text="Portable and USB" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
       <TextBlock x:Name="CopyModeText" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
       <WrapPanel Margin="0,0,0,24">

@@ -68,6 +68,7 @@ try
     OverlayTests.Run(Path.Combine(root, "overlay"), Check);
     await PortableTests.RunAsync(Path.Combine(root, "portable"), Check);
     await CloudTests.RunAsync(Path.Combine(root, "cloud"), Check);
+    await LocalEngineTests.RunAsync(Path.Combine(root, "local-engines"), Check);
     await FakeServer.TestLifecycleAsync(Path.Combine(root, "fake-lifecycle"), Check);
     if (args.Contains("--integration"))
     {

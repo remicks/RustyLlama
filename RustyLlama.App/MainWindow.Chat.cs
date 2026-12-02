@@ -46,14 +46,21 @@ public partial class MainWindow
     });
 
     // ---- Which model answers -------------------------------------------------------------------
-    internal bool CloudSelected => !app.Settings.ChatModelKey.Equals("local", StringComparison.OrdinalIgnoreCase);
+    internal bool ExternalSelected => app.Settings.ChatModelKey.StartsWith("server:", StringComparison.Ordinal);
+    internal bool CloudSelected => !ExternalSelected && !app.Settings.ChatModelKey.Equals("local", StringComparison.OrdinalIgnoreCase);
     internal CloudModel? SelectedCloudModel => CloudSelected ? CloudCatalog.Find(app.Settings.ChatModelKey, OpenAIModelsFromSettings()) : null;
     private IEnumerable<CloudModel> OpenAIModelsFromSettings() => CloudCatalog.OpenAIFromListing(app.Settings.OpenAIModels);
-    internal string ChatModelLabel => SelectedCloudModel?.Label ?? (LocalModelName is { Length: > 0 } name ? name : "Local assistant");
+    internal string ChatModelLabel => SelectedExternalModel?.Label ?? SelectedCloudModel?.Label ?? (LocalModelName is { Length: > 0 } name ? name : "Local assistant");
     /// <summary>The backend for the chosen model, or null with a reason the chat can't send yet.</summary>
     internal IChatBackend? CurrentBackend(out string problem)
     {
         problem = "";
+        if (ExternalSelected)
+        {
+            if (app.Server.GamingMode || app.Server.ImageBusy || app.Server.State is "Starting" or "Ready") { problem = "Stop the managed model and turn off Gaming mode before using another local engine."; return null; }
+            if (SelectedExternalModel is not { } external) { problem = "Reconnect this local engine from Add models > Guided local setup."; return null; }
+            return ExternalBackend(external);
+        }
         if (!CloudSelected)
         {
             if (app.Server.GamingMode) { problem = "Turn off Gaming mode before using the local model, or pick a cloud model."; return null; }
@@ -142,7 +149,7 @@ public partial class MainWindow
         if (!backend.SupportsImages && files.Any(f => !f.IsText))
         { await ScriptAsync("showNotice", "The local model can read text and code files only. Remove images/PDFs or pick a cloud model."); await ScriptAsync("setBusy", false); return; }
         // Local models have small context windows; cloud models get a generous history.
-        int context = backend.IsCloud ? 400_000 : app.Server.ActiveProfile?.Context ?? 8192;
+        int context = backend.IsCloud ? 400_000 : SelectedExternalModel?.Context ?? app.Server.ActiveProfile?.Context ?? 8192;
         int output = Math.Clamp(context / 4, 128, 2048);
         int budget = backend.IsCloud ? 600_000 : Math.Clamp((context - output - 256) * 2, 256, 100000);
         int messageSize = text.Length + files.Where(f => f.IsText).Sum(f => f.Data.Length);
@@ -209,7 +216,7 @@ public partial class MainWindow
             return new { phase = "reading", label = phaseText, detail = backend.Label, elapsed = time };
         if (backend.IsCloud)
             return partialResponse.Length > 0 ? new { phase = "writing", label = "Writing", detail = backend.Label, elapsed = time } : new { phase = "thinking", label = "Thinking", detail = backend.Label, elapsed = time };
-        var tokens = app.Server.Tokens;
+        var tokens = ExternalSelected ? ExternalTokens : app.Server.Tokens;
         string phase, label;
         if (partialResponse.Length > 0) (phase, label) = ("writing", "Writing");
         else if (tokens.Phase == "Processing prompt") (phase, label) = ("reading", "Reading your message");
@@ -273,7 +280,7 @@ public partial class MainWindow
             });
             history.Add(message);
         }
-        if (CloudCatalog.Find(loaded.ModelKey, OpenAIModelsFromSettings()) is not null || loaded.ModelKey == "local") SelectChatModel(loaded.ModelKey);
+        if (CloudCatalog.Find(loaded.ModelKey, OpenAIModelsFromSettings()) is not null || loaded.ModelKey == "local" || EngineProfiles.Any(p => p.Key == loaded.ModelKey)) SelectChatModel(loaded.ModelKey);
         activeProjectId = loaded.ProjectId; RefreshChatProjects();
         await RestoreChatAsync(); RefreshHistoryList();
     }

@@ -103,12 +103,19 @@ public partial class MainWindow : Window
         StopButton.IsEnabled = app.Server.ImageBusy || app.Server.State is "Ready" or "Starting";
         ModelPicker.IsEnabled = !app.Server.IsBusy;
         // A local model stopping cancels a local reply; cloud chats carry on.
-        if (web is not null) { if (!CloudSelected && !app.Server.IsReady) generation?.Cancel(); _ = NotifyChatStateAsync(); }
+        if (web is not null) { if ((!CloudSelected && !ExternalSelected && !app.Server.IsReady) || ExternalSelected && app.Server.GamingMode) generation?.Cancel(); _ = NotifyChatStateAsync(); }
         UpdateModelPrompt();
     }
     /// <summary>When no model (or no runtime) is installed, the chat area says so and offers the ways to get one.</summary>
     private void UpdateModelPrompt()
     {
+        if (ExternalSelected)
+        {
+            NoModelActions.Visibility = Visibility.Collapsed;
+            PlaceholderTitle.Text = ChatModelLabel;
+            PlaceholderBody.Text = "Connects to your configured local engine when you send a message. Stop the managed model first to free memory.";
+            return;
+        }
         bool hasModel = app.Settings.Profiles.Any(p => File.Exists(p.Model));
         bool hasRuntime = File.Exists(app.Settings.TextRuntime) || app.Settings.Profiles.Any(p => File.Exists(p.Executable));
         NoModelActions.Visibility = hasModel && hasRuntime ? Visibility.Collapsed : Visibility.Visible;
@@ -122,7 +129,7 @@ public partial class MainWindow : Window
         NoRuntimeButton.Style = hasRuntime ? (Style)FindResource(typeof(Button)) : (Style)FindResource("PrimaryButton");
     }
     private void TokensChanged() => Dispatcher.BeginInvoke(UpdateTokens);
-    private void UpdateTokens() => TokenText.Text = app.Server.IsReady ? app.Server.Tokens.Display : app.Server.State;
+    private void UpdateTokens() => TokenText.Text = ExternalSelected ? ExternalTokens.Display : app.Server.IsReady ? app.Server.Tokens.Display : app.Server.State;
     private async Task NavigateAsync(string page)
     {
         if (currentPage == "Appearance" && page != "Appearance") await LeavingAppearanceAsync();

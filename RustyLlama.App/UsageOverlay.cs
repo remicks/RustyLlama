@@ -53,6 +53,15 @@ internal sealed class UsageOverlay : Window
         speed.Visibility = speed.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         last.Text = s.IsReady && t.LastRate is double lr ? $"Last {lr:0.0} tok/s · {t.LastTokens} tokens" : "";
         last.Visibility = last.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (app.Window.ExternalSelected && !s.GamingMode)
+        {
+            t = app.Window.ExternalTokens; model.Text = app.Window.ChatModelLabel;
+            state.Text = "External local engine - " + t.Phase; busy = t.Phase == "Generating";
+            speed.Text = busy ? "Generating - exact speed reported at completion" : "";
+            speed.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+            last.Text = t.LastRate is double rate ? $"Last {rate:0.0} tok/s - {t.LastTokens} tokens" : "";
+            last.Visibility = last.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
         var color = s.State == "Failed" ? "#E46D82" : busy || s.ImageBusy || s.State is "Starting" or "Stopping" ? ThemeManager.Accent : s.IsReady ? "#5BC48A" : "#8793A6";
         dot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
     });

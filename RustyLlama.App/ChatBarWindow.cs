@@ -70,10 +70,11 @@ internal sealed class ChatBarWindow : Window
     private void Refresh()
     {
         var s = app.Server; bool hasAnswer = answer.Text.Length > 0;
+        if (s.GamingMode && app.Window.ExternalSelected) generation?.Cancel();
         answer.Visibility = hasAnswer ? Visibility.Visible : Visibility.Collapsed;
         copy.Visibility = openInChat.Visibility = clear.Visibility = hasAnswer && !Busy ? Visibility.Visible : Visibility.Collapsed;
         var backend = app.Window.CurrentBackend(out var problem);
-        start.Visibility = !app.Window.CloudSelected && !s.IsReady && !s.GamingMode && !s.IsBusy ? Visibility.Visible : Visibility.Collapsed;
+        start.Visibility = !app.Window.CloudSelected && !app.Window.ExternalSelected && !s.IsReady && !s.GamingMode && !s.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         // With no model running, pick which one to start; shown only when there is something to choose.
         modelPicker.Visibility = start.Visibility == Visibility.Visible && app.Settings.Profiles.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (modelPicker.Visibility == Visibility.Visible && !ReferenceEquals(modelPicker.ItemsSource, app.Settings.Profiles) || modelPicker.Items.Count != app.Settings.Profiles.Count)

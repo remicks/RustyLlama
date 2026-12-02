@@ -16,6 +16,7 @@ public partial class MainWindow
         try
         {
             var choices = new List<ChatModelChoice> { new("", "ON THIS PC", true), new("local", "🖥 " + (LocalModelName ?? "No local model yet")) };
+            choices.AddRange(EngineProfiles.Select(p => new ChatModelChoice(p.Key, p.Label)));
             var keys = CloudKeys;
             if (keys.Has(CloudProvider.Anthropic))
             {
@@ -54,7 +55,7 @@ public partial class MainWindow
     private void UpdateChatPrivacy()
     {
         var cloud = SelectedCloudModel;
-        ChatPrivacyText.Text = cloud is null ? "🔒 Stays on this PC · " + (LocalModelName ?? "no local model yet")
+        ChatPrivacyText.Text = ExternalSelected ? "Local service - " + (SelectedExternalModel?.Endpoint ?? "connection unavailable") + ". Its privacy settings apply." : cloud is null ? "🔒 Stays on this PC · " + (LocalModelName ?? "no local model yet")
             : "☁ Cloud model · sent to " + (cloud.Provider == CloudProvider.Anthropic ? "Anthropic" : "OpenAI") + " with your API key";
         ChatPrivacyText.SetResourceReference(TextBlock.ForegroundProperty, cloud is null ? "MutedBrush" : "AccentTextBrush");
         UpdateChatTargetBadge();
@@ -63,8 +64,9 @@ public partial class MainWindow
     private void UpdateChatTargetBadge()
     {
         var cloud = SelectedCloudModel;
-        CloudChatBadge.Visibility = cloud is null ? Visibility.Collapsed : Visibility.Visible;
+        CloudChatBadge.Visibility = cloud is null && !ExternalSelected ? Visibility.Collapsed : Visibility.Visible;
         if (cloud is not null) CloudChatText.Text = "☁ Chatting with " + cloud.Label + " · cloud (" + (cloud.Provider == CloudProvider.Anthropic ? "Anthropic" : "OpenAI") + "). Start, Restart and Stop below are for your local model.";
+        if (ExternalSelected) CloudChatText.Text = "Chat uses " + ChatModelLabel + ". Start/Stop control only the managed model; external services remain under your control.";
         StatusText.Text = (cloud is null ? "" : "Local model: ") + app.Server.State + " · " + app.Server.Compute;
     }
     private async void ChatModelChanged(object sender, SelectionChangedEventArgs e)
@@ -101,6 +103,7 @@ public partial class MainWindow
     }
     private async Task ChatModelSwitchedAsync()
     {
+        ExternalTokens = new("Idle"); app.ExternalTokensChanged();
         UpdateModelPrompt(); await SendChatViewAsync(); await NotifyChatStateAsync();
         if (IsVisible && currentPage == "Chat" && ChatAvailable) await EnsureChatAsync();
         if (pendingAttachments.Count > 0) await AddAttachmentsAsync([]);

@@ -1,0 +1,57 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using RustyLlama;
+internal static class LocalEngineTests
+{
+    private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    { protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => send(request, token); }
+    private static HttpResponseMessage Json(string text) => new(HttpStatusCode.OK) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
+    private static async Task<bool> Fails(Func<Task> action) { try { await action(); return false; } catch (Exception e) when (e is ArgumentException or IOException or JsonException or OperationCanceledException or HttpRequestException) { return true; } }
+    public static async Task RunAsync(string root, Action<bool,string> check)
+    {
+        Directory.CreateDirectory(root);
+        var profile = new LocalEngineProfile { Name="Test", Model="test:small" };
+        foreach(var endpoint in new[]{"https://127.0.0.1:11434", "http://localhost:11434", "http://127.0.0.1.evil:11434", "http://192.168.1.2:11434", "http://127.0.0.1:11434/?token=secret", "http://user:secret@127.0.0.1:11434", "http://127.0.0.1:80"})
+            check(await Fails(()=>Task.Run(()=>LocalEngineClient.Endpoint(endpoint))), "External engine rejects unsafe address: "+endpoint.Split('?')[0]);
+        var store = new LocalEngineStore(root); store.Save(profile);
+        check(store.Load().Single().Model==profile.Model, "External local connections persist in the selected per-PC store");
+        check(store.Save(profile with { Id = Guid.NewGuid().ToString("N") }).Id == profile.Id && store.Load().Count == 1, "Repeated engine setup reuses the existing connection");
+        store.Remove(profile.Id);check(store.Load().Count==0,"External connections can be removed without touching an engine process");
+        using(var client=new LocalEngineClient(new Handler((r,_)=>Task.FromResult(Json("{\"models\":[{\"name\":\"test:small\",\"size\":123},{\"name\":\"remote-cloud\"},{\"name\":\"alias\",\"remote_host\":\"https://remote\"}]}")))))
+            check((await client.ListModelsAsync(profile,default)).Single().Id==profile.Model,"Ollama discovery excludes cloud-routed models and reads installed model sizes");
+        int chats=0; EngineMeasurement? metrics=null;var snapshots=new List<TokenSnapshot>();var chunks=new List<string>();
+        using(var handler=new Handler((r,_)=>{
+            if(r.RequestUri!.AbsolutePath=="/api/show")return Task.FromResult(Json("{\"capabilities\":[\"completion\"]}"));
+            if(r.RequestUri.AbsolutePath=="/api/ps")return Task.FromResult(Json("{\"models\":[{\"name\":\"test:small\",\"size_vram\":1048576}]}"));
+            chats++;return Task.FromResult(Json("{\"message\":{\"content\":\"Ready\"},\"done\":false}\n{\"done\":true,\"eval_count\":10,\"eval_duration\":500000000,\"prompt_eval_count\":5}\n"));
+        }))
+        {
+            var backend=new ExternalChatBackend(profile,snapshots.Add,m=>metrics=m,handler);
+            var reply=await backend.StreamAsync("system",[new("user","hello")],new(),new StreamingTests.InlineProgress<string>(chunks.Add),default);
+            check(reply.Text=="Ready"&&chats==1&&reply.Usage?.OutputTokens==10,"Ollama chat streams text through the shared chat backend");
+            check(metrics?.TokensPerSecond==20&&metrics.Compute.Contains("1 MiB")&&snapshots.Last().LastTokens==10,"Ollama completion reports exact token speed and engine-reported GPU memory");
+        }
+        foreach(var kind in new[]{"remote","incomplete","oversized","redirect"})
+        {
+            int sent=0;
+            using var handler=new Handler((r,_)=>{
+                if(r.RequestUri!.AbsolutePath=="/api/show")return Task.FromResult(Json(kind=="remote"?"{\"remote_host\":\"https://cloud\"}":"{\"capabilities\":[\"completion\"]}"));
+                sent++;var response=Json(kind=="oversized"?new string('x',65537):"{\"message\":{\"content\":\"partial\"},\"done\":false}\n");
+                if(kind=="redirect"){response.StatusCode=HttpStatusCode.Redirect;response.Headers.Location=new Uri("https://example.com");}return Task.FromResult(response);
+            });
+            check(await Fails(()=>new ExternalChatBackend(profile,handler:handler).StreamAsync("system",[new("user","private")],new(),new StreamingTests.InlineProgress<string>(_=>{}),default))&&(kind!="remote"||sent==0),"External chat rejects "+kind+" before declaring success or forwarding to cloud");
+        }
+        using(var source=new HuggingFaceModels(new Handler((_,_)=>Task.FromResult(Json("{\"sha\":\""+new string('b',40)+"\",\"cardData\":{\"license\":\"apache-2.0\"},\"siblings\":[{\"rfilename\":\"model-q4.gguf\",\"lfs\":{\"size\":100,\"sha256\":\""+new string('c',64)+"\"}},{\"rfilename\":\"model-00001-of-00002.gguf\",\"lfs\":{\"size\":100,\"sha256\":\""+new string('c',64)+"\"}}]}")))))
+        {
+            var offers=await source.DiscoverAsync("Qwen/test",default);
+            check(offers.Count==1&&offers[0].Revision==new string('b',40)&&offers[0].Sha256==new string('c',64),"Guided Hugging Face import pins revision/hash/size and excludes incomplete split models");
+            check(await Fails(()=>source.DiscoverAsync("other/test",default)),"Guided model discovery requires an approved publisher");
+        }
+        var file=Path.Combine(root,"model.gguf");
+        using(var output=new BinaryWriter(File.Create(file))){output.Write(0x46554747U);output.Write(3U);output.Write(0UL);output.Write(2UL);void Text(string s){var b=Encoding.UTF8.GetBytes(s);output.Write((ulong)b.Length);output.Write(b);}Text("general.architecture");output.Write(8U);Text("qwen2");Text("qwen2.context_length");output.Write(4U);output.Write(32768U);}
+        var info=await GgufInspector.ReadAsync(file,default);
+        check(info.Architecture=="qwen2"&&info.TrainedContext==32768,"Guided local GGUF setup reads architecture and trained context without loading weights");
+        await File.WriteAllTextAsync(file,"invalid");check(await Fails(()=>GgufInspector.ReadAsync(file,default)),"Invalid GGUF headers fail before creating a profile");
+    }
+}

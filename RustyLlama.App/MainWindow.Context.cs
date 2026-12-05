@@ -1,0 +1,45 @@
+namespace RustyLlama;
+
+internal sealed record PromptSnapshot(string System, string? ProjectName, string ProjectInstructions, IReadOnlyList<ProjectReference> References, IReadOnlyList<MemoryItem> Memory, bool MemoryEnabled, TaskPreset Preset);
+internal sealed record OutgoingContext(string Model, bool Cloud, bool External, PromptSnapshot Prompt, IReadOnlyList<ChatTurn> Candidates, ContextPlan Plan, ReplySettings Reply, ChatUsage? PreviousUsage);
+public partial class MainWindow
+{
+    private PromptSnapshot BuildPromptSnapshot(bool cloud)
+    {
+        var project = Projects.Get(conversation?.ProjectId ?? activeProjectId);
+        var files = project is null ? [] : Projects.ReadFileDetails(project, cloud ? 400000 : 6000);
+        var memory = app.Settings.MemoryEnabled ? Memory.Load() : [];
+        var preset = TaskPresets.Find(app.Settings.TaskPreset);
+        var system = SystemPrompt.Build(project, files.Where(f => f.ExcludedReason is null).Select(f => (f.Name, f.Text)).ToArray(), memory) + "\n\nTask preference: " + preset.Instructions;
+        return new(system, project?.Name, project?.Instructions ?? "", files, memory, app.Settings.MemoryEnabled, preset);
+    }
+    private OutgoingContext PrepareOutgoingContext(string text, IReadOnlyList<ChatAttachment> files, bool regenerate = false)
+    {
+        bool cloud = CloudSelected;
+        var prompt = BuildPromptSnapshot(cloud);
+        var selectedReply = CurrentReplySettings;
+        var reply = new ReplySettings { MaxTokens = selectedReply.MaxTokens, Temperature = selectedReply.Temperature };
+        int? context = cloud ? null : SelectedExternalModel?.Context ?? (app.Server.IsReady ? app.Server.ActiveProfile : Selected)?.Context ?? 8192;
+        int output = cloud ? reply.MaxTokens : ReplyLimits.Local(context!.Value, reply.MaxTokens);
+        int cut = regenerate ? history.FindLastIndex(m => m.Role == "user") : editIndex ?? history.Count;
+        if (cut < 0 || cut > history.Count) cut = history.Count;
+        var candidates = history.Take(cut).Select(m => new ChatTurn(m.Role, m.Content, m.Role == "user" ? Meta(m).Attachments : null)).ToList();
+        candidates.Add(new("user", text, files));
+        var plan = ContextPlanner.Create(prompt.System, candidates, context, output, cloud);
+        var previous = history.LastOrDefault(m => m.Role == "assistant" && Meta(m).Model == ChatModelLabel);
+        return new(ChatModelLabel, cloud, ExternalSelected, prompt, candidates, plan, reply, previous is null ? null : Meta(previous).Usage);
+    }
+    private async void ContextPreviewClick(object sender, RoutedEventArgs e)
+    {
+        if (chatBusy || app.ChatBar?.Busy == true) { MessageBox.Show(this, "Finish the active reply before previewing the next request.", "Context preview"); return; }
+        try
+        {
+            var text = draftText;
+            if (web?.CoreWebView2 is { } core)
+                text = System.Text.Json.JsonSerializer.Deserialize<string>(await core.ExecuteScriptAsync("promptBox.value")) ?? text;
+            if (chatBusy || app.ChatBar?.Busy == true) return;
+            new ContextPreviewWindow(PrepareOutgoingContext(text.Trim(), pendingAttachments.ToArray())) { Owner = this }.ShowDialog();
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or System.Text.Json.JsonException) { MessageBox.Show(this, "Could not prepare the context preview. " + ex.Message, "Context preview"); }
+    }
+}

@@ -210,6 +210,8 @@ public partial class MainWindow
             SaveUiSnapshot($"engine-dashboard-{mode}.png", (FrameworkElement)dashboard.Content); dashboard.Close();
             var advisor = new ModelAdvisorWindow(app) { Owner = this }; advisor.Show(); await Task.Delay(250);
             SaveUiSnapshot($"model-advisor-{mode}.png", (FrameworkElement)advisor.Content); advisor.Close();
+            var preview = new ContextPreviewWindow(PrepareOutgoingContext("UI fixture draft", [])) { Owner = this }; preview.Show(); await Task.Delay(40);
+            SaveUiSnapshot($"context-preview-{mode}.png", (FrameworkElement)preview.Content); preview.Close();
             foreach (var storage in new[] { true, false })
             {
                 var tools = new ModelToolsWindow(app, storage) { Owner = this }; tools.Show(); await Task.Delay(30);

@@ -53,16 +53,27 @@ public sealed class ProjectStore(string folder)
     }
     /// <summary>Reference files as text, up to <paramref name="maxChars"/> in total (local models have small context windows).</summary>
     public IReadOnlyList<(string Name, string Text)> ReadFiles(Project project, int maxChars)
+        => ReadFileDetails(project, maxChars).Where(f => f.ExcludedReason is null).Select(f => (f.Name, f.Text)).ToArray();
+    public IReadOnlyList<ProjectReference> ReadFileDetails(Project project, int maxChars)
     {
-        var result = new List<(string, string)>(); int used = 0;
+        if (maxChars is < 0 or > 400000) throw new ArgumentException("Invalid reference allowance.");
+        var result = new List<ProjectReference>(); int used = 0;
         foreach (var name in project.Files)
         {
-            var path = Path.Combine(Dir(project.Id), Path.GetFileName(name));
-            if (!File.Exists(path)) continue;
-            var text = File.ReadAllText(path);
-            if (used + text.Length > maxChars) text = text[..Math.Max(0, maxChars - used)];
-            if (text.Length == 0) break;
-            result.Add((name, text)); used += text.Length;
+            if (used >= maxChars) { result.Add(new(name, "", false, "Project reference allowance reached")); continue; }
+            try
+            {
+                var path = Path.Combine(Dir(project.Id), Path.GetFileName(name));
+                if (!File.Exists(path)) { result.Add(new(name, "", false, "File missing")); continue; }
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) { result.Add(new(name, "", false, "Linked reference excluded")); continue; }
+                // Read at most the remaining allowance plus one character to identify shortening.
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                using var reader = new StreamReader(stream, Encoding.UTF8, true);
+                var chars = new char[maxChars - used + 1]; int read = reader.ReadBlock(chars, 0, chars.Length);
+                int count = Math.Min(read, maxChars - used); used += count;
+                result.Add(new(name, new string(chars, 0, count), read > count, count == 0 ? "Empty file" : null));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { result.Add(new(name, "", false, "File unreadable")); }
         }
         return result;
     }

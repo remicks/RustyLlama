@@ -171,18 +171,11 @@ public partial class MainWindow
         if (text.Length == 0 && files.Count == 0) { await ScriptAsync("setBusy", false); return; }
         if (!backend.SupportsImages && files.Any(f => !f.IsText))
         { await ScriptAsync("showNotice", "The local model can read text and code files only. Remove images/PDFs or pick a cloud model."); await ScriptAsync("setBusy", false); return; }
-        // Local models have small context windows; cloud models get a generous history.
-        int context = backend.IsCloud ? 400_000 : SelectedExternalModel?.Context ?? app.Server.ActiveProfile?.Context ?? 8192;
-        var replySettings = CurrentReplySettings;
-        int output = backend.IsCloud ? 0 : ReplyLimits.Local(context, replySettings.MaxTokens);
-        // The system prompt (project files, memory, task preset) shares the local context window with the conversation.
-        var system = BuildSystemPrompt(backend);
-        int budget = backend.IsCloud ? 600_000 : Math.Clamp((context - output - 256) * 2, 256, 100000) - system.Length;
-        if (!backend.IsCloud && budget < 256)
-        { await ScriptAsync("showNotice", "This chat's project files and memory fill the selected context. Increase context in Models, remove project files, or pick a cloud model."); await ScriptAsync("setBusy", false); return; }
-        int messageSize = text.Length + files.Where(f => f.IsText).Sum(f => f.Data.Length);
-        if (text.Length > 24000 || !backend.IsCloud && messageSize > budget)
-        { await ScriptAsync("showNotice", "This message is too long for the selected context. Your draft has been kept; shorten it, increase context in Models, or pick a cloud model."); await ScriptAsync("setBusy", false); return; }
+        var prepared = PrepareOutgoingContext(text, files, regenerate);
+        var plan = prepared.Plan; var system = prepared.Prompt.System; var replySettings = prepared.Reply;
+        int output = plan.ReservedOutputTokens;
+        if (!plan.CanSend)
+        { await ScriptAsync("showNotice", plan.BlockReason ?? "This message is too long. Your draft has been kept; shorten it before sending."); await ScriptAsync("setBusy", false); return; }
         chatBusy = true; partialResponse = "";
         var session = chatSession;
         var requestCancellation = new CancellationTokenSource(); generation = requestCancellation;
@@ -215,15 +208,14 @@ public partial class MainWindow
         activity.Start(); _ = ScriptAsync("setActivity", DescribeActivity(started, backend));
         try
         {
-            var recent = history.TakeLast(backend.IsCloud ? 60 : 20).ToList();
-            while (recent.Count > 1 && recent.Sum(m => m.Content.Length) > budget) recent.RemoveAt(0);
-            while (recent.Count > 1 && recent[0].Role != "user") recent.RemoveAt(0);
-            var turns = recent.Select(m => new ChatTurn(m.Role, m.Content, m.Role == "user" ? Meta(m).Attachments : null)).ToList();
+            var turns = plan.Turns;
             var options = new ChatOptions(WebSearch: app.Settings.WebSearchEnabled && backend.SupportsWebSearch, Status: status,
                 MaxTokens: replySettings.MaxTokens > 0 ? (backend.IsCloud ? replySettings.MaxTokens : output) : null, Temperature: backend.IsCloud ? null : replySettings.Temperature);
             var reply = await backend.StreamAsync(system, turns, options, progress, requestCancellation.Token);
             if (session == chatSession) { var answer = Stamp(new ChatMessage("assistant", reply.Text), model: backend.Label, usage: reply.Usage); Meta(answer).Truncated = reply.Truncated; history.Add(answer); }
-            notice = reply.Note;
+            var omissions = plan.OmittedCount > 0 ? $"{plan.OmittedCount} older loaded messages were omitted from this request; chat history is unchanged. See Context preview." : null;
+            if (prepared.Prompt.References.Any(f => f.ExcludedReason is not null || f.Truncated)) omissions = (omissions is null ? "" : omissions + " ") + "Some project references were shortened or excluded; see Context preview.";
+            notice = string.Join(" ", new[] { reply.Note, omissions }.Where(n => !string.IsNullOrWhiteSpace(n)));
         }
         catch (OperationCanceledException) { notice = "Generation stopped. Any received text has been kept."; KeepPartial(); }
         catch (Exception ex) { notice = ex.Message; KeepPartial(); }
@@ -237,13 +229,6 @@ public partial class MainWindow
             if (notice is not null && session == chatSession) await ScriptAsync("showNotice", notice);
         }
         void KeepPartial() { if (session == chatSession && partialResponse.Length > 0) history.Add(Stamp(new ChatMessage("assistant", partialResponse), model: backend.Label)); }
-    }
-    /// <summary>Base instructions plus, when set up, the chat's project and remembered facts (framework for projects and memory).</summary>
-    private string BuildSystemPrompt(IChatBackend backend)
-    {
-        var project = Projects.Get(conversation?.ProjectId ?? activeProjectId);
-        var files = project is null ? [] : Projects.ReadFiles(project, backend.IsCloud ? 400_000 : 6_000);
-        return SystemPrompt.Build(project, files, app.Settings.MemoryEnabled ? Memory.Load() : []) + "\n\nTask preference: " + TaskPresets.Find(app.Settings.TaskPreset).Instructions;
     }
     /// <summary>What the model is doing right now, for the animated status line under the chat.</summary>
     private object DescribeActivity(DateTime started, IChatBackend backend)

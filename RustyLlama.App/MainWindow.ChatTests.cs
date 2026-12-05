@@ -170,20 +170,25 @@ public partial class MainWindow
             if (ProjectFilesList.Items.Count != 1) throw new InvalidOperationException("Project file not listed.");
             SaveUiSnapshot("projects-page.png");
             ChatInProjectClick(this, new RoutedEventArgs()); await Task.Delay(100);
-            var localBackend = new LocalChatBackend(app.Server);
-            if (currentPage != "Chat" || (ChatProjectPicker.SelectedItem as ProjectChoice)?.Id != uiProject.Id || !BuildSystemPrompt(localBackend).Contains("pirate") || !BuildSystemPrompt(localBackend).Contains("Arr means yes"))
+            if (currentPage != "Chat" || (ChatProjectPicker.SelectedItem as ProjectChoice)?.Id != uiProject.Id || !BuildPromptSnapshot(false).System.Contains("pirate") || !BuildPromptSnapshot(false).System.Contains("Arr means yes"))
                 throw new InvalidOperationException("New chat in a project did not apply its instructions and files.");
             int beforeProjectChat = history.Count;
             await web!.CoreWebView2.ExecuteScriptAsync("promptBox.value='ahoy';promptBox.dispatchEvent(new Event('input'));send.click();");
             await Wait(() => Task.FromResult(!chatBusy && history.Count == beforeProjectChat + 2), "project chat reply");
             if (Conversations.Load(conversation!.Id)?.ProjectId != uiProject.Id) throw new InvalidOperationException("The chat did not remember its project.");
             // Memory: off by default; once on, remembered facts reach the system prompt. Remember on a message pre-fills Memory.
-            if (BuildSystemPrompt(localBackend).Contains("loves tea")) throw new InvalidOperationException("Memory leaked while off.");
+            if (BuildPromptSnapshot(false).System.Contains("loves tea")) throw new InvalidOperationException("Memory leaked while off.");
             await web!.CoreWebView2.ExecuteScriptAsync("[...document.querySelectorAll('.message.user .action')].find(b=>b.textContent==='Remember').click()");
             await Wait(() => Task.FromResult(currentPage == "Memory" && NewMemoryBox.Text == "ahoy"), "Remember opens Memory with the message");
             NewMemoryBox.Text = "The user loves tea."; AddMemoryClick(this, new RoutedEventArgs());
             MemoryEnabledSwitch.IsChecked = true; MemoryEnabledClick(this, new RoutedEventArgs());
-            if (MemoryList.Items.Count != 1 || !BuildSystemPrompt(localBackend).Contains("loves tea") || !app.Store.Load().MemoryEnabled) throw new InvalidOperationException("Memory did not reach the prompt.");
+            if (MemoryList.Items.Count != 1 || !BuildPromptSnapshot(false).System.Contains("loves tea") || !app.Store.Load().MemoryEnabled) throw new InvalidOperationException("Memory did not reach the prompt.");
+            var contextFixture = PrepareOutgoingContext("preview fixture", [new("fixture.cs", "text/plain", "// fixture"u8.ToArray())]);
+            if (!contextFixture.Prompt.System.Contains("Arr means yes") || contextFixture.Prompt.Memory.Count != 1 || contextFixture.Plan.Turns[^1].Attachments?.Single().Name != "fixture.cs") throw new InvalidOperationException("Context preview sources differ from the outgoing request plan.");
+            int beforePreview = app.Server.Performance.Entries.Count;
+            var contextWindow = new ContextPreviewWindow(contextFixture) { Owner = this }; contextWindow.Show(); await Task.Delay(50);
+            SaveUiSnapshot("context-project-memory.png", (FrameworkElement)contextWindow.Content); contextWindow.Close();
+            if (app.Server.Performance.Entries.Count != beforePreview) throw new InvalidOperationException("Context preview must not generate a model reply.");
             SaveUiSnapshot("memory-page.png");
             MemoryEnabledSwitch.IsChecked = false; MemoryEnabledClick(this, new RoutedEventArgs());
             // Web search is a cloud feature: the toggle is off and disabled for the local model.

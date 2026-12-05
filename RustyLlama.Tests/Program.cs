@@ -73,6 +73,7 @@ try
     await PortableTests.RunAsync(Path.Combine(root, "portable"), Check);
     await CloudTests.RunAsync(Path.Combine(root, "cloud"), Check);
     await ModelWorkflowTests.RunAsync(Path.Combine(root, "workflow"), Check);
+    ContextTests.Run(Path.Combine(root, "context"), Check);
     await EngineAdvisorTests.RunAsync(Check);
     await LocalEngineTests.RunAsync(Path.Combine(root, "local-engines"), Check);
     await FakeServer.TestLifecycleAsync(Path.Combine(root, "fake-lifecycle"), Check);

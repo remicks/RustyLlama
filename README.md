@@ -1,6 +1,6 @@
 # RustyLlama
 
-Version **0.3.3** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **0.3.4** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
 ## Install
 
@@ -165,3 +165,11 @@ Large verified model downloads retain completed parallel chunks on cancellation.
 Open **Your models > Engine dashboard** (also available under Add models) for managed profiles and saved Ollama/LM Studio/compatible connections. Refresh reads metadata only, without generating a reply or starting an external service. Results include the saved model's availability, local endpoint, supported integration, host ownership and the last setup test. Use for chat selects a target without loading it. Start/stop operate only on RustyLlama's managed model; Add/reconnect opens guided setup. Removing a connection preserves its host and weights.
 
 Open **Model advisor** from Your models, the catalog or guided GGUF setup. Windows reports current available system RAM and total dedicated VRAM per adapter through read-only APIs. Choose a text model/quantization and context, or inspect a local GGUF. Estimates intentionally use a broad heuristic and capacity headroom: they are not measured requirements, free VRAM, pooled multi-GPU memory, image-pipeline estimates or compatibility promises. Other applications may already use the GPU. Suggestions never change runtime settings, download weights or load a model; validate architecture/GPU support using the explicit setup test.
+
+## Context usage and inclusion preview (v0.3.4)
+
+**Chat > Context preview** snapshots the current composer without sending a request or loading any model. It shows estimated input usage, reserved reply/safety space, configured local context, and which loaded messages will be retained. The Sources tab identifies included memory, project instructions and reference files, including shortened, missing or allowance-excluded files. Conversation shows retained/omitted messages and attachment names; System prompt shows the composed instructions as inert text.
+
+Preview and Send use the same deterministic plan, counting current and historical text attachments as well as the system prompt. Send recomputes the plan before accepting the draft. Older exchanges omitted for context remain in history; edit/regenerate retain their normal intentional replacement behavior. Project files are read only up to their existing allowance plus a character to detect shortening.
+
+Current counts are conservative UTF-8 text estimates, not tokenizer measurements. Images, PDFs, provider tools and chat templates can add tokens. Cloud context limits are not inferred from the app's text allowance, and external host context settings still need checking. A separately labeled previous backend-reported usage count is shown when available; it never substitutes for the current draft estimate. No new token-counting API, cloud request, summarization or provider fallback is performed. Very long display text is shortened in the inspector, with an explicit note; request content follows the shared plan.

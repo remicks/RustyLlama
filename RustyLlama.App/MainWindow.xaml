@@ -99,6 +99,7 @@
        <TextBlock Text="Task" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" Margin="4,0,8,0"/>
        <ComboBox x:Name="TaskPresetPicker" Width="160" Height="38" Margin="0,0,8,0" SelectionChanged="TaskPresetChanged" ToolTip="Applies instructions to new messages without switching models or changing host GPU settings"/>
        <Button Content="Image workflow" Height="38" Margin="0" Click="ImagesClick" ToolTip="Open image generation; text presets do not turn a text model into an image model"/>
+       <Button Content="Context preview" Height="38" Margin="8,0,0,0" Click="ContextPreviewClick" ToolTip="Preview estimated usage, included sources and omitted history without sending anything"/>
       </WrapPanel>
       <TextBlock x:Name="ChatPrivacyText" FontSize="12" Margin="2,0,0,0" TextTrimming="CharacterEllipsis"/>
      </StackPanel>

@@ -1,14 +1,8 @@
-# RustyLlama v0.3.2
+# RustyLlama v0.3.3
 
-- **Formatted replies:** headings, bold and italics, bulleted and numbered lists (including nested ones), tables, quotes, inline code and links now display formatted in chat. Links show their address as text and can't be clicked, and replies still can't run HTML or scripts.
-- **Smoother streaming:** long replies from Claude and OpenAI no longer redraw the whole message for every word. Scrolling up while a reply is being written now stays where you put it; the chat only follows new text while you're at the bottom.
-- **Drop or paste files:** drag files onto the chat or paste a screenshot into the message box. The same rules as the 📎 button apply: images, PDFs and text or code files, up to 20 MB each and 10 per message. Pasted screenshots get a dated name.
-- **Edit, regenerate and continue:** **Edit** puts one of your messages back in the message box, and sending replaces it and the replies after it (Esc keeps the chat as it was). **Regenerate** answers your last message again. When a reply stops at its length limit, every model now says so and offers **Continue**.
-- **Reply settings per model:** **Settings > Replies** sets the reply length for each chat model, and the temperature for local models. Automatic keeps the previous behaviour, which is now the same for the managed model, Ollama and other local servers.
-- **Unload when idle:** **Settings** can unload the local model after 5 to 60 quiet minutes to free graphics memory. Your next chat message starts it again. Requests from other apps count as use. This is off by default.
-- **Keyboard:** Esc stops a reply and Ctrl+N starts a new chat.
-- **Test key:** check a saved Claude or OpenAI key without sending a message.
-- **Copy diagnostics:** **Logs > Copy diagnostics** copies the app version, Windows and WebView2 versions, GPUs, the model's runtime settings and recent errors for a bug report. Keys, chats, e-mail addresses, your user name and profile folder are left out.
-- **Docs:** personal setup details were removed from the public project notes.
+- **Engine dashboard:** managed profiles and external local connections in one place, with metadata-only availability checks, saved model and endpoint details, chat target selection, reconnect actions and safe connection removal. External hosts retain ownership of their services, model loading and GPU settings.
+- **Hardware-aware text model advisor:** read Windows RAM and per-adapter dedicated VRAM, compare model/quantization and context estimates, and inspect local GGUFs before downloading. Estimates include broad overhead/headroom and are clearly provisional; no automatic downloads, settings changes, inference or CPU fallback.
+- **Discoverability and accessibility:** dashboard/advisor entry points under Your models, Add models and guided setup; themed, scrollable dialogs with fixed close/cancel actions and named selectors.
+- **Documentation:** reconcile stale version, resume and saved-chat descriptions. Context usage and inclusion preview is the next update.
 
-Validation: automated checks cover reply length and temperature limits, length-limit detection, the streaming throttle, dropped-file rules and safe names, and diagnostics redaction. An isolated UI test covers formatted replies, edit and resend, regenerate, continue, drop and paste, idle unload and restart, reply settings, Esc and Ctrl+N. The Windows build and test suite run in CI; the GPU integration test needs a real model on Windows.
+Validation: simulated connection checks cover missing/remote/redirected/malformed servers and cancellation without generation calls. Advisor checks cover unknown capacities, large models, context growth and low available RAM. Windows hardware enumeration, Release build and isolated WPF/WebView UI validation are performed separately from real model/GPU compatibility tests.

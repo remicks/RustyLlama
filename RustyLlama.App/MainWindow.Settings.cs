@@ -206,6 +206,10 @@ public partial class MainWindow
             if (tabs.Items.Count != 3) throw new InvalidOperationException("Guided engine tabs missing.");
             for (int i = 0; i < tabs.Items.Count; i++) { tabs.SelectedIndex = i; await Task.Delay(30); SaveUiSnapshot($"local-setup-{mode}-{i}.png", (FrameworkElement)localSetup.Content); }
             localSetup.Close();
+            var dashboard = new EngineDashboardWindow(app) { Owner = this }; dashboard.Show(); await Task.Delay(50);
+            SaveUiSnapshot($"engine-dashboard-{mode}.png", (FrameworkElement)dashboard.Content); dashboard.Close();
+            var advisor = new ModelAdvisorWindow(app) { Owner = this }; advisor.Show(); await Task.Delay(250);
+            SaveUiSnapshot($"model-advisor-{mode}.png", (FrameworkElement)advisor.Content); advisor.Close();
             foreach (var storage in new[] { true, false })
             {
                 var tools = new ModelToolsWindow(app, storage) { Owner = this }; tools.Show(); await Task.Delay(30);

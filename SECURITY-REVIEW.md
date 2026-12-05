@@ -64,3 +64,11 @@ Release validation completed locally: 209 automated checks passed with registry 
 - Unexpected UI-thread exceptions are logged to `rustyllama-errors.log` (exception text only) and shown, instead of closing the app. A model that takes over 10 seconds to exit no longer stops the stop; the job object ends it.
 - llama.cpp receives its session key through `--api-key-file` in the per-user folder, deleted once `/health` answers. llamafile still takes `--api-key`.
 - Local chat budgets include the system prompt. Unusable engine model IDs are skipped; `@` is allowed. The WebView2 bootstrapper download is capped at 50 MB while streaming, and its signer's O attribute must equal "Microsoft Corporation". Project reference files cannot be named `project.json`.
+
+## v0.3.3 engine dashboard and advisor
+
+Connection checks use only the intended loopback metadata APIs, disable proxies/redirects and have five-second per-connection timeouts. They never generate replies or launch external services. User-cancelled work remains cancellation, not a false availability result. Credential/protocol errors produce safe recovery guidance. Managed start/stop remains user initiated and restricted to this app's owned runtime.
+
+Hardware capture uses read-only GlobalMemoryStatusEx and DXGI adapter descriptions, releases native COM references and never assumes shared memory or pooled adapters are dedicated capacity. Model memory guidance is explicitly a broad heuristic, not an architecture/GPU compatibility guarantee. It never changes settings or downloads/loads weights automatically.
+
+Validation: 235 local simulated/unit checks passed (registry installation checks excluded by the sandbox), 18 announcement safeguards passed, native capacity capture reported the RX 9070 XT and physical RAM, and isolated dark/light WPF/WebView UI tests passed. OS clipboard copy verification was explicitly skipped because the session denies clipboard access; synthetic paste/drop tests still ran. No real-model generation/GPU compatibility test or local-LLM offloading was performed. Local NuGet audit refresh remained blocked (NU1900); the normal release runner repeats restore/build and full checks.

@@ -1,6 +1,6 @@
 # RustyLlama
 
-Version **0.3.1** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **0.3.3** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
 ## Install
 
@@ -31,13 +31,13 @@ Fresh users receive empty profiles rather than paths from the developer's machin
 
 ## Text and image catalog
 
-Verified text downloads include Qwen2.5-Coder 7B/14B, Qwen3 8B, Microsoft Phi-4 Mini and Phi-4, IBM Granite 3.3 8B, and Mistral NeMo 12B. Official repositories and community conversions identify their actual distributor. Every entry pins a source commit, exact file size, SHA-256 and model-specific license/quantization. Transfers allow approved Hugging Face HTTPS hosts only, validate redirects, stream hashes, preserve existing files and clean up failed/cancelled partials. Cancelled downloads restart rather than resume.
+Verified text downloads include Qwen2.5-Coder 7B/14B, Qwen3 8B, Microsoft Phi-4 Mini and Phi-4, IBM Granite 3.3 8B, and Mistral NeMo 12B. Official repositories and community conversions identify their actual distributor. Every entry pins a source commit, exact file size, SHA-256 and model-specific license/quantization. Transfers allow approved Hugging Face HTTPS hosts only, validate redirects, stream hashes, preserve existing files and clean up failed/cancelled partials. Completed parallel chunks can be retained on cancellation and rehashed/reused when retrying the same pinned model.
 
 File size is **not** total RAM/VRAM demand. Runtime architecture and chat-template support must be verified on each PC. Model licenses differ; read each card before downloading or redistributing weights. No weights are included in the app ZIP. Models are never started after downloading.
 
 Image downloads include SDXL Base 1.0's single safetensors checkpoint and the three FLUX.2 Klein 4B components: diffusion GGUF, Qwen3 4B encoder GGUF and FLUX.2 VAE. SDXL uses CreativeML Open RAIL++-M; the selected Klein/component distributions declare Apache-2.0. Safetensors files receive header-length checks plus exact size/hash verification; these checks are not a full model-parser security certification.
 
-Large catalog downloads (64 MiB and above) automatically use up to four concurrent byte-range connections when the source supports them. Hosts that ignore the initial range request use a single connection without downloading the response twice. Download status shows measured MB/s and estimated time remaining. All parallel parts must match their requested offsets and the pinned total size; the assembled file receives full SHA-256 and format verification before it is added. That final verification reads the model from disk and may take a little time after transfer reaches 100%. Cancellation still removes temporary downloads; cross-session resume is not implemented. Actual speed gains depend on the source, connection and disk.
+Large catalog downloads (64 MiB and above) automatically use up to four concurrent byte-range connections when the source supports them. Hosts that ignore the initial range request use a single connection without downloading the response twice. Download status shows measured MB/s and estimated time remaining. All parallel parts must match their requested offsets and the pinned total size; the assembled file receives full SHA-256 and format verification before it is added. That final verification reads the model from disk and may take a little time after transfer reaches 100%. Cancellation retains completed parallel chunks for verified cross-session resume; unfinished chunks restart. Actual speed gains depend on the source, connection and disk.
 
 ## Image studio
 
@@ -66,7 +66,7 @@ Chat supports streamed text, inert fenced code blocks, basic highlighting and co
 
 **Sidebar mode** docks RustyLlama to the left or right edge of a screen as a narrow, full-height, always-on-top panel with a page picker in place of the left navigation. Turn it on with **Sidebar mode** in the navigation footer or from the tray menu, and return with **Full window** (your normal window size and position come back). In **Settings > Sidebar mode** choose the edge, display, width (360–480, scaled for DPI and never more than half the screen) and whether to **reserve desktop space** so maximized apps leave room (off by default; uses the Windows appbar service for this window only, released when hidden or minimized). Ported from Rusty's PC Toolkit.
 
-Generated chat content never executes commands, HTML or scripts. Generated content never executes commands, HTML or scripts. Rejected prompts preserve the draft. Chat stays in bounded session memory and clears on model restart/app exit. WebView2 maintains normal local browser data. No conversation export or attachments are provided.
+Generated chat content never executes commands, HTML or scripts. Rejected prompts preserve the draft. Saved conversations and attachments follow the user's chat-history preference. WebView2 maintains normal local browser data. Conversation export is not currently provided.
 
 In-app and tray hover show sampled token speed/count/activity and the last runtime timing, including external coding clients on the owned server. Unsupported telemetry is labeled unavailable. Performance retains the last 200 **in-app** request measurements in memory: model, compute, context, outcome, generation speed, first-token latency, total elapsed time and process working-set RAM at completion. RAM is not GPU VRAM or a peak; missing readings remain unavailable. Clear history at any time.
 
@@ -159,3 +159,9 @@ The chat **Task** selector adds balanced, coding or reasoning instructions to su
 Under **Performance > Compare models with the same prompt**, choose two local models and run an explicit sequential comparison. The app stops its managed model before testing and afterward; restart your preferred model when finished. Results include bounded response samples and available speed/time/RAM measurements. Unload unused models in external hosts yourself for comparable memory conditions.
 
 Large verified model downloads retain completed parallel chunks on cancellation. Download the same pinned model again to rehash and reuse intact chunks. The final size/header/publisher SHA-256 checks still apply. Unfinished chunks, small downloads, or hosts without byte ranges restart. **Add models > Manage model storage** lists weights directly inside the configured download folder, checks duplicates using SHA-256 and deletes only explicitly selected unreferenced files. It also discards retained download parts. Linked folders/files and external engine libraries are excluded.
+
+## Engine dashboard and hardware advisor (v0.3.3)
+
+Open **Your models > Engine dashboard** (also available under Add models) for managed profiles and saved Ollama/LM Studio/compatible connections. Refresh reads metadata only, without generating a reply or starting an external service. Results include the saved model's availability, local endpoint, supported integration, host ownership and the last setup test. Use for chat selects a target without loading it. Start/stop operate only on RustyLlama's managed model; Add/reconnect opens guided setup. Removing a connection preserves its host and weights.
+
+Open **Model advisor** from Your models, the catalog or guided GGUF setup. Windows reports current available system RAM and total dedicated VRAM per adapter through read-only APIs. Choose a text model/quantization and context, or inspect a local GGUF. Estimates intentionally use a broad heuristic and capacity headroom: they are not measured requirements, free VRAM, pooled multi-GPU memory, image-pipeline estimates or compatibility promises. Other applications may already use the GPU. Suggestions never change runtime settings, download weights or load a model; validate architecture/GPU support using the explicit setup test.

@@ -128,7 +128,7 @@
     </Grid>
     <ScrollViewer x:Name="ModelsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
      <StackPanel Margin="0,0,12,12">
-      <StackPanel Orientation="Horizontal" Margin="0,0,0,18"><Button Content="New profile" Click="NewProfileClick"/><Button Content="Delete profile" Click="DeleteProfileClick"/></StackPanel>
+      <WrapPanel Margin="0,0,0,18"><Button Content="Engine dashboard" Click="EngineDashboardClick"/><Button Content="Model advisor" Click="ModelAdvisorClick"/><Button Content="New profile" Click="NewProfileClick"/><Button Content="Delete profile" Click="DeleteProfileClick"/></WrapPanel>
       <TextBlock Text="Profile name"/><TextBox x:Name="ProfileName" Margin="0,6,0,14"/>
       <TextBlock Text="Runtime"/><ComboBox x:Name="RuntimePicker"/>
       <TextBlock Text="Runtime executable (.exe)"/>
@@ -261,6 +261,7 @@
       <StackPanel Margin="0,0,12,16">
         <Button Content="Guided local setup and connections" Click="GuidedLocalSetupClick" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,0,0,16"/>
         <Button Content="Manage model storage" Click="ModelStorageClick" HorizontalAlignment="Left" Margin="0,0,0,16"/>
+        <Button Content="Engine dashboard" Click="EngineDashboardClick" HorizontalAlignment="Left" Margin="0,0,0,16"/>
         <TextBlock Text="Verified model catalog" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
         <TextBlock Text="Choose models for your own hardware. Download sizes are not total runtime memory requirements. Start text models at 4K context and images at 512x512; check your GPU/runtime support. Image and text workloads run one at a time." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,18"/>
         <ComboBox x:Name="CatalogFilter" SelectionChanged="CatalogFilterChanged"/>
@@ -268,6 +269,7 @@
         <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,18">
          <StackPanel>
           <TextBlock x:Name="CatalogSummary" LineHeight="23"/>
+          <Button Content="Estimate text model memory on this PC" Click="ModelAdvisorClick" HorizontalAlignment="Left" Margin="0,12,0,0"/>
           <TextBlock Text="Model / distributor source" Foreground="{DynamicResource MutedBrush}" Margin="0,18,0,6"/>
           <TextBox x:Name="PublisherUrl" IsReadOnly="True" FontSize="12"/>
           <Button Content="Copy publisher link" Click="CopyPublisherClick" HorizontalAlignment="Left" Margin="0,10,0,0" Style="{StaticResource QuietButton}"/>

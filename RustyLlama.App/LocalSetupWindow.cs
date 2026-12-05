@@ -61,6 +61,7 @@ internal sealed class LocalSetupWindow : Window
         bottom.Children.Add(cancel); bottom.Children.Add(status); Grid.SetRow(bottom, 2); layout.Children.Add(bottom); Content = layout;
 
         Label(native, "1. Pick a GGUF file or discover a trusted Hugging Face repository");
+        Action(native, "Check hardware and text-model memory estimates", _ => { new ModelAdvisorWindow(app, files.SelectedItem as ModelOffer) { Owner = this }.ShowDialog(); return Task.CompletedTask; });
         Action(native, "Choose a local GGUF…", async token => { var picker = new OpenFileDialog { Filter = "GGUF models|*.gguf", CheckFileExists = true }; if (picker.ShowDialog(this) == true) await InspectAsync(picker.FileName, token); });
         Label(native, "Repository (owner/name)"); native.Children.Add(repository);
         Action(native, "Find publisher GGUF files", async token => {
@@ -85,7 +86,7 @@ internal sealed class LocalSetupWindow : Window
             runtime.Text = installed.Executable; status.Text = "Verified runtime installed. Choose GPU/context and run the test.";
         });
         compute.ItemsSource = new[] { "Vulkan", "CPU", "Auto" }; compute.SelectedItem = RuntimeCatalog.DetectGpus().Any() ? "Vulkan" : "CPU";
-        native.Children.Add(compute); context.ItemsSource = new[] { 2048, 4096, 8192, 16384 }; context.SelectedItem = 4096; native.Children.Add(context);
+        native.Children.Add(compute); context.ItemsSource = new[] { 1024, 2048, 4096, 8192, 16384 }; context.SelectedItem = 4096; native.Children.Add(context);
         Label(native, "3. Test with your chosen runtime before adding the profile");
         Action(native, "Test and add GGUF profile", async token => {
             if (localFile is null) throw new ArgumentException("Choose or download a GGUF model first.");

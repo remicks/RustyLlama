@@ -158,6 +158,21 @@ public sealed class LocalEngineClient : IDisposable
         if (json.RootElement.TryGetProperty("capabilities", out var capabilities) && capabilities.ValueKind == JsonValueKind.Array &&
             !capabilities.EnumerateArray().Any(c => c.GetString() == "completion")) throw new IOException("This model does not advertise text completion support.");
     }
+    public async Task<EngineConnectionStatus> CheckConnectionAsync(LocalEngineProfile profile, CancellationToken token)
+    {
+        profile.Validate();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var models = await ListModelsAsync(profile, timeout.Token).ConfigureAwait(false);
+            if (!models.Any(m => m.Id == profile.Model)) return new("Model unavailable", "Server responded, but this saved model was not listed. Open guided setup to select an installed model.", false);
+            if (profile.Engine == LocalEngineKind.Ollama) await VerifyLocalModelAsync(profile, timeout.Token).ConfigureAwait(false);
+            return new("Available", profile.Engine == LocalEngineKind.Ollama ? "Installed local completion model. Text/code chat; GPU settings and service lifetime belong to Ollama." : "Model listed by the compatible API. Text/code integration; actual chat support requires a setup test. The host controls privacy, context, GPU settings and service lifetime.", true);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return new("Timed out", "No response within five seconds. Start the host application and check its local server settings.", false); }
+        catch (Exception ex) when (ex is IOException or HttpRequestException or JsonException or InvalidOperationException or KeyNotFoundException or CryptographicException or FormatException)
+        { return new("Connection needs attention", "Check the host is running, the model is installed and its local address/token are current. Reconnect in guided setup. No chat prompt was sent.", false); }
+    }
     internal static async IAsyncEnumerable<string> JsonLinesAsync(HttpResponseMessage response, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
     {
         await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
@@ -184,6 +199,7 @@ public sealed class LocalEngineClient : IDisposable
     }
     public void Dispose() => http.Dispose();
 }
+public sealed record EngineConnectionStatus(string State, string Detail, bool Available);
 
 public sealed class ExternalChatBackend(LocalEngineProfile profile, Action<TokenSnapshot>? telemetry = null, Action<EngineMeasurement>? measured = null, HttpMessageHandler? handler = null) : IChatBackend
 {

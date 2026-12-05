@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using RustyLlama;
 
+if (args.Contains("--hardware-info")) { Console.WriteLine(JsonSerializer.Serialize(HardwareInfo.Capture())); return; }
 if (args.Contains("--live-runtimes")) { await LiveRuntimeCheck.RunAsync(); return; }
 if (args.Contains("--prompt-file")) { await ImageTests.FakeImageAsync(args); return; }
 if (args.Contains("-m")) { await FakeServer.RunAsync(args); return; }
@@ -72,6 +73,7 @@ try
     await PortableTests.RunAsync(Path.Combine(root, "portable"), Check);
     await CloudTests.RunAsync(Path.Combine(root, "cloud"), Check);
     await ModelWorkflowTests.RunAsync(Path.Combine(root, "workflow"), Check);
+    await EngineAdvisorTests.RunAsync(Check);
     await LocalEngineTests.RunAsync(Path.Combine(root, "local-engines"), Check);
     await FakeServer.TestLifecycleAsync(Path.Combine(root, "fake-lifecycle"), Check);
     if (args.Contains("--integration"))

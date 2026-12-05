@@ -1,11 +1,11 @@
-# RustyLlama local-model roadmap
+# RustyLlama roadmap
 
-Agreed delivery sequence:
+Delivered: managed llama.cpp/llamafile text models, stable-diffusion.cpp images, guided Ollama/GGUF/LM Studio/local API setup, cloud chat, verified resumable downloads, comparisons, storage tools, projects/memory, reply controls, richer chat actions and idle unload.
 
-1. **v0.2.3 — Ollama and guided GGUF setup:** per-PC loopback connections, installed-model discovery, explicit library pulls, trusted Hugging Face GGUF discovery pinned to publisher revision/size/SHA-256, local GGUF metadata inspection, verified runtime installation, configurable compute/context and a chat test before saving.
-2. **v0.2.4 — LM Studio and custom local servers:** OpenAI-compatible local endpoint discovery, optional per-PC encrypted credentials, model tests, connection management and explicit capability/ownership boundaries.
-3. **v0.3.0 — Model workflow:** resumable verified downloads, model comparisons, task presets and safe model storage management.
+Approved sequence:
+1. **v0.3.3:** engine dashboard and hardware-aware text model advisor (implemented and validated; release publication follows CI).
+2. **v0.3.4:** context usage and inclusion preview; share budgeting logic with actual requests and distinguish estimates from measured counts.
 
-The managed llama.cpp/Vulkan path remains available throughout. External engine processes belong to their host applications; RustyLlama never terminates them. Cloud and local targets remain explicitly labeled. Automated tests use simulated servers; each user's GPU/runtime combination still requires an actual setup test.
+Recommended later work (not yet authorized for implementation): download manager and saved benchmark reports; selective backup/restore and chat export; persistent image gallery/batch jobs; project reference search/retrieval.
 
-Delivered in three source increments: guided Ollama/GGUF setup (v0.2.3), LM Studio/custom local APIs (v0.2.4), then the combined workflow release (v0.3.0). Follow-up development is paused after publishing v0.3.0 at the user's request.
+Security boundaries: loopback-only local endpoints, no inference during dashboard availability checks, no external service termination, explicit provider selection, encrypted per-PC credentials and publisher-pinned downloads. Hardware estimates never replace an explicit runtime test.

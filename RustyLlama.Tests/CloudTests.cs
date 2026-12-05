@@ -16,6 +16,14 @@ internal static class CloudTests
         bool rejected = false; try { keys.Set(CloudProvider.Anthropic, "sk-proj-not-an-anthropic-key-123"); } catch (ArgumentException) { rejected = true; }
         keys.Remove(CloudProvider.OpenAI);
         check(rejected && !keys.Has(CloudProvider.OpenAI) && keys.Has(CloudProvider.Anthropic), "Keys of the wrong shape are refused and keys can be removed");
+        var keyFile = Path.Combine(root, "local", "cloud-keys.dat"); bool blocked = false;
+        using (new FileStream(keyFile, FileMode.Open, FileAccess.Read, FileShare.None))
+            try { keys.Set(CloudProvider.OpenAI, fakeOpenAI); } catch (IOException) { blocked = true; }
+        check(blocked && keys.Get(CloudProvider.Anthropic) == fakeClaude && !keys.Has(CloudProvider.OpenAI), "A key file that can't be read right now is never overwritten, so other saved keys survive");
+        File.WriteAllBytes(keyFile, [1, 2, 3]);
+        keys.Set(CloudProvider.OpenAI, fakeOpenAI);
+        check(keys.Get(CloudProvider.OpenAI) == fakeOpenAI && Directory.GetFiles(Path.Combine(root, "local"), "cloud-keys.dat.*.unreadable").Length == 1, "A damaged key file is kept aside before new keys are saved");
+        keys.Remove(CloudProvider.OpenAI); keys.Set(CloudProvider.Anthropic, fakeClaude);
         check(ChatText.Friendly(new Exception("401 invalid x-api-key sk-ant-api03-SECRETSECRETSECRET"), "Claude").Contains("rejected the API key") &&
               !ChatText.Friendly(new Exception("weird failure with sk-proj-SECRETSECRETSECRET123"), "OpenAI").Contains("SECRETSECRET"),
               "Cloud errors become short messages and never show an API key");
@@ -69,6 +77,9 @@ internal static class CloudTests
               "Projects and memory build the system prompt, with reference files capped for small contexts");
         projects.RemoveFile(project, "notes.md");
         check(projects.Get(project.Id)!.Files.Count == 0 && projects.ReadFiles(project, 10_000).Count == 0 && !File.Exists(Path.Combine(root, "Projects", project.Id, "notes.md")), "Removing a project file deletes it");
+        projects.AddFile(project, new ChatAttachment("project.json", "text/plain", Encoding.UTF8.GetBytes("{\"Name\":\"hijacked\"}")));
+        check(projects.Get(project.Id) is { Name: "RustyLlama" } kept && kept.Files.SequenceEqual(["file-project.json"]), "A reference file named project.json can't overwrite the project itself");
+        projects.RemoveFile(project, "file-project.json");
         bool binaryRefused = false; try { projects.AddFile(project, a1); } catch (NotSupportedException) { binaryRefused = true; }
         check(binaryRefused, "Project reference files must be text or code");
 

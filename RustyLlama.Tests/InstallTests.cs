@@ -28,14 +28,26 @@ internal static class InstallTests
                       "Installing copies the app and registers an uninstall entry");
             check(Shortcut.TargetOf(install.StartMenuShortcut) is { } t && t.Equals(Path.Combine(folder, "RustyLlama.exe"), StringComparison.OrdinalIgnoreCase) && File.Exists(install.DesktopShortcut),
                   "Start menu and desktop shortcuts point at the installed app");
-            File.WriteAllText(Path.Combine(folder, "my-notes.txt"), "keep?");
+            check(Installation.ReadProgramFiles(folder) is { } listed && listed.Contains("RustyLlama.exe") && listed.Contains(Path.Combine("Chat", "chat.js")),
+                  "Setup records the program files it installs");
+            var crowded = Path.Combine(root, "crowded"); Directory.CreateDirectory(crowded); File.WriteAllText(Path.Combine(crowded, "family-photos.txt"), "mine");
+            bool crowdedRefused = false; try { Installation.InstallFiles(zip, crowded, Path.Combine(root, "work")); } catch (InvalidOperationException) { crowdedRefused = true; }
+            check(crowdedRefused && !File.Exists(Path.Combine(crowded, "RustyLlama.exe")) && !Installation.IsEmptyOrExistingInstall(crowded) && Installation.IsEmptyOrExistingInstall(folder),
+                  "Setup refuses a folder that already holds unrelated files");
+            File.WriteAllText(Path.Combine(folder, "my-notes.txt"), "keep");
+            Directory.CreateDirectory(Path.Combine(folder, "Models")); File.WriteAllText(Path.Combine(folder, "Models", "mine.gguf"), "GGUF");
             var other = Path.Combine(install.DesktopFolder, "Other.lnk"); Shortcut.Create(other, Path.Combine(root, "elsewhere.exe"), root, "not ours");
             using (var locked = new FileStream(Path.Combine(folder, "RustyLlama.exe"), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
                 install.Uninstall(folder, Path.Combine(root, "trash"));
             using (var run = Registry.CurrentUser.OpenSubKey(install.RunKey))
-                check(!Directory.Exists(folder) && !File.Exists(install.StartMenuShortcut) && !File.Exists(install.DesktopShortcut) && File.Exists(other) &&
+                check(!File.Exists(Path.Combine(folder, "RustyLlama.exe")) && !File.Exists(Path.Combine(folder, "RustyLlama.dll")) && !Directory.Exists(Path.Combine(folder, "Chat")) &&
+                      !File.Exists(Path.Combine(folder, Installation.ManifestName)) &&
+                      File.ReadAllText(Path.Combine(folder, "my-notes.txt")) == "keep" && File.Exists(Path.Combine(folder, "Models", "mine.gguf")) &&
+                      !File.Exists(install.StartMenuShortcut) && !File.Exists(install.DesktopShortcut) && File.Exists(other) &&
                       Registry.CurrentUser.OpenSubKey(install.UninstallKey) is null && run?.GetValue("RustyLlama") is null,
-                      "Uninstalling removes the app (even while running), its shortcuts, sign-in entry and uninstall entry, and nothing else");
+                      "Uninstalling removes the app (even while running), its shortcuts, sign-in entry and uninstall entry, and keeps the user's own files");
+            check(string.Equals(Path.GetPathRoot(Installation.TrashFolderFor(folder)), Path.GetPathRoot(folder), StringComparison.OrdinalIgnoreCase),
+                  "Uninstall moves in-use files within the install folder's own drive");
             bool refused = false; try { install.Uninstall(Path.Combine(root, "desktop"), Path.Combine(root, "trash2")); } catch (InvalidOperationException) { refused = true; }
             check(refused, "Uninstall refuses a folder that is not a RustyLlama install");
             var data = Path.Combine(root, "data"); var exe = Path.Combine(root, "rt.exe"); File.WriteAllText(exe, "");

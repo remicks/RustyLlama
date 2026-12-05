@@ -153,7 +153,7 @@ internal sealed class CopyWindow : Window
         info.ArgumentList.Add("--after-update"); info.ArgumentList.Add(Environment.ProcessId.ToString());
         Process.Start(info)?.Dispose();
         if (removeInstalled.IsChecked == true && removeInstalled.IsEnabled)
-            try { Environment.CurrentDirectory = Path.GetTempPath(); new Installation().Uninstall(appFolder, Path.Combine(Path.GetTempPath(), "RustyLlama-uninstall-" + Guid.NewGuid().ToString("N"))); }
+            try { Environment.CurrentDirectory = Path.GetTempPath(); new Installation().Uninstall(appFolder, Installation.TrashFolderFor(appFolder)); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { MessageBox.Show(this, "The installed copy could not be removed: " + ex.Message + "\nUse Windows Settings > Apps to uninstall it.", Title); }
         work?.Dispose(); work = null; // the copy is finished; let the window close
         Close();

@@ -65,9 +65,11 @@ public partial class MainWindow
                 || CloudChatBadge.Visibility != Visibility.Visible || !CloudChatText.Text.Contains("Claude Sonnet 5.5 · cloud") || !StatusText.Text.StartsWith("Local model: "))
                 throw new InvalidOperationException($"Choosing a Claude model did not apply: {ChatPrivacyText.Text} | items {ChatModelPicker.Items.Count} | label {ChatModelLabel} | header {ChatModelPicker.Items[2]} | badge {CloudChatBadge.Visibility} {CloudChatText.Text} | status {StatusText.Text}");
             await Wait(() => Js("document.body.dataset.style.length>0 && ready"), "chat ready with a cloud model");
+            await Wait(() => Js("promptBox.placeholder.includes('Claude Sonnet 5.5') && !document.body.textContent.includes('only to your local model')"), "chat page names the cloud destination");
             SaveUiSnapshot("chat-cloud.png");
             SelectChatModel("local"); await ChatModelSwitchedAsync(); CloudKeys.Remove(CloudProvider.Anthropic); RefreshChatModels();
             if (CloudSelected || !ChatPrivacyText.Text.Contains("Stays on this PC")) throw new InvalidOperationException("Switching back to the local model failed.");
+            await Wait(() => Js("promptBox.placeholder.includes('local model')"), "chat page says local again");
             // Attachments: a text file goes to the local model; an image is refused with a pointer to cloud models.
             await AddAttachmentsAsync([new ChatAttachment("notes.md", "text/plain", System.Text.Encoding.UTF8.GetBytes("remember the milk"))]);
             await Wait(() => Js("!document.getElementById('attachments').hidden && document.querySelectorAll('#attachments .file').length===1"), "attachment chip");

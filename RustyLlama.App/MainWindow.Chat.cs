@@ -43,7 +43,15 @@ public partial class MainWindow
     {
         style = s.ChatStyle, timestamps = s.ChatTimestamps, avatars = s.ChatAvatars, density = s.ChatDensity,
         assistantName = ChatModelLabel,
+        privacy = ChatPrivacy(s),
     });
+    /// <summary>What the chat page tells the user about where messages go and whether the chat is saved.</summary>
+    private object ChatPrivacy(Preferences s)
+    {
+        if (ExternalSelected) return new { destination = "server", provider = SelectedExternalModel?.Endpoint ?? "", model = ChatModelLabel, saveHistory = s.SaveChatHistory };
+        if (SelectedCloudModel is { } cloud) return new { destination = "cloud", provider = cloud.Provider == CloudProvider.Anthropic ? "Anthropic" : "OpenAI", model = cloud.Label, saveHistory = s.SaveChatHistory };
+        return new { destination = "local", provider = "", model = ChatModelLabel, saveHistory = s.SaveChatHistory };
+    }
 
     // ---- Which model answers -------------------------------------------------------------------
     internal bool ExternalSelected => app.Settings.ChatModelKey.StartsWith("server:", StringComparison.Ordinal);
@@ -153,7 +161,11 @@ public partial class MainWindow
         // Local models have small context windows; cloud models get a generous history.
         int context = backend.IsCloud ? 400_000 : SelectedExternalModel?.Context ?? app.Server.ActiveProfile?.Context ?? 8192;
         int output = Math.Clamp(context / 4, 128, 2048);
-        int budget = backend.IsCloud ? 600_000 : Math.Clamp((context - output - 256) * 2, 256, 100000);
+        // The system prompt (project files, memory, task preset) shares the local context window with the conversation.
+        var system = BuildSystemPrompt(backend);
+        int budget = backend.IsCloud ? 600_000 : Math.Clamp((context - output - 256) * 2, 256, 100000) - system.Length;
+        if (!backend.IsCloud && budget < 256)
+        { await ScriptAsync("showNotice", "This chat's project files and memory fill the selected context. Increase context in Models, remove project files, or pick a cloud model."); await ScriptAsync("setBusy", false); return; }
         int messageSize = text.Length + files.Where(f => f.IsText).Sum(f => f.Data.Length);
         if (text.Length > 24000 || !backend.IsCloud && messageSize > budget)
         { await ScriptAsync("showNotice", "This message is too long for the selected context. Your draft has been kept; shorten it, increase context in Models, or pick a cloud model."); await ScriptAsync("setBusy", false); return; }
@@ -184,7 +196,7 @@ public partial class MainWindow
             while (recent.Count > 1 && recent.Sum(m => m.Content.Length) > budget) recent.RemoveAt(0);
             while (recent.Count > 1 && recent[0].Role != "user") recent.RemoveAt(0);
             var turns = recent.Select(m => new ChatTurn(m.Role, m.Content, m.Role == "user" ? Meta(m).Attachments : null)).ToList();
-            var reply = await backend.StreamAsync(BuildSystemPrompt(backend), turns, new ChatOptions(WebSearch: app.Settings.WebSearchEnabled && backend.SupportsWebSearch, Status: status), progress, requestCancellation.Token);
+            var reply = await backend.StreamAsync(system, turns, new ChatOptions(WebSearch: app.Settings.WebSearchEnabled && backend.SupportsWebSearch, Status: status), progress, requestCancellation.Token);
             if (session == chatSession) history.Add(Stamp(new ChatMessage("assistant", reply.Text), model: backend.Label, usage: reply.Usage));
             notice = reply.Note;
         }
@@ -284,6 +296,6 @@ public partial class MainWindow
         }
         if (CloudCatalog.Find(loaded.ModelKey, OpenAIModelsFromSettings()) is not null || loaded.ModelKey == "local" || EngineProfiles.Any(p => p.Key == loaded.ModelKey)) SelectChatModel(loaded.ModelKey);
         activeProjectId = loaded.ProjectId; RefreshChatProjects();
-        await RestoreChatAsync(); RefreshHistoryList();
+        await SendChatViewAsync(); await RestoreChatAsync(); RefreshHistoryList();
     }
 }

@@ -52,7 +52,7 @@ public static class AppCopy
     public static IEnumerable<string> ProgramFiles(string appFolder) => Directory.EnumerateFiles(appFolder, "*", SearchOption.AllDirectories).Where(f =>
     {
         var rel = Path.GetRelativePath(appFolder, f); var top = rel.Split(Path.DirectorySeparatorChar)[0];
-        return !(rel.Contains(Path.DirectorySeparatorChar) && SkippedTopFolders.Contains(top, StringComparer.OrdinalIgnoreCase)) && !rel.Equals(PortableLayout.MarkerName, StringComparison.OrdinalIgnoreCase);
+        return !(rel.Contains(Path.DirectorySeparatorChar) && SkippedTopFolders.Contains(top, StringComparer.OrdinalIgnoreCase)) && !rel.Equals(PortableLayout.MarkerName, StringComparison.OrdinalIgnoreCase) && !rel.Equals(Installation.ManifestName, StringComparison.OrdinalIgnoreCase);
     });
     public static long ProgramBytes(string appFolder) => ProgramFiles(appFolder).Sum(f => new FileInfo(f).Length);
 
@@ -140,6 +140,11 @@ public static class AppCopy
         {
             Dir(target.ProgramFolder);
             foreach (var file in program) await Copy(file, Path.Combine(target.ProgramFolder, Path.GetRelativePath(appFolder, file)));
+            if (target.Kind == CopyKind.Installed)
+            {
+                var manifest = Path.Combine(target.ProgramFolder, Installation.ManifestName); Backup(manifest);
+                Installation.RecordProgramFiles(target.ProgramFolder, program.Select(f => Path.GetRelativePath(appFolder, f)));
+            }
             if (target.Kind == CopyKind.Portable) { var marker = Path.Combine(target.ProgramFolder, PortableLayout.MarkerName); Backup(marker); File.WriteAllText(marker, "This RustyLlama copy keeps its settings, models and runtimes in this folder.\r\n"); }
             var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string Unique(string folder, string name)

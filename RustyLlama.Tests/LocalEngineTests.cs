@@ -20,6 +20,9 @@ internal static class LocalEngineTests
         store.Remove(profile.Id);check(store.Load().Count==0,"External connections can be removed without touching an engine process");
         using(var client=new LocalEngineClient(new Handler((r,_)=>Task.FromResult(Json("{\"models\":[{\"name\":\"test:small\",\"size\":123},{\"name\":\"remote-cloud\"},{\"name\":\"alias\",\"remote_host\":\"https://remote\"}]}")))))
             check((await client.ListModelsAsync(profile,default)).Single().Id==profile.Model,"Ollama discovery excludes cloud-routed models and reads installed model sizes");
+        using(var client=new LocalEngineClient(new Handler((r,_)=>Task.FromResult(Json("{\"data\":[{\"id\":\"qwen2.5-7b-instruct@q4_k_m\"},{\"id\":\"bad id with spaces\"},{\"id\":\"phi-4\"}]}")))))
+            check((await client.ListModelsAsync(profile with { Engine = LocalEngineKind.LMStudio, Endpoint = "http://127.0.0.1:1234" },default)).Select(m=>m.Id).SequenceEqual(["qwen2.5-7b-instruct@q4_k_m","phi-4"]),
+                  "OpenAI-compatible discovery skips an unusable model ID instead of failing the whole list");
         int chats=0; EngineMeasurement? metrics=null;var snapshots=new List<TokenSnapshot>();var chunks=new List<string>();
         using(var handler=new Handler((r,_)=>{
             if(r.RequestUri!.AbsolutePath=="/api/show")return Task.FromResult(Json("{\"capabilities\":[\"completion\"]}"));

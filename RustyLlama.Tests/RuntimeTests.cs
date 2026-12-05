@@ -18,6 +18,9 @@ internal static class RuntimeTests
         [new RuntimeArchive("test.zip", new("https://github.com/ggml-org/llama.cpp/releases/download/b1/test.zip"), zip.Length, sha ?? Convert.ToHexString(SHA256.HashData(zip)).ToLowerInvariant())]);
     public static async Task RunAsync(string root, Action<bool, string> check)
     {
+        check(Signatures.SignedByMicrosoft(new System.Security.Cryptography.X509Certificates.X500DistinguishedName("CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US")) &&
+              !Signatures.SignedByMicrosoft(new System.Security.Cryptography.X509Certificates.X500DistinguishedName("CN=Updater, O=Microsoft Corporation Look-Alike Ltd, C=US")),
+              "The WebView2 installer signer must be exactly Microsoft Corporation");
         check(RuntimeCatalog.Offers.All(o => o.Archives.All(a => Regex.IsMatch(a.Sha256, "^[a-f0-9]{64}$") && a.Bytes > 1_000_000 && RuntimeInstaller.TrustedAddress(a.Download))) &&
               RuntimeCatalog.Offers.Select(o => o.Id).Distinct().Count() == RuntimeCatalog.Offers.Length, "Every catalog runtime is pinned to a trusted GitHub release asset, size and SHA-256");
         check(RuntimeCatalog.GpuVendor("AMD Radeon RX 9070 XT") == "AMD" && RuntimeCatalog.GpuVendor("NVIDIA GeForce RTX 4070") == "NVIDIA" && RuntimeCatalog.GpuVendor("Intel(R) Arc(TM) A770") == "Intel" &&

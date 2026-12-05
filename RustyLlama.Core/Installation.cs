@@ -66,10 +66,44 @@ public sealed class Installation
         return !forbidden.Any(f => f.Length > 0 && string.Equals(f.TrimEnd('\\'), full, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>True for a folder that does not exist yet, is empty, or already holds RustyLlama. Setup never installs into a folder with unrelated files.</summary>
+    public static bool IsEmptyOrExistingInstall(string folder) =>
+        !Directory.Exists(folder) || !Directory.EnumerateFileSystemEntries(folder).Any() || File.Exists(Path.Combine(folder, "RustyLlama.exe"));
+
+    /// <summary>Lists the program files RustyLlama put in an install folder, relative to it. Uninstall removes only these.</summary>
+    public const string ManifestName = ".rustyllama-files.json";
+    public static IReadOnlyList<string>? ReadProgramFiles(string folder)
+    {
+        try { return JsonSerializer.Deserialize<List<string>>(File.ReadAllText(Path.Combine(folder, ManifestName))); }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return null; }
+    }
+    /// <summary>Adds <paramref name="relativeFiles"/> to the folder's program-file list (updates only ever add to it).</summary>
+    public static void RecordProgramFiles(string folder, IEnumerable<string> relativeFiles)
+    {
+        var all = new SortedSet<string>(ReadProgramFiles(folder) ?? [], StringComparer.OrdinalIgnoreCase);
+        foreach (var file in relativeFiles)
+        {
+            var relative = file.Replace('/', Path.DirectorySeparatorChar);
+            if (Path.IsPathRooted(relative) || relative.Split(Path.DirectorySeparatorChar).Any(p => p is "" or "." or "..")) continue;
+            all.Add(relative);
+        }
+        ProfileStore.WriteAtomic(Path.Combine(folder, ManifestName), JsonSerializer.Serialize(all.ToList()));
+    }
+    /// <summary>Where uninstall moves files that are in use: a folder on the same drive as the install, so the move never turns into a copy.</summary>
+    public static string TrashFolderFor(string folder)
+    {
+        var full = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar);
+        var temp = Path.GetTempPath();
+        var name = "RustyLlama-uninstall-" + Guid.NewGuid().ToString("N");
+        if (string.Equals(Path.GetPathRoot(temp), Path.GetPathRoot(full), StringComparison.OrdinalIgnoreCase)) return Path.Combine(temp, name);
+        return Path.Combine(Path.GetDirectoryName(full) ?? Path.GetPathRoot(full)!, "." + name);
+    }
+
     /// <summary>Installs the portable ZIP into <paramref name="folder"/>. Over an existing install, files are swapped with a backup like an in-app update.</summary>
     public static void InstallFiles(string zipPath, string folder, string workFolder)
     {
         if (!IsSafeTarget(folder)) throw new InvalidOperationException("Choose a dedicated folder for RustyLlama, not " + folder + ".");
+        if (!IsEmptyOrExistingInstall(folder)) throw new InvalidOperationException("That folder already has other files in it. Choose an empty folder or an existing RustyLlama folder.");
         UpdateService.InspectPackage(zipPath);
         var staged = UpdateInstaller.Extract(zipPath, Path.Combine(workFolder, "app-" + Guid.NewGuid().ToString("N")));
         try
@@ -89,6 +123,7 @@ public sealed class Installation
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                     File.Copy(file, target, true);
                 }
+            RecordProgramFiles(folder, Directory.EnumerateFiles(staged, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(staged, f)));
         }
         finally { try { Directory.Delete(staged, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
     }
@@ -116,31 +151,43 @@ public sealed class Installation
         if (desktop) Shortcut.Create(DesktopShortcut, exe, folder, "Run local AI models on this PC"); else File.Delete(DesktopShortcut);
     }
 
-    /// <summary>Removes shortcuts, registry entries and program files of the install in <paramref name="folder"/>.
-    /// Program files (including the running EXE, which Windows lets us rename) are moved into <paramref name="trash"/> on the same drive.</summary>
+    /// <summary>Removes the program files of the install in <paramref name="folder"/>, then its shortcuts and registry entries.
+    /// Only files RustyLlama put there are removed: the ones in its program-file list, plus update backups. Anything else in the folder is kept.
+    /// Program files in use (including the running EXE, which Windows lets us rename) are moved into <paramref name="trash"/>, which must be on the same drive.</summary>
     public void Uninstall(string folder, string trash)
     {
-        folder = Path.GetFullPath(folder);
+        folder = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar);
         if (!IsSafeTarget(folder) || !File.Exists(Path.Combine(folder, "RustyLlama.exe"))) throw new InvalidOperationException("This does not look like a RustyLlama install folder: " + folder);
-        foreach (var link in new[] { StartMenuShortcut, DesktopShortcut })
-            if (File.Exists(link) && Shortcut.TargetOf(link) is { } target && target.StartsWith(folder, StringComparison.OrdinalIgnoreCase)) File.Delete(link);
-        using (var run = Registry.CurrentUser.OpenSubKey(RunKey, true))
-            if (run?.GetValue("RustyLlama") is string command && command.Contains(folder, StringComparison.OrdinalIgnoreCase)) run.DeleteValue("RustyLlama", false);
-        Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
-        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).ToList())
+        var root = folder + Path.DirectorySeparatorChar;
+        var listed = ReadProgramFiles(folder);
+        IEnumerable<string> ours = listed is not null
+            ? listed.Select(r => Path.GetFullPath(Path.Combine(root, r))).Where(f => f.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            // Installs made before v0.3.1 have no list: keep user data, models and runtimes, remove the rest.
+            : AppCopy.ProgramFiles(folder).Where(f => !IsModelFile(f));
+        var files = ours.Append(Path.Combine(folder, "RustyLlama.exe")).Append(Path.Combine(folder, ManifestName))
+            .Concat(new[] { UpdateInstaller.BackupFolderName, UpdateInstaller.TrashFolderName }.Select(d => Path.Combine(folder, d)).Where(Directory.Exists)
+                .SelectMany(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(f => f.Equals(Path.Combine(folder, "RustyLlama.exe"), StringComparison.OrdinalIgnoreCase)).ToList();
+        // Files first: if this fails, the Installed apps entry stays so the user can try again.
+        foreach (var file in files.Where(File.Exists))
         {
             try { File.Delete(file); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // In use (the running uninstaller itself): Windows allows renaming it out of the folder on the same drive.
                 var target = Path.Combine(trash, Path.GetRelativePath(folder, file));
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 File.Move(file, target, true);
             }
         }
-        foreach (var dir in Directory.EnumerateDirectories(folder, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length)) try { Directory.Delete(dir); } catch (IOException) { }
-        try { Directory.Delete(folder); } catch (IOException) { }
+        foreach (var dir in Directory.EnumerateDirectories(folder, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length)) try { if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); } catch (IOException) { }
+        try { if (!Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder); } catch (IOException) { }
+        foreach (var link in new[] { StartMenuShortcut, DesktopShortcut })
+            if (File.Exists(link) && Shortcut.TargetOf(link) is { } target && target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) File.Delete(link);
+        using (var run = Registry.CurrentUser.OpenSubKey(RunKey, true))
+            if (run?.GetValue("RustyLlama") is string command && command.Contains(folder, StringComparison.OrdinalIgnoreCase)) run.DeleteValue("RustyLlama", false);
+        Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
     }
+    private static bool IsModelFile(string path) => Path.GetExtension(path).ToLowerInvariant() is ".gguf" or ".safetensors" or ".partial";
 }
 
 /// <summary>.lnk files through the Windows shell link COM object.</summary>

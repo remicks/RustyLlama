@@ -226,6 +226,8 @@ public static class UpdateInstaller
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 File.Copy(Path.Combine(extractedDir, relative), target, false);
             }
+            // Installed copies keep a list of their program files so uninstall removes only those.
+            if (File.Exists(Path.Combine(appDir, Installation.ManifestName))) Installation.RecordProgramFiles(appDir, files);
         }
         catch
         {

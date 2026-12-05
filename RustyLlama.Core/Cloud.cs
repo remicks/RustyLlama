@@ -46,7 +46,24 @@ public static class CloudCatalog
 public sealed class CloudKeyStore(string folder)
 {
     private string FilePath => Path.Combine(folder, "cloud-keys.dat");
-    private Dictionary<string, string> Read()
+    /// <summary>Reads the saved keys. Only a missing file means "no keys": any other failure throws, so a save never overwrites keys it could not read.</summary>
+    private Dictionary<string, string> ReadForChange()
+    {
+        if (!File.Exists(FilePath)) return [];
+        try
+        {
+            var plain = ProtectedData.Unprotect(File.ReadAllBytes(FilePath), Entropy, DataProtectionScope.CurrentUser);
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(plain) ?? [];
+        }
+        catch (Exception ex) when (ex is CryptographicException or JsonException)
+        {
+            // Unreadable for good (another Windows account or a damaged file): keep it aside instead of silently replacing it.
+            File.Move(FilePath, FilePath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + ".unreadable", true);
+            return [];
+        }
+    }
+    /// <summary>For display and use: an unreadable file reads as "no key" without touching it.</summary>
+    private Dictionary<string, string> ReadOrEmpty()
     {
         try
         {
@@ -54,7 +71,7 @@ public sealed class CloudKeyStore(string folder)
             var plain = ProtectedData.Unprotect(File.ReadAllBytes(FilePath), Entropy, DataProtectionScope.CurrentUser);
             return JsonSerializer.Deserialize<Dictionary<string, string>>(plain) ?? [];
         }
-        catch (Exception ex) when (ex is CryptographicException or JsonException or IOException) { return []; }
+        catch (Exception ex) when (ex is CryptographicException or JsonException or IOException or UnauthorizedAccessException) { return []; }
     }
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("RustyLlama cloud keys v1");
     private void Write(Dictionary<string, string> keys)
@@ -65,15 +82,16 @@ public sealed class CloudKeyStore(string folder)
         File.WriteAllBytes(temp, data); File.Move(temp, FilePath, true);
     }
     private static string Name(CloudProvider p) => p == CloudProvider.Anthropic ? "anthropic" : "openai";
-    public bool Has(CloudProvider provider) => Read().ContainsKey(Name(provider));
-    public string? Get(CloudProvider provider) => Read().TryGetValue(Name(provider), out var key) ? key : null;
+    public bool Has(CloudProvider provider) => ReadOrEmpty().ContainsKey(Name(provider));
+    public string? Get(CloudProvider provider) => ReadOrEmpty().TryGetValue(Name(provider), out var key) ? key : null;
+    /// <summary>Saves a key. Throws <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/> when the saved keys can't be read right now, leaving them untouched.</summary>
     public void Set(CloudProvider provider, string key)
     {
         key = key.Trim();
         if (!LooksValid(provider, key)) throw new ArgumentException(provider == CloudProvider.Anthropic ? "That doesn't look like an Anthropic API key (it should start with sk-ant-)." : "That doesn't look like an OpenAI API key (it should start with sk-).");
-        var keys = Read(); keys[Name(provider)] = key; Write(keys);
+        var keys = ReadForChange(); keys[Name(provider)] = key; Write(keys);
     }
-    public void Remove(CloudProvider provider) { var keys = Read(); if (keys.Remove(Name(provider))) Write(keys); }
+    public void Remove(CloudProvider provider) { var keys = ReadForChange(); if (keys.Remove(Name(provider))) Write(keys); }
     public static bool LooksValid(CloudProvider provider, string key) =>
         key.Length is >= 20 and <= 400 && !key.Any(char.IsWhiteSpace) && (provider == CloudProvider.Anthropic ? key.StartsWith("sk-ant-", StringComparison.Ordinal) : key.StartsWith("sk-", StringComparison.Ordinal));
 }

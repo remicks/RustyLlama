@@ -39,6 +39,9 @@ try
     Check(hostIndex >= 0 && info.ArgumentList[hostIndex + 1] == "127.0.0.1", "Model binds only to loopback");
     Check(info.ArgumentList.Contains(model) && !info.Arguments.Contains(model), "Paths with spaces use structured process arguments");
     Check(info.Environment["VK_LOADER_LAYERS_DISABLE"] == "~implicit~", "Overlay exclusion is scoped to child environment");
+    var keyed = ModelServer.BuildStartInfo(profile, "secret-session-key", Path.Combine(root, "key.txt"));
+    Check(!keyed.ArgumentList.Contains("secret-session-key") && keyed.ArgumentList.Contains("--api-key-file") && !keyed.ArgumentList.Contains("--api-key"),
+          "The llama.cpp session key is passed in a private file, not on the command line");
     var invalid = new ModelProfile { Executable = exe, Model = model, Port = 80 };
     bool rejected = false; try { invalid.Validate(); } catch (ArgumentException) { rejected = true; }
     Check(rejected, "Invalid server port is rejected");

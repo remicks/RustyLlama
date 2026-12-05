@@ -31,7 +31,7 @@ public sealed record LocalEngineProfile
         if (!Guid.TryParseExact(Id, "N", out _) || Name is null || Name.Length is < 1 or > 100 || Name.Any(char.IsControl) || Model is null || ProtectedCredential?.Length > 8192 ||
             !Enum.IsDefined(Engine) || Context is < 512 or > 32768) throw new ArgumentException("Invalid local engine profile.");
         LocalEngineClient.Endpoint(Endpoint);
-        if (!Regex.IsMatch(Model, @"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$") || Model.Contains("..") || Model.EndsWith("-cloud", StringComparison.OrdinalIgnoreCase))
+        if (!Regex.IsMatch(Model, @"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$") || Model.Contains("..") || Model.EndsWith("-cloud", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Choose a local model ID. Cloud-routed models are not accepted as local models.");
     }
 }
@@ -106,7 +106,9 @@ public sealed class LocalEngineClient : IDisposable
             foreach (var item in document.RootElement.GetProperty("data").EnumerateArray())
             {
                 if (discovered.Count >= 1000) throw new IOException("Too many engine models.");
-                var id = item.GetProperty("id").GetString() ?? ""; (profile with { Model = id }).Validate(); discovered.Add(new(id));
+                // One model the app can't use (an unusual ID, a cloud-routed model) is skipped instead of hiding every other model.
+                var id = item.TryGetProperty("id", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
+                if (IsUsableModelId(profile, id)) discovered.Add(new(id));
             }
             return discovered;
         }
@@ -116,13 +118,17 @@ public sealed class LocalEngineClient : IDisposable
         foreach (var item in json.RootElement.GetProperty("models").EnumerateArray())
         {
             if (result.Count >= 1000) throw new IOException("Too many engine models.");
-            var id = item.GetProperty("name").GetString() ?? "";
-            if (id.EndsWith("-cloud", StringComparison.OrdinalIgnoreCase) || item.TryGetProperty("remote_host", out _)) continue;
-            (profile with { Model = id }).Validate();
+            var id = item.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString() ?? "" : "";
+            if (id.EndsWith("-cloud", StringComparison.OrdinalIgnoreCase) || item.TryGetProperty("remote_host", out _) || !IsUsableModelId(profile, id)) continue;
             long? size = item.TryGetProperty("size", out var value) && value.TryGetInt64(out var bytes) && bytes > 0 ? bytes : null;
             result.Add(new(id, size));
         }
         return result;
+    }
+    private static bool IsUsableModelId(LocalEngineProfile profile, string id)
+    {
+        try { (profile with { Model = id }).Validate(); return true; }
+        catch (ArgumentException) { return false; }
     }
     public async Task PullAsync(LocalEngineProfile profile, string model, IProgress<string>? progress, CancellationToken token)
     {

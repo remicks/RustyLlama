@@ -19,6 +19,10 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // Button, menu and tray handlers are async void: an error none of them expected must not close the app and drop the chat.
+        DispatcherUnhandledException += (_, args) => { args.Handled = true; ReportUnexpected(args.Exception, true); };
+        TaskScheduler.UnobservedTaskException += (_, args) => { args.SetObserved(); ReportUnexpected(args.Exception, false); };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) => { if (args.ExceptionObject is Exception ex) ReportUnexpected(ex, false); };
         bool uiTest = e.Args.Contains("--ui-test");
         IsUiTest = uiTest;
         var afterUpdate = Array.IndexOf(e.Args, "--after-update");
@@ -118,6 +122,22 @@ public partial class App : Application
             Shutdown(1);
         }
     }
+    private int reportingUnexpected;
+    /// <summary>Logs an unexpected error (never chat text or keys: only the exception) and, on the UI thread, tells the user once.</summary>
+    private void ReportUnexpected(Exception ex, bool notify)
+    {
+        try
+        {
+            var folder = Store?.Folder ?? Path.GetTempPath();
+            var path = Path.Combine(folder, "rustyllama-errors.log");
+            if (!File.Exists(path) || new FileInfo(path).Length < 1_000_000) File.AppendAllText(path, DateTimeOffset.Now.ToString("o") + " " + ex + Environment.NewLine);
+            Server?.Log("Unexpected error: " + ex.GetType().Name + ": " + ex.Message);
+        }
+        catch (Exception logFailure) when (logFailure is IOException or UnauthorizedAccessException) { }
+        if (!notify || IsUiTest || Interlocked.Exchange(ref reportingUnexpected, 1) != 0) return;
+        try { MessageBox.Show("Something went wrong, but RustyLlama is still running:\n" + ex.Message + "\n\nDetails were saved to rustyllama-errors.log in the RustyLlama data folder.", "RustyLlama", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        finally { Interlocked.Exchange(ref reportingUnexpected, 0); }
+    }
     /// <summary>Runs from the Windows "Installed apps" entry: removes this install, and optionally the user's RustyLlama data.</summary>
     private static void Uninstall(bool quiet)
     {
@@ -126,14 +146,14 @@ public partial class App : Application
         // Only the folder that setup registered can be uninstalled; portable copies are simply deleted by the user.
         if (!string.Equals(new Installation().ExistingFolder()?.TrimEnd('\\'), folder, StringComparison.OrdinalIgnoreCase))
         { if (!quiet) MessageBox.Show("This copy of RustyLlama wasn't installed with setup, so there is nothing to uninstall. Exit it and delete its folder to remove it:\n" + folder, "Uninstall RustyLlama"); return; }
-        if (!quiet && MessageBox.Show("Remove RustyLlama from this PC?\n\nThis deletes the program folder and everything in it:\n" + folder + "\n\nYour downloaded models (in Documents\\RustyLlama\\Models by default) are kept.",
+        if (!quiet && MessageBox.Show("Remove RustyLlama from this PC?\n\nThis removes RustyLlama's program files from:\n" + folder + "\n\nOther files in that folder and your downloaded models (in Documents\\RustyLlama\\Models by default) are kept.",
                 "Uninstall RustyLlama", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         bool removeData = !quiet && MessageBox.Show("Also delete your RustyLlama settings, model profiles, generated images and downloaded runtimes?\n\n" + data,
                 "Uninstall RustyLlama", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
         try
         {
             Environment.CurrentDirectory = Path.GetTempPath();
-            new Installation().Uninstall(folder, Path.Combine(Path.GetTempPath(), "RustyLlama-uninstall-" + Guid.NewGuid().ToString("N")));
+            new Installation().Uninstall(folder, Installation.TrashFolderFor(folder));
             if (removeData && Directory.Exists(data)) Directory.Delete(data, true);
             if (!quiet) MessageBox.Show("RustyLlama was removed." + (removeData ? "" : " Your settings were kept in case you reinstall."), "Uninstall RustyLlama");
         }

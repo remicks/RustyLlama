@@ -1,13 +1,14 @@
-# RustyLlama v0.3.0
+# RustyLlama v0.3.1
 
-- **Guided local engines:** Ollama, LM Studio and custom local OpenAI-compatible chat servers join the managed llama.cpp/llamafile path. Discover installed models, test chat before adding a target, and remove connections without stopping their host services. Optional tokens use per-PC Windows encryption.
-- **Guided GGUF import:** inspect local metadata or discover single-file GGUFs from approved Hugging Face publishers. Downloads pin revision, size and SHA-256. Choose runtime, compute and context and run a test before saving a profile.
-- **Resumable model downloads:** completed parallel chunks can survive cancellation. Retry the same model to rehash/reuse intact parts; every finished model still requires the full publisher SHA-256. Cross-instance locks prevent competing writers. Small files and servers without range support restart normally.
-- **Model comparisons:** run the same prompt sequentially on two local models and compare response samples, time, reported token speed and available process RAM. External host GPU/context settings remain under your control.
-- **Task presets:** balanced chat, coding and reasoning instructions apply to new chat requests; the image workflow opens the existing image studio. Presets never silently change providers or load an image model as a chat model.
-- **Model storage:** inventory downloaded weights, check duplicates by content hash, delete explicitly selected unreferenced files, and discard retained downloads. Linked folders/files and files outside the managed folder are rejected.
-- **Consistent UI and telemetry:** themed setup tabs, shared chat targets, quick chat, tray/overlay state and session performance measurements. Unsupported compute/decode metrics are marked unavailable.
+- **Safer uninstall:** setup now refuses folders that already hold other files, and uninstall removes only the program files RustyLlama put there. Your own files and models in that folder are kept, and an uninstall that can't finish keeps its Installed apps entry so you can retry.
+- **Honest chat privacy text:** the chat page now says where your messages go (this PC, a connected local server, Anthropic or OpenAI) and whether the chat is saved.
+- **Saved cloud keys are protected:** saving or removing one provider's key can no longer wipe the other when the key file can't be read for a moment. A damaged key file is kept aside.
+- **Fewer crashes:** an unexpected error is logged and shown instead of closing the app, and a model that is slow to unload no longer leaves RustyLlama stuck on "Stopping".
+- **Key off the command line:** llama.cpp now reads its per-session API key from a private file that is deleted once the server is ready.
+- **Local context fits:** project files and memory now count toward the local model's context budget, so long project prompts no longer overflow it.
+- **Better local engine discovery:** one unusable model ID no longer hides every other model from LM Studio or OpenAI-compatible servers, and IDs with `@` (such as LM Studio quant variants) are accepted.
+- **Smaller fixes:** the WebView2 installer download is size-capped even without a Content-Length, its signer must be exactly Microsoft Corporation, and a project file named project.json can no longer overwrite the project.
 
-Security boundaries: local connections are restricted to HTTP 127.0.0.1 with no redirects, URL credentials or LAN endpoints. Ollama cloud aliases are rejected before sending chat. Other local hosts can themselves proxy requests, so their privacy settings must be checked. External services are never terminated or unloaded by RustyLlama. New engine support is text/code chat; image generation continues through stable-diffusion.cpp.
+Release workflow: publishing a version whose release is already out now fails instead of silently replacing its files. Replacing them needs a manual run with `replace_assets`.
 
-Validation: simulated local protocols, bounded streaming, cloud-alias rejection, encrypted credential handling, pinned model metadata, GGUF parsing, download resume/corruption/locking, storage reference/path checks, build and UI validation. Tests never use a real model or a billed cloud API. Actual GPU compatibility is confirmed by the user's explicit setup test.
+Validation: automated checks cover the install manifest and uninstall scope, key-store failures, model listing, the key file argument, the signer check and project file names. The Windows build and test suite run in CI; the GPU integration test needs a real model on Windows.

@@ -146,6 +146,7 @@ internal sealed class SetupWindow : Window
             case Page.Options:
                 var path = folder.Text.Trim();
                 if (!Installation.IsSafeTarget(path)) { MessageBox.Show(this, "Choose a dedicated folder for RustyLlama (for example " + Installation.DefaultFolder + ").", "Install folder"); return; }
+                if (!Installation.IsEmptyOrExistingInstall(Path.GetFullPath(path))) { MessageBox.Show(this, "That folder already has other files in it. Choose an empty folder or an existing RustyLlama folder (for example " + Installation.DefaultFolder + ").", "Install folder"); return; }
                 Go(Page.Runtimes); break;
             case Page.Runtimes: Go(Page.Installing); await InstallAsync(); break;
             case Page.Done:

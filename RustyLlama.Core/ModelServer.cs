@@ -21,6 +21,12 @@ public sealed partial class ModelServer : IAsyncDisposable
     private string apiKey = "";
     private int gpuLayers;
     private string logFile = "";
+    private string? keyFile;
+    private void DeleteKeyFile()
+    {
+        var path = keyFile; keyFile = null;
+        try { if (path is not null && File.Exists(path)) File.Delete(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
     private readonly object logLock = new();
     private CancellationTokenSource? starting;
     public event Action? Changed;
@@ -77,7 +83,9 @@ public sealed partial class ModelServer : IAsyncDisposable
             updatedUtc = DateTimeOffset.UtcNow
         }, ProfileStore.Json));
     }
-    public static ProcessStartInfo BuildStartInfo(ModelProfile profile, string key)
+    /// <param name="keyFile">For llama.cpp: a private file holding <paramref name="key"/>, so the key never appears on the process command line,
+    /// where other programs can read it. llamafile has no key-file option and still receives the key as an argument.</param>
+    public static ProcessStartInfo BuildStartInfo(ModelProfile profile, string key, string? keyFile = null)
     {
         profile.Validate();
         var info = new ProcessStartInfo(profile.Executable) {
@@ -87,7 +95,8 @@ public sealed partial class ModelServer : IAsyncDisposable
         };
         void Add(params string[] args) { foreach (var a in args) info.ArgumentList.Add(a); }
         Add("-m", profile.Model, "--host", "127.0.0.1", "--port", profile.Port.ToString(),
-            "-c", profile.Context.ToString(), "--parallel", "1", "--api-key", key, "--verbose");
+            "-c", profile.Context.ToString(), "--parallel", "1", "--verbose");
+        if (keyFile is not null && profile.Runtime == "llama.cpp") Add("--api-key-file", keyFile); else Add("--api-key", key);
         if (profile.Runtime == "llamafile") Add("--gpu", profile.Acceleration switch { "Vulkan" => "vulkan", "CPU" => "disabled", _ => "auto" });
         if (profile.Acceleration == "CPU") { Add("-ngl", "0"); if (profile.Runtime == "llama.cpp") Add("--device", "none"); }
         else
@@ -128,7 +137,10 @@ public sealed partial class ModelServer : IAsyncDisposable
             File.WriteAllText(logFile, "");
             starting = new CancellationTokenSource(TimeSpan.FromMinutes(5));
             SetState("Starting", "Loading model. The first start may take a little longer.");
-            process = new Process { StartInfo = BuildStartInfo(profile, apiKey), EnableRaisingEvents = true };
+            // The runtime reads its key at launch from a file in the per-user folder that only this account and SYSTEM can open.
+            keyFile = Path.Combine(store.LocalFolder, "server-key-" + Guid.NewGuid().ToString("N") + ".txt");
+            File.WriteAllText(keyFile, apiKey);
+            process = new Process { StartInfo = BuildStartInfo(profile, apiKey, keyFile), EnableRaisingEvents = true };
             var owned = process;
             owned.OutputDataReceived += (_, e) => { if (e.Data is not null) CaptureRuntimeOutput(owned, e.Data); };
             owned.ErrorDataReceived += (_, e) => { if (e.Data is not null) CaptureRuntimeOutput(owned, e.Data); };
@@ -153,6 +165,7 @@ public sealed partial class ModelServer : IAsyncDisposable
                     using var response = await http.SendAsync(request, ping.Token);
                     if (response.IsSuccessStatusCode)
                     {
+                        DeleteKeyFile(); // read at launch; not needed once the server answers
                         // Allow redirected output callbacks to catch up with the server's ready signal.
                         await Task.Delay(150, starting.Token);
                         if (profile.Acceleration == "Vulkan" && gpuLayers <= 0)
@@ -192,9 +205,13 @@ public sealed partial class ModelServer : IAsyncDisposable
         if (owned is not null)
         {
             try { if (!owned.HasExited) { owned.Kill(true); await owned.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10)); } }
+            // A slow GPU unload must not leave the app stuck in "Stopping": closing the job object below ends the process anyway.
+            catch (TimeoutException) { Log("The model process did not exit within 10 seconds; closing its job to end it."); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { Log("Stopping the model process reported: " + ex.Message); }
             finally { owned.Dispose(); job?.Dispose(); job = null; }
         }
         else { job?.Dispose(); job = null; }
+        DeleteKeyFile();
         Endpoint = ""; apiKey = ""; Compute = "Not running"; ActiveProfile = null;
         telemetry.Reset("Stopped"); TelemetryChanged?.Invoke();
     }

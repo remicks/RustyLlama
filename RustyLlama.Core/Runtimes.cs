@@ -253,7 +253,14 @@ public static class WebView2Runtime
                     reply.EnsureSuccessStatusCode();
                     if (reply.Content.Headers.ContentLength > 50_000_000) throw new IOException("Unexpected WebView2 installer size.");
                     await using var output = File.Create(path);
-                    await reply.Content.CopyToAsync(output, token).ConfigureAwait(false);
+                    await using var input = await reply.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+                    // Bounded even when the server sends no Content-Length.
+                    var buffer = new byte[131072]; long total = 0; int read;
+                    while ((read = await input.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
+                    {
+                        total += read; if (total > 50_000_000) throw new IOException("Unexpected WebView2 installer size.");
+                        await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+                    }
                     break;
                 }
             }
@@ -278,8 +285,11 @@ public static class Signatures
 #pragma warning disable SYSLIB0057 // reading the signer of a signed PE file
         using var signer = new X509Certificate2(X509Certificate.CreateFromSignedFile(path));
 #pragma warning restore SYSLIB0057
-        if (!signer.Subject.Contains("O=Microsoft Corporation", StringComparison.Ordinal)) throw new IOException("The installer is not signed by Microsoft.");
+        if (!SignedByMicrosoft(signer.SubjectName)) throw new IOException("The installer is not signed by Microsoft.");
     }
+    /// <summary>The certificate's organization (O) is exactly "Microsoft Corporation", not merely a name containing it.</summary>
+    internal static bool SignedByMicrosoft(X500DistinguishedName subject) =>
+        subject.EnumerateRelativeDistinguishedNames().Any(rdn => !rdn.HasMultipleElements && rdn.GetSingleElementType().Value == "2.5.4.10" && rdn.GetSingleElementValue() == "Microsoft Corporation");
     private static bool WinVerifyTrust(string path)
     {
         var fileInfo = new WinTrustFileInfo { cbStruct = (uint)Marshal.SizeOf<WinTrustFileInfo>(), pcwszFilePath = path };

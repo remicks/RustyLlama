@@ -170,13 +170,14 @@ public partial class MainWindow
     private bool SaveKey(CloudProvider provider, PasswordBox box)
     {
         try { CloudKeys.Set(provider, box.Password); box.Clear(); LoadCloudSettings(); CloudStatus.Text = (provider == CloudProvider.Anthropic ? "Claude" : "OpenAI") + " key saved and encrypted for your Windows account."; return true; }
-        catch (Exception ex) when (ex is ArgumentException or IOException or System.Security.Cryptography.CryptographicException) { CloudStatus.Text = ex.Message; return false; }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException) { CloudStatus.Text = ex.Message; return false; }
     }
     private async void RemoveAnthropicKeyClick(object sender, RoutedEventArgs e) => await RemoveKeyAsync(CloudProvider.Anthropic);
     private async void RemoveOpenAIKeyClick(object sender, RoutedEventArgs e) => await RemoveKeyAsync(CloudProvider.OpenAI);
     private async Task RemoveKeyAsync(CloudProvider provider)
     {
-        CloudKeys.Remove(provider);
+        try { CloudKeys.Remove(provider); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { CloudStatus.Text = "The saved keys can't be read right now, so nothing was changed. Try again. " + ex.Message; return; }
         if (SelectedCloudModel?.Provider == provider) { SelectChatModel("local"); await ChatModelSwitchedAsync(); }
         LoadCloudSettings(); CloudStatus.Text = "Key removed from this PC.";
     }
@@ -196,7 +197,7 @@ public partial class MainWindow
     }
     private void CopyAnthropicConsoleClick(object sender, RoutedEventArgs e) => CopyLink("https://console.anthropic.com/settings/keys");
     private void CopyOpenAIConsoleClick(object sender, RoutedEventArgs e) => CopyLink("https://platform.openai.com/api-keys");
-    private void SaveHistoryClick(object sender, RoutedEventArgs e) { app.Settings.SaveChatHistory = SaveHistorySwitch.IsChecked == true; app.Save(); }
+    private async void SaveHistoryClick(object sender, RoutedEventArgs e) { app.Settings.SaveChatHistory = SaveHistorySwitch.IsChecked == true; app.Save(); await SendChatViewAsync(); }
     private void DeleteAllChatsClick(object sender, RoutedEventArgs e)
     {
         if (MessageBox.Show(this, "Delete all saved chats and their attached files from this PC? This can't be undone.", "Delete all chats", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;

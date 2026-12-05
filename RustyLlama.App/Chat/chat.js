@@ -15,6 +15,17 @@ function applyChatView(options){
   body.classList.toggle('no-time',!view.timestamps);body.classList.toggle('no-avatar',!view.avatars);body.classList.toggle('dense',view.density==='compact');
   for(const row of messages.querySelectorAll('.message.assistant .name'))row.textContent=view.assistantName;
   for(const row of messages.querySelectorAll('.message'))setHeader(row);
+  if(options.privacy)applyPrivacy(options.privacy);
+}
+// Where messages go and whether the chat is saved. Driven by the app, so the page never claims "local" while a cloud model is chosen.
+function applyPrivacy(p){
+  const where=p.destination==='cloud'?'Your messages are sent to '+String(p.provider||'a cloud provider').slice(0,40)+' using your API key.':
+    p.destination==='server'?'Your messages are sent to the local server you connected, '+String(p.provider||'').slice(0,80)+'.':'Your messages stay on this PC and go only to your local model.';
+  for(const node of [welcome.querySelector('.privacy'),messages.querySelector('#welcome .privacy')])if(node)node.textContent=where;
+  const label=p.destination==='cloud'?'Message '+String(p.model||'the cloud model').slice(0,60):p.destination==='server'?'Message your local server':'Message your local model';
+  promptBox.placeholder=label+'…';promptBox.setAttribute('aria-label',label);
+  const note=document.getElementById('history-note');
+  if(note)note.textContent='Enter to send · Shift+Enter for a new line · '+(p.saveHistory?'chats are saved on this PC (turn off in Settings)':'chat is not saved');
 }
 function highlight(code,text){
   if(text.length>100000){code.textContent=text;return;}

@@ -38,7 +38,9 @@ public sealed class ProjectStore(string folder)
     public void AddFile(Project project, ChatAttachment file)
     {
         if (!file.IsText) throw new NotSupportedException("Project reference files must be text or code for now.");
-        var name = Regex.Replace(Path.GetFileName(file.Name), @"[^\w.\- ]", "_");
+        var name = Regex.Replace(Path.GetFileName(file.Name), @"[^\w.\- ]", "_").Trim();
+        // project.json holds the project itself, and dot-only names are not files: give those a safe prefix.
+        if (name.Equals("project.json", StringComparison.OrdinalIgnoreCase) || name.Trim('.').Length == 0) name = "file-" + name;
         Directory.CreateDirectory(Dir(project.Id)); File.WriteAllBytes(Path.Combine(Dir(project.Id), name), file.Data);
         if (!project.Files.Contains(name)) project.Files.Add(name);
         Save(project);

@@ -8,6 +8,7 @@ internal static class FakeServer
     public static async Task RunAsync(string[] args)
     {
         string Value(string name) => args[Array.IndexOf(args, name) + 1];
+        var apiKey = args.Contains("--api-key-file") ? File.ReadAllText(Value("--api-key-file")).Trim() : Value("--api-key");
         if (Path.GetFileName(Value("-m")) == "slow.gguf") await Task.Delay(30000);
         using var listener = new TcpListener(IPAddress.Loopback, int.Parse(Value("--port")));
         listener.Start();
@@ -21,7 +22,7 @@ internal static class FakeServer
             string line; bool authorized = false; int length = 0;
             while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync() ?? ""))
             {
-                if (line.Equals("Authorization: Bearer " + Value("--api-key"), StringComparison.OrdinalIgnoreCase)) authorized = true;
+                if (line.Equals("Authorization: Bearer " + apiKey, StringComparison.OrdinalIgnoreCase)) authorized = true;
                 if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)) int.TryParse(line[15..].Trim(), out length);
             }
             var chars = new char[length];

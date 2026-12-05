@@ -49,16 +49,11 @@ Build a lightweight Windows system-tray app for managing local LLMs, with an int
 - Preserve the working GPU configuration and verify actual layer offloading before reporting GPU acceleration.
 - Keep any Vulkan overlay workarounds scoped to the app's child processes, without changing system-wide settings.
 
-## Existing local setup
+## Reference GPU path
 
-- Hardware: Ryzen 7 9800X3D, Radeon RX 9070 XT with 16 GB VRAM, and 32 GB system RAM.
-- Model directory: `C:\Users\lostj\Documents\ChatGPT\Llama`.
-- Model file: `coder.gguf` (Qwen2.5-Coder-14B-Instruct Q4_K_M).
-- Working runtime directory: `llama-cpp-b12855-vulkan`.
-- Working launcher: `Start-Llama-Coder-GPU.cmd`.
-- Native llama.cpp successfully offloaded 49/49 model layers to the GPU and generated approximately 63.5 tokens/second in a short test.
-- llamafile 0.10.6 crashed during Vulkan device detection on this system; keep native llama.cpp support as the established working path.
-- Existing launcher uses an 8192-token context, one parallel slot, loopback binding, and a dynamically selected port.
+- The native llama.cpp Vulkan build is the established working path. A 14B Q4_K_M coding model (Qwen2.5-Coder-14B-Instruct) has been verified with every layer offloaded to a 16 GB GPU at 8K context.
+- llamafile 0.10.6 has crashed during Vulkan device detection on some systems; keep native llama.cpp as the default.
+- Default server settings: an 8192-token context, one parallel slot, loopback binding and a dynamically selected port.
 
 ## Coding workflow integration
 

@@ -65,6 +65,7 @@ public partial class MainWindow : Window
         IsVisibleChanged += (_, _) => UpdateLogTimer();
         logTimer.Tick += (_, _) => { if (currentPage == "Logs") RefreshLogs(); };
         SystemEvents.UserPreferenceChanged += WindowsPreferenceChanged;
+        StartIdleWatch();
         UpdateState();
         _ = NavigateAsync("Chat");
     }
@@ -99,7 +100,8 @@ public partial class MainWindow : Window
         GamingLabel.Text = app.Server.GamingMode ? "Gaming mode: On" : "Gaming mode: Off"; GamingButton.Tag = app.Server.GamingMode ? "Selected" : null;
         GenerateImageButton.IsEnabled = !app.Server.GamingMode && !app.Server.IsBusy;
         UpdateChatTargetBadge();
-        DetailText.Text = app.Server.GamingMode ? "Model starts are paused for gaming. Turn Gaming mode off, then press Start when ready." : app.Server.Detail;
+        DetailText.Text = app.Server.GamingMode ? "Model starts are paused for gaming. Turn Gaming mode off, then press Start when ready." :
+            idleUnloadedId is not null && !app.Server.IsReady && !app.Server.IsBusy ? "Unloaded while idle to free graphics memory. Your next chat message starts it again." : app.Server.Detail;
         StartButton.IsEnabled = !app.Server.GamingMode && !app.Server.IsBusy && Selected is not null && !app.Server.IsReady;
         RestartButton.IsEnabled = !app.Server.GamingMode && !app.Server.IsBusy && app.Server.IsReady;
         StopButton.IsEnabled = app.Server.ImageBusy || app.Server.State is "Ready" or "Starting";
@@ -157,6 +159,7 @@ public partial class MainWindow : Window
         if (page == "Memory") LoadMemoryPage();
         if (page == "Logs") RefreshLogs();
         if (page == "Performance") RefreshPerformance();
+        if (page == "Settings") LoadReplySettings();
         if (page == "Chat" && ChatAvailable) await EnsureChatAsync();
         UpdateLogTimer();
     }
@@ -176,6 +179,7 @@ public partial class MainWindow : Window
         {
             // Starting or switching the local model keeps the conversation (it is saved); only a local reply in progress stops.
             if (!CloudSelected && chatBusy) { generation?.Cancel(); }
+            idleUnloadedId = null;
             await app.Server.StartAsync(Selected);
             UpdateState();
             if (IsVisible && currentPage == "Chat") await EnsureChatAsync();
@@ -185,7 +189,7 @@ public partial class MainWindow : Window
     }
     internal async Task StopModelAsync()
     {
-        try { generation?.Cancel(); await app.Server.StopAsync(); ReleaseChat(); }
+        try { idleUnloadedId = null; generation?.Cancel(); await app.Server.StopAsync(); ReleaseChat(); }
         catch (Exception ex) { MessageBox.Show(ex.Message, "Unable to stop model"); }
     }
     private void ModelSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -308,9 +312,10 @@ public partial class MainWindow : Window
         {
             var meta = Meta(m);
             string? usage = meta.Usage is { } u ? $"{u.InputTokens + u.OutputTokens:N0} tokens" + (u.Cost is { } c ? $" · ${c:0.0000}" : "") + (u.WebSearches > 0 ? $" · {u.WebSearches} web search{(u.WebSearches == 1 ? "" : "es")}" : "") : null;
-            return new { role = m.Role, content = m.Content, time = meta.Time.ToString("o"), model = meta.Model, usage,
+            return new { role = m.Role, content = m.Content, time = meta.Time.ToString("o"), model = meta.Model, usage, truncated = meta.Truncated,
                 files = meta.Attachments.Select(a => new { name = a.Name, kind = a.IsImage ? "image" : a.IsPdf ? "pdf" : "text" }).ToArray() };
         }).ToArray());
+        await ScriptAsync("setEditing", editIndex ?? -1);
         if (partialResponse.Length > 0) await ScriptAsync("updateAssistant", partialResponse);
         await ScriptAsync("setDraft", draftText);
         await ScriptAsync("setBusy", chatBusy);

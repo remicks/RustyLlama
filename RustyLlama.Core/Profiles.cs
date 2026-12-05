@@ -70,6 +70,10 @@ public sealed class Preferences
     public bool MemoryEnabled { get; set; }
     public bool WebSearchEnabled { get; set; }
     public List<string> OpenAIModels { get; set; } = [];
+    // v0.3.2: unload the managed model after this many quiet minutes (0 = never; it starts again on the next chat message),
+    // and reply length / temperature per chat model ("profile:<id>", "server:<id>" or a cloud key).
+    public int UnloadIdleMinutes { get; set; }
+    public Dictionary<string, ReplySettings>? Replies { get; set; } = [];
     // Usage overlay
     public bool OverlayOnStart { get; set; }
     public string OverlayCorner { get; set; } = "Top right";

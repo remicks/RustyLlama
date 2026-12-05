@@ -90,6 +90,14 @@ public partial class MainWindow
     }
     private void DisposeSidebar() { dock?.Dispose(); dock = null; }
     /// <summary>UI tests only: renders the window (WebView content excluded) to a PNG when RUSTYLLAMA_UI_SNAPSHOTS names a folder.</summary>
+    /// <summary>UI tests only: the chat page itself (WebView2 content isn't part of the WPF visual tree).</summary>
+    private async Task SaveChatSnapshotAsync(string name)
+    {
+        var folder = Environment.GetEnvironmentVariable("RUSTYLLAMA_UI_SNAPSHOTS");
+        if (!app.IsUiTest || string.IsNullOrEmpty(folder) || !Directory.Exists(folder) || web?.CoreWebView2 is not { } core) return;
+        await using var file = File.Create(Path.Combine(folder, name));
+        await core.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png, file);
+    }
     private void SaveUiSnapshot(string name, FrameworkElement? element = null)
     {
         var folder = Environment.GetEnvironmentVariable("RUSTYLLAMA_UI_SNAPSHOTS");

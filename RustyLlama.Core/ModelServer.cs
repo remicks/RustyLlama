@@ -53,7 +53,7 @@ public sealed partial class ModelServer : IAsyncDisposable
         // private chat text, so capture runtime output only before readiness.
         if (!ReferenceEquals(process, owner)) return;
         if (State == "Starting") Log(line);
-        else if (State == "Ready" && telemetry.ObserveTiming(line)) TelemetryChanged?.Invoke();
+        else if (State == "Ready" && telemetry.ObserveTiming(line)) { LastUsedUtc = DateTime.UtcNow; TelemetryChanged?.Invoke(); }
     }
     public void Log(string line)
     {
@@ -171,7 +171,7 @@ public sealed partial class ModelServer : IAsyncDisposable
                         if (profile.Acceleration == "Vulkan" && gpuLayers <= 0)
                             throw new InvalidOperationException("The server is ready but GPU offloading was not verified. See Logs or explicitly choose CPU.");
                         Compute = gpuLayers > 0 ? $"GPU · {gpuLayers} layers offloaded" : "CPU";
-                        telemetry.Reset("Idle");
+                        telemetry.Reset("Idle"); LastUsedUtc = DateTime.UtcNow;
                         SetState("Ready", profile.Name + " is ready.");
                         monitoring = new CancellationTokenSource();
                         monitorTask = MonitorAsync(Endpoint, apiKey, monitoring.Token);

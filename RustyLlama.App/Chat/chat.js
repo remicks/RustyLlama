@@ -25,7 +25,7 @@ function applyPrivacy(p){
   const label=p.destination==='cloud'?'Message '+String(p.model||'the cloud model').slice(0,60):p.destination==='server'?'Message your local server':'Message your local model';
   promptBox.placeholder=label+'…';promptBox.setAttribute('aria-label',label);
   const note=document.getElementById('history-note');
-  if(note)note.textContent='Enter to send · Shift+Enter for a new line · '+(p.saveHistory?'chats are saved on this PC (turn off in Settings)':'chat is not saved');
+  if(note)note.textContent='Enter to send · Shift+Enter new line · Esc stops · Ctrl+N new chat · '+(p.saveHistory?'chats are saved on this PC':'chat is not saved');
 }
 function highlight(code,text){
   if(text.length>100000){code.textContent=text;return;}
@@ -39,11 +39,74 @@ function highlight(code,text){
   }
   code.append(document.createTextNode(text.slice(previous)));
 }
+// Formatted replies. Built only from DOM nodes and textContent (never HTML strings), so model output can't inject markup.
+function inline(parent,text,depth){
+  depth=depth||0;
+  const pattern=/`([^`\n]+)`|\*\*([^*\n]+?)\*\*|__([^_\n]+?)__|\*([^*\s][^*\n]*?)\*|(?<![\w])_([^_\s][^_\n]*?)_(?![\w])|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+  let last=0;
+  for(const m of text.matchAll(pattern)){
+    parent.append(document.createTextNode(text.slice(last,m.index)));
+    let node;
+    if(m[1]!==undefined){node=document.createElement('code');node.className='inline';node.textContent=m[1];}
+    else if(m[2]!==undefined||m[3]!==undefined){node=document.createElement('strong');if(depth<4)inline(node,m[2]??m[3],depth+1);else node.textContent=m[2]??m[3];}
+    else if(m[4]!==undefined||m[5]!==undefined){node=document.createElement('em');if(depth<4)inline(node,m[4]??m[5],depth+1);else node.textContent=m[4]??m[5];}
+    else{node=document.createElement('span');node.className='link';node.textContent=m[6];node.title=m[7];const url=document.createElement('span');url.className='url';url.textContent=' ('+m[7]+')';node.append(url);}
+    parent.append(node);last=m.index+m[0].length;
+  }
+  parent.append(document.createTextNode(text.slice(last)));
+}
+const listItem=/^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+const tableRule=/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+function cells(line){let t=line.trim();if(t.startsWith('|'))t=t.slice(1);if(t.endsWith('|'))t=t.slice(0,-1);return t.split('|').map(c=>c.trim());}
+function renderMarkdown(target,text){
+  const lines=text.split(/\r?\n/);let i=0,para=[];
+  const flush=()=>{if(!para.length)return;const p=document.createElement('p');inline(p,para.join('\n'));target.append(p);para=[];};
+  while(i<lines.length){
+    const line=lines[i];let m;
+    if(!line.trim()){flush();i++;continue;}
+    if((m=/^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/.exec(line))){flush();const h=document.createElement('h'+Math.min(6,m[1].length+2));inline(h,m[2]);target.append(h);i++;continue;}
+    if(/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)){flush();target.append(document.createElement('hr'));i++;continue;}
+    if(/^\s{0,3}>/.test(line)){
+      flush();const quote=document.createElement('blockquote');const body=[];
+      while(i<lines.length&&/^\s{0,3}>/.test(lines[i])){body.push(lines[i].replace(/^\s{0,3}>\s?/,''));i++;}
+      renderMarkdown(quote,body.join('\n'));target.append(quote);continue;
+    }
+    if(line.includes('|')&&i+1<lines.length&&tableRule.test(lines[i+1])){
+      flush();const wrap=document.createElement('div');wrap.className='table-wrap';const table=document.createElement('table');
+      const head=document.createElement('thead'),hr=document.createElement('tr');
+      for(const c of cells(line)){const th=document.createElement('th');inline(th,c);hr.append(th);}
+      head.append(hr);table.append(head);const tbody=document.createElement('tbody');i+=2;
+      while(i<lines.length&&lines[i].includes('|')&&lines[i].trim()){const tr=document.createElement('tr');for(const c of cells(lines[i])){const td=document.createElement('td');inline(td,c);tr.append(td);}tbody.append(tr);i++;}
+      table.append(tbody);wrap.append(table);target.append(wrap);continue;
+    }
+    if((m=listItem.exec(line))&&m[1].length<4){
+      flush();
+      const make=marker=>{const ordered=/\d/.test(marker),list=document.createElement(ordered?'ol':'ul');if(ordered){const n=parseInt(marker,10);if(n>1)list.start=n;}return list;};
+      const root=make(m[2]),stack=[{list:root,indent:m[1].length,ordered:/\d/.test(m[2])}];let item=null;
+      while(i<lines.length){
+        const l=lines[i],x=listItem.exec(l);
+        if(x){
+          const indent=x[1].replace(/\t/g,'    ').length,ordered=/\d/.test(x[2]);
+          if(indent<=stack[0].indent&&ordered!==stack[0].ordered)break; // a different kind of list starts here
+          while(stack.length>1&&indent<stack[stack.length-1].indent)stack.pop();
+          let top=stack[stack.length-1];
+          if(indent>=top.indent+2&&item&&stack.length<4){const sub=make(x[2]);item.append(sub);top={list:sub,indent:indent,ordered:ordered};stack.push(top);}
+          item=document.createElement('li');inline(item,x[3]);top.list.append(item);i++;continue;
+        }
+        if(item&&l.trim()&&/^\s{2,}\S/.test(l)){item.append(document.createTextNode('\n'));inline(item,l.trim());i++;continue;}
+        break;
+      }
+      target.append(root);continue;
+    }
+    para.push(line);i++;
+  }
+  flush();
+}
 function renderContent(bubble,text){
   bubble.replaceChildren();
   const fence=/^```([^\r\n`]*)\r?\n/gm;let cursor=0,match;
   while((match=fence.exec(text))!==null){
-    bubble.append(document.createTextNode(text.slice(cursor,match.index)));
+    renderMarkdown(bubble,text.slice(cursor,match.index));
     const start=fence.lastIndex,closing=/^```\s*$/gm;closing.lastIndex=start;
     const end=closing.exec(text),source=text.slice(start,end?end.index:text.length);
     const block=document.createElement('section');block.className='code-block';
@@ -54,7 +117,7 @@ function renderContent(bubble,text){
     highlight(code,source);pre.append(code);block.append(bar,pre);bubble.append(block);
     cursor=end?closing.lastIndex:text.length;fence.lastIndex=cursor;if(!end)break;
   }
-  bubble.append(document.createTextNode(text.slice(cursor)));
+  renderMarkdown(bubble,text.slice(cursor));
 }
 function clock(value){const d=value?new Date(value):new Date();return isNaN(d)?'':d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});}
 function setHeader(row){
@@ -64,11 +127,13 @@ function setHeader(row){
   name.textContent=irc?'<'+(row.classList.contains('user')?'you':base)+'>':base;
   time.textContent=irc?'['+row.dataset.clock+']':row.dataset.clock;
 }
-function button(text,title,action){const b=document.createElement('button');b.type='button';b.className='action';b.textContent=text;b.title=title;b.addEventListener('click',action);return b;}
+function button(text,title,action,idleOnly){const b=document.createElement('button');b.type='button';b.className='action'+(idleOnly?' when-idle':'');b.textContent=text;b.title=title;b.addEventListener('click',action);return b;}
+function run(type){if(!ready||busy)return;showNotice('');setBusy(true);post({type:type});}
 function addMessage(role,text,time,extra){
   extra=extra||{};
   const user=role==='user',previous=messages.lastElementChild;
   const row=document.createElement('article');row.className='message '+(user?'user':'assistant');row.dataset.clock=clock(time);if(!user&&extra.model)row.dataset.model=String(extra.model).slice(0,60);
+  if(Number.isInteger(extra.index)){row.dataset.index=String(extra.index);if(extra.index===editing)row.classList.add('editing');}
   if(previous&&previous.classList.contains('message')&&previous.classList.contains(user?'user':'assistant'))row.classList.add('grouped');
   const avatar=document.createElement('div');avatar.className='avatar';avatar.setAttribute('aria-hidden','true');
   if(user)avatar.textContent='You';else{const img=document.createElement('img');img.src='llama.png';img.alt='';avatar.append(img);}
@@ -80,24 +145,49 @@ function addMessage(role,text,time,extra){
   row.rawText=text;
   const actions=document.createElement('div');actions.className='actions';
   actions.append(button('Copy','Copy this message',()=>post({type:'copy',text:row.rawText})));
+  if(user&&Number.isInteger(extra.index))actions.append(button('Edit','Edit this message and send it again',()=>post({type:'edit',index:extra.index}),true));
+  if(!user&&extra.last&&extra.truncated)actions.append(button('Continue','Ask the model to carry on where this reply stopped',()=>run('continue'),true));
+  if(!user&&extra.last&&Number.isInteger(extra.index))actions.append(button('Regenerate','Answer your last message again (replaces this reply)',()=>run('regenerate'),true));
   actions.append(button('Remember','Save something from this message to Memory',()=>post({type:'remember',text:row.rawText})));
   if(!user)actions.append(button('Use as image prompt','Send this reply to the image studio',()=>post({type:'imagePrompt',text:row.rawText})));
   const files=fileChips(extra.files||[]);
   content.append(header);if(files)content.append(files);content.append(bubble,actions);row.append(avatar,content);setHeader(row);
   messages.append(row);keepActivityLast();return row;
 }
-function restoreMessages(items){liveRow=null;messages.replaceChildren();if(!items.length)messages.append(welcome.cloneNode(true));for(const item of items)addMessage(item.role,item.content,item.time,{model:item.model,usage:item.usage,files:item.files});keepActivityLast();messages.scrollTop=messages.scrollHeight;}
-function updateAssistant(text){if(!liveRow)liveRow=addMessage('assistant','');liveRow.rawText=text;renderContent(liveRow.querySelector('.bubble'),text);messages.scrollTop=messages.scrollHeight;}
+function restoreMessages(items){
+  const follow=nearBottom(),top=messages.scrollTop;
+  liveRow=null;messages.replaceChildren();if(!items.length)messages.append(welcome.cloneNode(true));
+  items.forEach((item,i)=>addMessage(item.role,item.content,item.time,{model:item.model,usage:item.usage,files:item.files,index:i,truncated:item.truncated===true,last:i===items.length-1}));
+  keepActivityLast();messages.scrollTop=follow?messages.scrollHeight:top;
+}
+// Follow new text only while the reader is at the bottom, so scrolling up to read isn't pulled back down.
+function nearBottom(){return messages.scrollHeight-messages.scrollTop-messages.clientHeight<80;}
+function updateAssistant(text){const follow=nearBottom();if(!liveRow)liveRow=addMessage('assistant','');liveRow.rawText=text;renderContent(liveRow.querySelector('.bubble'),text);if(follow)messages.scrollTop=messages.scrollHeight;}
+let editing=-1;
+function setEditing(index){
+  editing=Number.isInteger(index)?index:-1;document.body.classList.toggle('editing-mode',editing>=0);
+  for(const row of messages.querySelectorAll('.message'))row.classList.toggle('editing',editing>=0&&row.dataset.index===String(editing));
+  if(editing>=0){promptBox.focus();promptBox.setSelectionRange(promptBox.value.length,promptBox.value.length);}
+}
 function setDraft(text){if(promptBox.value!==text)promptBox.value=text;}
 function acceptDraft(text){if(promptBox.value.trim()===text){promptBox.value='';post({type:'draft',text:''});}}
 function setReady(value){ready=value;updateControls()}
-function setBusy(value){busy=value;updateControls();if(!busy&&document.hasFocus())promptBox.focus()}
+function setBusy(value){busy=value;document.body.classList.toggle('busy',busy);updateControls();if(!busy&&document.hasFocus())promptBox.focus()}
 function updateControls(){send.disabled=!ready||busy;promptBox.disabled=false;cancel.hidden=!busy;send.hidden=busy;clear.disabled=busy;}
 function showNotice(text){document.getElementById('notice').textContent=text}
 function submit(){const text=promptBox.value.trim();if(!text&&!pending.length||!ready||busy)return;showNotice('');setBusy(true);post({type:'send',text:text});}
 promptBox.addEventListener('input',()=>post({type:'draft',text:promptBox.value}));
 send.addEventListener('click',submit);promptBox.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();submit()}});
 cancel.addEventListener('click',()=>post({type:'cancel'}));clear.addEventListener('click',()=>{showNotice('');post({type:'clear'})});updateControls();
+// Esc stops a reply (or leaves edit mode); Ctrl+N starts a new chat.
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&!event.isComposing){
+    if(busy){event.preventDefault();post({type:'cancel'});}
+    else if(editing>=0){event.preventDefault();post({type:'cancelEdit'});}
+  }else if((event.ctrlKey||event.metaKey)&&!event.shiftKey&&!event.altKey&&event.key.toLowerCase()==='n'){
+    event.preventDefault();if(!busy){showNotice('');post({type:'clear'});}
+  }
+});
 applyChatView(view);
 // Working status under the conversation (like "Writing · 52 tok/s · 12s"), driven by the app while a reply is in progress.
 const activity=document.getElementById('activity');
@@ -107,7 +197,7 @@ function setActivity(state){
   activity.querySelector('.activity-detail').textContent=state.detail?String(state.detail):'';
   activity.querySelector('.activity-time').textContent=state.elapsed?String(state.elapsed):'';
   activity.dataset.phase=String(state.phase||'thinking');
-  activity.hidden=false;keepActivityLast();messages.scrollTop=messages.scrollHeight;
+  const follow=nearBottom();activity.hidden=false;keepActivityLast();if(follow)messages.scrollTop=messages.scrollHeight;
 }
 function keepActivityLast(){const a=document.getElementById('activity');if(a&&!a.hidden&&messages.lastElementChild!==a)messages.append(a);}
 
@@ -132,3 +222,31 @@ function setAttachments(list){
   box.hidden=pending.length===0;
 }
 document.getElementById('attach').addEventListener('click',()=>post({type:'attach'}));
+
+// Drag and drop or paste files and screenshots. The app checks type and size again; up to 10 files, 20 MB each.
+const maxFile=20000000;
+function sendFiles(list){
+  const files=Array.from(list||[]);if(!files.length)return;
+  let room=10-pending.length;const problems=[];
+  for(const f of files){
+    if(room<=0){problems.push('Up to 10 files can be attached to one message.');break;}
+    if(f.size>maxFile){problems.push(f.name+' is larger than 20 MB.');continue;}
+    room--;
+    let name=f.name||'pasted file';
+    if(/^image\.(png|jpe?g|gif|webp)$/i.test(name)){const d=new Date(),pad=n=>String(n).padStart(2,'0');name='Screenshot '+d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+pad(d.getMinutes())+pad(d.getSeconds())+name.slice(name.lastIndexOf('.'));}
+    const reader=new FileReader();
+    reader.onload=()=>{const url=String(reader.result),comma=url.indexOf(',');post({type:'dropFile',name:name,data:comma>=0?url.slice(comma+1):''});};
+    reader.onerror=()=>showNotice(name+" couldn't be read.");
+    reader.readAsDataURL(f);
+  }
+  if(problems.length)showNotice(problems.join('\n'));
+}
+const hasFiles=e=>e.dataTransfer&&Array.from(e.dataTransfer.types||[]).includes('Files');
+document.addEventListener('dragover',e=>{if(!hasFiles(e))return;e.preventDefault();e.dataTransfer.dropEffect='copy';document.body.classList.add('dropping');});
+document.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('dropping');});
+document.addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('dropping');if(hasFiles(e))sendFiles(e.dataTransfer.files);});
+promptBox.addEventListener('paste',e=>{
+  const data=e.clipboardData;if(!data||!data.files||!data.files.length)return;
+  if(data.getData('text/plain'))return; // pasting text (even from Office, which adds a picture of it) stays text
+  e.preventDefault();sendFiles(data.files);
+});

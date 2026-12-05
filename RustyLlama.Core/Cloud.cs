@@ -116,10 +116,30 @@ public sealed record ChatAttachment(string Name, string MediaType, byte[] Data)
         var info = new FileInfo(path);
         if (!info.Exists) throw new FileNotFoundException("The file no longer exists.", path);
         if (info.Length > MaxBytes) throw new IOException(info.Name + " is larger than 20 MB.");
-        var ext = info.Extension;
-        if (Types.TryGetValue(ext, out var type)) return new(info.Name, type, File.ReadAllBytes(path));
-        if (TextExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase)) return new(info.Name, "text/plain", File.ReadAllBytes(path));
-        throw new NotSupportedException(info.Name + " isn't a supported file. Attach images (PNG, JPEG, GIF, WebP), PDFs or text and code files.");
+        var type = TypeFor(info.Name);
+        return new(info.Name, type, File.ReadAllBytes(path));
+    }
+    /// <summary>A file dropped or pasted into the chat page. Same types and size limit as picked files; the name is reduced to a safe file name.</summary>
+    public static ChatAttachment FromBytes(string name, byte[] data)
+    {
+        name = SafeName(name);
+        if (data.LongLength > MaxBytes) throw new IOException(name + " is larger than 20 MB.");
+        if (data.Length == 0) throw new IOException(name + " is empty.");
+        return new(name, TypeFor(name), data);
+    }
+    private static string TypeFor(string name)
+    {
+        var ext = Path.GetExtension(name);
+        if (Types.TryGetValue(ext, out var type)) return type;
+        if (TextExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase)) return "text/plain";
+        throw new NotSupportedException(name + " isn't a supported file. Attach images (PNG, JPEG, GIF, WebP), PDFs or text and code files.");
+    }
+    public static string SafeName(string? name)
+    {
+        var file = Path.GetFileName((name ?? "").Replace('/', '\\'));
+        file = new string(file.Where(c => !char.IsControl(c) && Array.IndexOf(Path.GetInvalidFileNameChars(), c) < 0).ToArray()).Trim().TrimEnd('.');
+        if (file.Length > 120) file = file[..80] + Path.GetExtension(file)[..Math.Min(20, Path.GetExtension(file).Length)];
+        return file.Length == 0 ? "file" : file;
     }
 }
 
@@ -127,9 +147,47 @@ public sealed record ChatTurn(string Role, string Content, IReadOnlyList<ChatAtt
 /// <summary>Token use, estimated token cost, and how many web searches the provider ran (billed separately per search).</summary>
 public sealed record ChatUsage(long InputTokens, long OutputTokens, decimal? Cost, int WebSearches = 0);
 public sealed record WebSource(string Title, string Url);
-public sealed record ChatReply(string Text, ChatUsage? Usage, string? Note = null, IReadOnlyList<WebSource>? Sources = null);
+/// <summary>A finished reply. Truncated is true when the model stopped at its reply length limit, so the chat can offer Continue.</summary>
+public sealed record ChatReply(string Text, ChatUsage? Usage, string? Note = null, IReadOnlyList<WebSource>? Sources = null, bool Truncated = false);
 /// <summary>Per-request options. Status receives short phase updates such as "Searching the web".</summary>
-public sealed record ChatOptions(bool WebSearch = false, IProgress<string>? Status = null);
+/// <summary>Per-request options. Status receives short phase updates such as "Searching the web".
+/// MaxTokens and Temperature come from the user's reply settings for the chosen model; null means the backend's default.</summary>
+public sealed record ChatOptions(bool WebSearch = false, IProgress<string>? Status = null, int? MaxTokens = null, double? Temperature = null);
+
+/// <summary>Reply length and temperature the user chose for one chat model (Settings > Replies). 0 / null mean automatic.</summary>
+public sealed class ReplySettings
+{
+    public int MaxTokens { get; set; }
+    public double? Temperature { get; set; }
+}
+public static class ReplyLimits
+{
+    public const string LengthNote = "The reply reached its length limit. Press Continue to keep going, or raise Reply length in Settings.";
+    public static readonly int[] Lengths = [0, 512, 1024, 2048, 4096, 8192, 16384];
+    public static readonly double?[] Temperatures = [null, 0.0, 0.3, 0.7, 1.0];
+    public const double DefaultTemperature = 0.3;
+    /// <summary>Tokens a local model may write: the user's choice, otherwise a quarter of its context (128–2048), never more than the context leaves room for.</summary>
+    public static int Local(int context, int? requested)
+    {
+        int room = Math.Max(128, context - 256);
+        return requested is > 0 ? Math.Clamp(requested.Value, 128, room) : Math.Clamp(context / 4, 128, Math.Min(2048, room));
+    }
+    public static double LocalTemperature(double? requested) => requested is double t && double.IsFinite(t) ? Math.Clamp(t, 0, 2) : DefaultTemperature;
+}
+
+/// <summary>Passes streamed text to the UI at most every interval, so long replies don't copy and re-render the whole text for every token.</summary>
+public sealed class StreamReporter(IProgress<string> progress, int intervalMs = 75)
+{
+    private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+    private long last = long.MinValue / 2;
+    public void Update(StringBuilder text)
+    {
+        if (clock.ElapsedMilliseconds - last < intervalMs) return;
+        last = clock.ElapsedMilliseconds; progress.Report(text.ToString());
+    }
+    /// <summary>Always reports the final text.</summary>
+    public void Flush(StringBuilder text) { if (text.Length > 0) progress.Report(text.ToString()); }
+}
 
 /// <summary>One way of chatting: the local model, Claude or OpenAI.</summary>
 public interface IChatBackend
@@ -155,7 +213,8 @@ public sealed class LocalChatBackend(ModelServer server) : IChatBackend
         if (turns.Any(t => t.Attachments?.Any(a => !a.IsText) == true)) throw new NotSupportedException("Local models can read attached text and code files only. Choose a cloud model in the chat model picker for images and PDFs.");
         var messages = new List<ChatMessage> { new("system", system) };
         messages.AddRange(turns.Select(t => new ChatMessage(t.Role, ChatText.WithTextAttachments(t))));
-        return new ChatReply(await server.ChatStreamAsync(messages, progress, token).ConfigureAwait(false), null);
+        var reply = await server.ReplyAsync(messages, progress, options.MaxTokens, options.Temperature, token).ConfigureAwait(false);
+        return new ChatReply(reply.Text, null, reply.Truncated ? ReplyLimits.LengthNote : null, Truncated: reply.Truncated);
     }
 }
 

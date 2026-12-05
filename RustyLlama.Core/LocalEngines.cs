@@ -199,13 +199,13 @@ public sealed class ExternalChatBackend(LocalEngineProfile profile, Action<Token
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(TimeSpan.FromMinutes(5));
         using var client = new LocalEngineClient(handler);
         if (profile.Engine != LocalEngineKind.Ollama)
-            return await OpenAIEngineChat.StreamAsync(client, profile, system, turns, progress, telemetry, measured, timeout.Token).ConfigureAwait(false);
+            return await OpenAIEngineChat.StreamAsync(client, profile, system, turns, options, progress, telemetry, measured, timeout.Token).ConfigureAwait(false);
         await client.VerifyLocalModelAsync(profile, timeout.Token).ConfigureAwait(false);
         var messages = new List<object> { new { role = "system", content = system } };
         messages.AddRange(turns.Select(t => (object)new { role = t.Role, content = ChatText.WithTextAttachments(t) }));
         var clock = Stopwatch.StartNew(); double? first = null; int? count = null; double? speed = null; long input = 0;
-        using var response = await client.SendAsync(profile, HttpMethod.Post, "api/chat", new { model = profile.Model, stream = true, messages, options = new { num_ctx = profile.Context, num_predict = 1024, temperature = 0.3 } }, timeout.Token).ConfigureAwait(false);
-        var output = new StringBuilder(); bool done = false; long reportAt = 0;
+        using var response = await client.SendAsync(profile, HttpMethod.Post, "api/chat", new { model = profile.Model, stream = true, messages, options = new { num_ctx = profile.Context, num_predict = ReplyLimits.Local(profile.Context, options.MaxTokens), temperature = ReplyLimits.LocalTemperature(options.Temperature) } }, timeout.Token).ConfigureAwait(false);
+        var output = new StringBuilder(); bool done = false, truncated = false; long reportAt = 0;
         telemetry?.Invoke(new("Generating"));
         try
         {
@@ -223,6 +223,7 @@ public sealed class ExternalChatBackend(LocalEngineProfile profile, Action<Token
                 if (root.TryGetProperty("done", out var finished) && finished.ValueKind == JsonValueKind.True)
                 {
                     done = true;
+                    truncated = root.TryGetProperty("done_reason", out var reason) && reason.ValueKind == JsonValueKind.String && reason.GetString() == "length";
                     if (root.TryGetProperty("eval_count", out var n) && n.TryGetInt32(out var tokens) && tokens > 0) count = tokens;
                     if (count is int c && root.TryGetProperty("eval_duration", out var d) && d.TryGetDouble(out var duration) && double.IsFinite(duration) && duration > 0) { var rate = c * 1e9 / duration; if (double.IsFinite(rate) && rate > 0) speed = rate; }
                     if (root.TryGetProperty("prompt_eval_count", out var p)) p.TryGetInt64(out input);
@@ -236,7 +237,7 @@ public sealed class ExternalChatBackend(LocalEngineProfile profile, Action<Token
             try { using var probe = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token); probe.CancelAfter(TimeSpan.FromSeconds(2)); compute = await client.ComputeAsync(profile, probe.Token).ConfigureAwait(false); }
             catch (Exception ex) when (ex is IOException or HttpRequestException or JsonException or OperationCanceledException) { }
             measured?.Invoke(new(count, speed, elapsed, first, compute));
-            return new(output.ToString(), count is int total ? new(input, total, null) : null, compute);
+            return new(output.ToString(), count is int total ? new(input, total, null) : null, truncated ? ReplyLimits.LengthNote : compute, Truncated: truncated);
         }
         finally { telemetry?.Invoke(new("Idle", LastRate: speed, LastTokens: count ?? 0)); }
     }

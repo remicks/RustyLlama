@@ -35,6 +35,15 @@ internal static class CloudTests
               CloudCatalog.Claude[1].Cost(1_000_000, 100_000) == 3.00m && CloudCatalog.Find("openai:o3")?.Id == "o3",
               "Cloud model list: current Claude models, OpenAI chat models only, and cost estimates");
 
+        // Dropped or pasted files: same type and size rules as picked files, and only a plain file name is kept.
+        var dropped = ChatAttachment.FromBytes(@"..\..\evil\notes.md", Encoding.UTF8.GetBytes("hi"));
+        bool refusedExe = false, refusedBig = false, refusedEmpty = false;
+        try { ChatAttachment.FromBytes("tool.exe", [1]); } catch (NotSupportedException) { refusedExe = true; }
+        try { ChatAttachment.FromBytes("big.png", new byte[ChatAttachment.MaxBytes + 1]); } catch (IOException) { refusedBig = true; }
+        try { ChatAttachment.FromBytes("empty.txt", []); } catch (IOException) { refusedEmpty = true; }
+        check(dropped.Name == "notes.md" && dropped.IsText && ChatAttachment.FromBytes("Screenshot 2026-12-04.png", [0x89]).IsImage && refusedExe && refusedBig && refusedEmpty &&
+              ChatAttachment.SafeName("a\u0001b<>.txt") == "ab.txt" && ChatAttachment.SafeName("...") == "file",
+              "Dropped and pasted files keep the attachment rules and a safe file name");
         // Attachments.
         var png = Path.Combine(root, "pic.png"); File.WriteAllBytes(png, [0x89, 0x50, 0x4E, 0x47]);
         var code = Path.Combine(root, "main.cs"); File.WriteAllText(code, "class A {}");

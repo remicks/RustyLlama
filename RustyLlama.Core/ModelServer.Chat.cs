@@ -7,16 +7,22 @@ namespace RustyLlama;
 public sealed partial class ModelServer
 {
     public PerformanceHistory Performance { get; } = new();
-    public Task<string> ChatAsync(IReadOnlyList<ChatMessage> messages, CancellationToken token) => GenerateAsync(messages, null, false, token);
-    public Task<string> ChatStreamAsync(IReadOnlyList<ChatMessage> messages, IProgress<string>? progress, CancellationToken token) => GenerateAsync(messages, progress, true, token);
-    private async Task<string> GenerateAsync(IReadOnlyList<ChatMessage> messages, IProgress<string>? progress, bool streaming, CancellationToken token)
+    /// <summary>When the managed model last finished a request (for unloading it after a quiet period).</summary>
+    public DateTime LastUsedUtc { get; private set; } = DateTime.UtcNow;
+    public sealed record Reply(string Text, bool Truncated);
+    public async Task<string> ChatAsync(IReadOnlyList<ChatMessage> messages, CancellationToken token) => (await GenerateAsync(messages, null, false, null, null, token).ConfigureAwait(false)).Text;
+    public async Task<string> ChatStreamAsync(IReadOnlyList<ChatMessage> messages, IProgress<string>? progress, CancellationToken token) => (await GenerateAsync(messages, progress, true, null, null, token).ConfigureAwait(false)).Text;
+    /// <summary>Streams a reply with the user's reply length and temperature, and says whether it stopped at the length limit.</summary>
+    public Task<Reply> ReplyAsync(IReadOnlyList<ChatMessage> messages, IProgress<string>? progress, int? maxTokens, double? temperature, CancellationToken token) =>
+        GenerateAsync(messages, progress, true, maxTokens, temperature, token);
+    private async Task<Reply> GenerateAsync(IReadOnlyList<ChatMessage> messages, IProgress<string>? progress, bool streaming, int? maxTokens, double? temperature, CancellationToken token)
     {
         if (GamingMode) throw new InvalidOperationException("Turn off Gaming mode before using a model.");
         if (!IsReady) throw new InvalidOperationException("Start a model before sending a message.");
-        var owner = process; var profile = ActiveProfile!; var compute = Compute;
+        var owner = process; var profile = ActiveProfile!; var compute = Compute; LastUsedUtc = DateTime.UtcNow;
         var clock = Stopwatch.StartNew();
         double? first = null, rate = null; int? tokens = null;
-        string outcome = "Failed"; bool sampled = false;
+        string outcome = "Failed"; bool sampled = false, truncated = false;
         var output = new StringBuilder();
         void Timing(JsonElement root)
         {
@@ -43,7 +49,7 @@ public sealed partial class ModelServer
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
             var body = new Dictionary<string, object> {
                 ["messages"] = messages.Select(m => new { role = m.Role, content = m.Content }),
-                ["max_tokens"] = Math.Clamp(profile.Context / 4, 128, 2048), ["temperature"] = 0.3, ["stream"] = streaming
+                ["max_tokens"] = ReplyLimits.Local(profile.Context, maxTokens), ["temperature"] = ReplyLimits.LocalTemperature(temperature), ["stream"] = streaming
             };
             if (streaming) { body["stream_options"] = new { include_usage = true }; body["timings_per_token"] = true; }
             request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
@@ -63,7 +69,7 @@ public sealed partial class ModelServer
                     foreach (var choice in choices.EnumerateArray())
                     {
                         if (choice.ValueKind != JsonValueKind.Object) throw new JsonException("Invalid stream choice.");
-                        if (choice.TryGetProperty("finish_reason", out var finish) && finish.ValueKind == JsonValueKind.String) finished = true;
+                        if (choice.TryGetProperty("finish_reason", out var finish) && finish.ValueKind == JsonValueKind.String) { finished = true; truncated |= finish.GetString() == "length"; }
                         if (choice.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object && delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String) Append(content.GetString());
                     }
                     if (output.Length > 0 && clock.ElapsedMilliseconds - reportedAt >= 75) { progress?.Report(output.ToString()); reportedAt = clock.ElapsedMilliseconds; }
@@ -83,11 +89,12 @@ public sealed partial class ModelServer
             { rate = (tokens.Value - 1) * 1000d / (clock.Elapsed.TotalMilliseconds - ms); sampled = true; }
             if (ReferenceEquals(process, owner) && IsReady && tokens is int n && rate is double r && !sampled && telemetry.Complete(n, r)) TelemetryChanged?.Invoke();
             progress?.Report(output.ToString()); outcome = "Completed";
-            return output.ToString();
+            return new Reply(output.ToString(), truncated);
         }
         catch (OperationCanceledException) { outcome = token.IsCancellationRequested ? "Cancelled" : "Timed out"; throw; }
         finally
         {
+            LastUsedUtc = DateTime.UtcNow;
             long? memory = null;
             try { if (ReferenceEquals(process, owner) && owner is { HasExited: false }) { owner.Refresh(); memory = owner.WorkingSet64; } } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
             Performance.Add(new(DateTimeOffset.UtcNow, profile.Name, profile.Runtime, compute, profile.Context, outcome,

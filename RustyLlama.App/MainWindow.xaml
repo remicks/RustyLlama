@@ -190,7 +190,9 @@
       <CheckBox x:Name="ConfirmExitSwitch" Content="Confirm exit while a model is running" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <CheckBox x:Name="NotificationsSwitch" Content="Show ready/error tray notifications while hidden" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <CheckBox x:Name="WindowSizeSwitch" Content="Remember the main window size" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
-      <CheckBox x:Name="UpdateCheckSwitch" Content="Check GitHub for RustyLlama updates once a day" Style="{StaticResource SettingSwitch}" Margin="0,0,0,24"/>
+      <CheckBox x:Name="UpdateCheckSwitch" Content="Check GitHub for RustyLlama updates once a day" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+      <TextBlock Text="Unload the local model when it's idle"/><ComboBox x:Name="IdleUnloadPicker"/>
+      <TextBlock Text="Frees graphics memory after the chosen quiet time. Your next chat message starts the model again. Requests from other apps count as use while the runtime reports its activity." Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,24"/>
       <TextBlock Text="Sidebar mode" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
       <TextBlock Text="Dock RustyLlama to a screen edge as a narrow, always-on-top panel. Use Sidebar mode at the top of the window, or the tray menu." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
       <TextBlock Text="Edge"/><ComboBox x:Name="SidebarEdgePicker"/>
@@ -199,6 +201,13 @@
       <CheckBox x:Name="SidebarReserveSwitch" Content="Reserve desktop space while visible (maximized apps leave room)" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <StackPanel Orientation="Horizontal" Margin="0,0,0,6"><Button Content="Apply sidebar settings" Click="ApplySidebarClick"/></StackPanel>
       <TextBlock x:Name="SidebarStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,24"/>
+      <TextBlock Text="Replies" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
+      <TextBlock Text="Reply length and temperature for each chat model. Automatic gives a local model a quarter of its context (up to 2,048 tokens) and a cloud model its provider's maximum. Temperature applies to local models: lower is more focused, higher more varied." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+      <TextBlock Text="Model"/><ComboBox x:Name="ReplyModelPicker" SelectionChanged="ReplyModelChanged"/>
+      <TextBlock Text="Reply length" Margin="0,8,0,0"/><ComboBox x:Name="ReplyLengthPicker"/>
+      <TextBlock Text="Temperature (local models)" Margin="0,8,0,0"/><ComboBox x:Name="ReplyTemperaturePicker"/>
+      <StackPanel Orientation="Horizontal" Margin="0,8,0,6"><Button Content="Apply reply settings" Click="ApplyReplySettingsClick"/></StackPanel>
+      <TextBlock x:Name="ReplyStatus" Foreground="{DynamicResource AccentTextBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,24"/>
       <TextBlock Text="Cloud models and saved chats" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
       <TextBlock Text="Connect Claude or OpenAI with your own API key on Add models. Saved chats stay on this PC." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
       <Button Content="Connect a cloud model…" Click="ConnectCloudClick" HorizontalAlignment="Left" Margin="0,0,0,12"/>
@@ -283,7 +292,7 @@
          <TextBlock Text="☁ Claude (Anthropic)" FontWeight="SemiBold" FontSize="15"/>
          <TextBlock Text="Adds Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5. Supports images, PDFs and web search. Create a key in the Anthropic Console; it starts with sk-ant-." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,10"/>
          <DockPanel Margin="0,0,0,4"><Button Content="Remove" Click="RemoveAnthropicKeyClick" DockPanel.Dock="Right" Margin="8,0,0,0"/><Button Content="Save key" Click="SaveAnthropicKeyClick" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource PrimaryButton}"/><PasswordBox x:Name="AnthropicKeyBox" ToolTip="Starts with sk-ant-"/></DockPanel>
-         <DockPanel><Button Content="Copy console link" Click="CopyAnthropicConsoleClick" DockPanel.Dock="Right" Style="{StaticResource QuietButton}" Margin="0"/><TextBlock x:Name="AnthropicKeyStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/></DockPanel>
+         <DockPanel><Button Content="Copy console link" Click="CopyAnthropicConsoleClick" DockPanel.Dock="Right" Style="{StaticResource QuietButton}" Margin="0"/><Button Content="Test key" Click="TestAnthropicKeyClick" DockPanel.Dock="Right" Style="{StaticResource QuietButton}" ToolTip="Ask Anthropic whether the saved key works. Free; sends no messages."/><TextBlock x:Name="AnthropicKeyStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/></DockPanel>
         </StackPanel>
        </Border>
        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,14">
@@ -291,7 +300,7 @@
          <TextBlock Text="☁ OpenAI" FontWeight="SemiBold" FontSize="15"/>
          <TextBlock Text="Adds the GPT chat models your key can use (Refresh model list asks OpenAI). Supports images, PDFs and web search. Create a key on the OpenAI platform; it starts with sk-." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,10"/>
          <DockPanel Margin="0,0,0,4"><Button Content="Remove" Click="RemoveOpenAIKeyClick" DockPanel.Dock="Right" Margin="8,0,0,0"/><Button Content="Save key" Click="SaveOpenAIKeyClick" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource PrimaryButton}"/><PasswordBox x:Name="OpenAIKeyBox" ToolTip="Starts with sk-"/></DockPanel>
-         <DockPanel><Button Content="Copy console link" Click="CopyOpenAIConsoleClick" DockPanel.Dock="Right" Style="{StaticResource QuietButton}" Margin="0"/><Button Content="Refresh model list" Click="RefreshOpenAIModelsClick" DockPanel.Dock="Right" Style="{StaticResource QuietButton}"/><TextBlock x:Name="OpenAIKeyStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/></DockPanel>
+         <DockPanel><Button Content="Copy console link" Click="CopyOpenAIConsoleClick" DockPanel.Dock="Right" Style="{StaticResource QuietButton}" Margin="0"/><Button Content="Test key" Click="TestOpenAIKeyClick" DockPanel.Dock="Right" Style="{StaticResource QuietButton}" ToolTip="Ask OpenAI whether the saved key works. Free; sends no messages."/><Button Content="Refresh model list" Click="RefreshOpenAIModelsClick" DockPanel.Dock="Right" Style="{StaticResource QuietButton}"/><TextBlock x:Name="OpenAIKeyStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/></DockPanel>
         </StackPanel>
        </Border>
        <TextBlock x:Name="CloudModelsAvailable" TextWrapping="Wrap" Margin="0,0,0,8"/>
@@ -381,7 +390,7 @@
     </ScrollViewer>
     <Grid x:Name="LogsPage" Visibility="Collapsed">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-     <TextBlock Text="Latest server output · API keys are redacted · last 600 lines" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,12"/>
+     <DockPanel Margin="0,0,0,12"><Button Content="Copy diagnostics" Click="CopyDiagnosticsClick" DockPanel.Dock="Right" ToolTip="Copy app version, Windows, runtime, GPU and recent errors for a bug report. Keys, chats and your user name are left out."/><TextBlock x:Name="DiagnosticsStatus" DockPanel.Dock="Right" Foreground="{DynamicResource AccentTextBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="Latest server output · API keys are redacted · last 600 lines" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/></DockPanel>
      <TextBox x:Name="LogsText" Grid.Row="1" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
     </Grid>
     <ScrollViewer x:Name="PerformancePage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">

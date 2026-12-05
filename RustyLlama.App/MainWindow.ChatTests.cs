@@ -40,8 +40,13 @@ public partial class MainWindow
             await Wait(() => Js("activity.hidden"), "working status hidden after the reply");
             await ScriptAsync("restoreMessages", new[] { new { role = "assistant", content = "```html\n<img src=x onerror=alert(1)>\n```\n<script>alert(2)</script>" } });
             if (!await Js("document.querySelectorAll('#messages .bubble img,#messages script').length===0 && document.querySelectorAll('#messages .avatar img').length===1 && document.querySelector('code').textContent.includes('<img') && document.querySelector('.code-bar button').textContent==='Copy code'")) throw new InvalidOperationException("Code rendering is not inert or copy controls are missing.");
+            // Formatted replies are built from DOM nodes only: headings, emphasis, inline code, links as text, lists, tables, quotes; never raw HTML.
+            await ScriptAsync("restoreMessages", new[] { new { role = "assistant", content = "# Title\n**bold** _it_ `code` [site](https://example.test)\n\n- one\n- two\n  - nested\n\n1. first\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n> quoted\n\n---\n**<img src=x onerror=alert(1)>** learn C#" } });
+            if (!await Js("(()=>{const b=document.querySelector('.assistant .bubble');return b.querySelector('h3').textContent==='Title'&&b.querySelector('strong').textContent==='bold'&&b.querySelector('em').textContent==='it'&&b.querySelector('code.inline').textContent==='code'&&b.querySelector('.link').textContent==='site (https://example.test)'&&b.querySelectorAll('ul li').length===3&&b.querySelector('ol li').textContent==='first'&&b.querySelectorAll('td').length===2&&b.querySelector('blockquote').textContent==='quoted'&&!!b.querySelector('hr')&&!b.querySelector('a,img,script')&&b.textContent.includes('learn C#')})()"))
+                throw new InvalidOperationException("A formatted reply did not render safely.");
+            await SaveChatSnapshotAsync("chat-markdown.png");
             await RestoreChatAsync();
-            if (!await Js("document.querySelectorAll('.message').length===2 && document.querySelectorAll('.message .actions .action').length===5 && document.querySelector('.message.user time').textContent.length>0"))
+            if (!await Js("document.querySelectorAll('.message').length===2 && document.querySelectorAll('.message .actions .action').length===7 && document.querySelector('.message.user time').textContent.length>0"))
                 throw new InvalidOperationException("Messages are missing copy buttons or times.");
             foreach (var (key, _) in ChatStyles)
             {
@@ -56,6 +61,63 @@ public partial class MainWindow
             Clipboard.Clear();
             await web!.CoreWebView2.ExecuteScriptAsync("document.querySelector('.message.assistant .action').click()");
             await Wait(() => Task.FromResult(Clipboard.ContainsText() && Clipboard.GetText() == "Simulated streamed response."), "per-message copy");
+            // Regenerate answers the last message again in place of its reply.
+            int perf = app.Server.Performance.Entries.Count;
+            await web!.CoreWebView2.ExecuteScriptAsync("[...document.querySelectorAll('.message.assistant .action')].find(b=>b.textContent==='Regenerate').click()");
+            await Wait(() => Task.FromResult(!chatBusy && app.Server.Performance.Entries.Count == perf + 1 && history.Count == 2 && history[1].Content == "Simulated streamed response."), "regenerate");
+            // Edit: the message goes back to the composer; Esc keeps the chat; sending replaces it and the replies after it.
+            await web!.CoreWebView2.ExecuteScriptAsync("[...document.querySelectorAll('.message.user .action')].find(b=>b.textContent==='Edit').click()");
+            await Wait(() => Js("document.body.classList.contains('editing-mode') && promptBox.value==='background stream' && document.querySelector('.message.user').classList.contains('editing')"), "edit mode");
+            await SaveChatSnapshotAsync("chat-edit.png");
+            await web!.CoreWebView2.ExecuteScriptAsync("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
+            await Wait(() => Js("!document.body.classList.contains('editing-mode') && !document.querySelector('.message.editing')"), "Esc leaves edit mode");
+            if (editIndex is not null || history.Count != 2) throw new InvalidOperationException("Leaving edit mode changed the chat.");
+            await web!.CoreWebView2.ExecuteScriptAsync("[...document.querySelectorAll('.message.user .action')].find(b=>b.textContent==='Edit').click()");
+            await Wait(() => Task.FromResult(editIndex == 0), "edit again");
+            perf = app.Server.Performance.Entries.Count;
+            await web!.CoreWebView2.ExecuteScriptAsync("promptBox.value='edited question';promptBox.dispatchEvent(new Event('input'));send.click();");
+            await Wait(() => Task.FromResult(!chatBusy && app.Server.Performance.Entries.Count == perf + 1 && history.Count == 2 && history[0].Content == "edited question" && editIndex is null), "edit and resend");
+            // Continue appears on a reply cut at its length limit and asks the model to carry on.
+            Meta(history[^1]).Truncated = true; await RestoreChatAsync();
+            perf = app.Server.Performance.Entries.Count;
+            await web!.CoreWebView2.ExecuteScriptAsync("[...document.querySelectorAll('.message.assistant .action')].find(b=>b.textContent==='Continue').click()");
+            await Wait(() => Task.FromResult(!chatBusy && app.Server.Performance.Entries.Count == perf + 1 && history.Count == 4 && history[2].Content == ContinuePrompt), "continue a cut-off reply");
+            // Drop a file and paste a screenshot: same rules as the 📎 picker; a pasted image gets a dated name.
+            await web!.CoreWebView2.ExecuteScriptAsync("(()=>{const drop=new DataTransfer();drop.items.add(new File(['dropped text'],'dropped.md',{type:'text/markdown'}));document.dispatchEvent(new DragEvent('drop',{dataTransfer:drop,bubbles:true,cancelable:true}));" +
+                "const paste=new DataTransfer();paste.items.add(new File([new Uint8Array([137,80,78,71])],'image.png',{type:'image/png'}));promptBox.dispatchEvent(new ClipboardEvent('paste',{clipboardData:paste,bubbles:true,cancelable:true}));})()");
+            await Wait(() => Task.FromResult(pendingAttachments.Any(a => a.Name == "dropped.md" && a.Text == "dropped text") && pendingAttachments.Any(a => a.IsImage && a.Name.StartsWith("Screenshot ", StringComparison.Ordinal))), "drop and paste files");
+            await Wait(() => Js("document.querySelectorAll('#attachments .file').length===2"), "dropped file chips");
+            pendingAttachments.Clear(); await SendAttachmentsAsync(); await ScriptAsync("showNotice", "");
+            // Unload when idle: the model stops after the quiet time, the chat stays usable, and the next message starts it again.
+            if (IdleExpired(0, DateTime.UtcNow.AddHours(-5), DateTime.UtcNow) || !IdleExpired(5, DateTime.UtcNow.AddMinutes(-6), DateTime.UtcNow) || IdleExpired(5, DateTime.UtcNow.AddMinutes(-4), DateTime.UtcNow))
+                throw new InvalidOperationException("Idle timing is wrong.");
+            var running = app.Server.ActiveProfile!; app.Settings.Profiles.Add(running); app.Settings.UnloadIdleMinutes = 5;
+            await UnloadIfIdleAsync(DateTime.UtcNow.AddMinutes(1));
+            if (!app.Server.IsReady) throw new InvalidOperationException("The model was unloaded before its quiet time.");
+            await UnloadIfIdleAsync(DateTime.UtcNow.AddMinutes(6));
+            if (app.Server.IsReady || !ChatAvailable || !DetailText.Text.StartsWith("Unloaded while idle", StringComparison.Ordinal)) throw new InvalidOperationException("Idle unload failed: " + DetailText.Text);
+            await Wait(() => Js("ready && !busy"), "chat stays ready after an idle unload");
+            perf = app.Server.Performance.Entries.Count;
+            await web!.CoreWebView2.ExecuteScriptAsync("promptBox.value='wake up';promptBox.dispatchEvent(new Event('input'));send.click();");
+            await Wait(() => Task.FromResult(!chatBusy && app.Server.IsReady && app.Server.Performance.Entries.Count == perf + 1 && history[^2].Content == "wake up" && history[^1].Content == "Simulated streamed response."), "the next message starts an idle-unloaded model");
+            // Reply settings per model: saved for the chosen model and used by the chat.
+            await NavigateAsync("Settings");
+            if ((ReplyModelPicker.SelectedItem as ChatModelChoice)?.Key != "profile:" + running.Id || ReplyLengthPicker.SelectedIndex != 0 || !ReplyTemperaturePicker.IsEnabled)
+                throw new InvalidOperationException("Reply settings did not open on the chat model.");
+            ReplyLengthPicker.SelectedIndex = 1; ReplyTemperaturePicker.SelectedIndex = 3; ApplyReplySettingsClick(this, new RoutedEventArgs());
+            IdleUnloadPicker.SelectedIndex = 2; ReplyStatus.BringIntoView(); UpdateLayout(); await Task.Delay(50); SaveUiSnapshot("settings-replies.png"); IdleUnloadPicker.SelectedIndex = 0;
+            if (CurrentReplySettings is not { MaxTokens: 512, Temperature: 0.7 } || app.Store.Load().Replies?.GetValueOrDefault("profile:" + running.Id)?.MaxTokens != 512)
+                throw new InvalidOperationException("Reply settings were not saved.");
+            ReplyLengthPicker.SelectedIndex = 0; ReplyTemperaturePicker.SelectedIndex = 0; ApplyReplySettingsClick(this, new RoutedEventArgs());
+            if (app.Settings.Replies is not { Count: 0 }) throw new InvalidOperationException("Resetting reply settings left an entry.");
+            app.Settings.Profiles.Remove(running); app.Settings.UnloadIdleMinutes = 0;
+            // Diagnostics: useful facts, nothing personal.
+            var diagnostics = BuildDiagnostics();
+            if (!diagnostics.StartsWith("RustyLlama diagnostics", StringComparison.Ordinal) || !diagnostics.Contains(UpdateService.Current.ToString()) || !diagnostics.Contains("Simulated UI test") ||
+                diagnostics.Contains(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Diagnostics are incomplete or not redacted.");
+            await NavigateAsync("Logs"); SaveUiSnapshot("logs-diagnostics.png");
+            await NavigateAsync("Chat");
             // v0.2.0 chat: model picker with cloud models once a key exists (a fake key; nothing is sent to any cloud API here).
             RefreshChatModels();
             if (ChatModelPicker.Items.Count != 4 || CloudSelected || ((ChatModelChoice)ChatModelPicker.Items[0]).Label != "ON THIS PC" || !((ChatModelChoice)ChatModelPicker.Items[0]).IsHeader) throw new InvalidOperationException("Without keys the picker should offer On this PC, the local model, a Cloud header and Connect a cloud model.");
@@ -126,7 +188,9 @@ public partial class MainWindow
             CloudKeys.Set(CloudProvider.OpenAI, "sk-proj-UITESTUITESTUITESTUITEST"); RefreshChatModels(); SelectChatModel("openai:gpt-5.4-mini");
             if (!WebSearchToggle.IsEnabled) throw new InvalidOperationException("Web search toggle should be available for a cloud model.");
             SelectChatModel("local"); CloudKeys.Remove(CloudProvider.OpenAI); RefreshChatModels();
-            activeProjectId = null; await NewChatAsync();
+            activeProjectId = null;
+            await web!.CoreWebView2.ExecuteScriptAsync("document.dispatchEvent(new KeyboardEvent('keydown',{key:'n',ctrlKey:true,bubbles:true,cancelable:true}))");
+            await Wait(() => Task.FromResult(history.Count == 0 && !chatBusy), "Ctrl+N starts a new chat");
             // Quick chat bar: asks the running model, then hands the exchange to the main chat.
             app.OpenChatBar(); var bar = app.ChatBar!;
             if (!bar.IsVisible) throw new InvalidOperationException("Chat bar did not open.");
@@ -156,7 +220,7 @@ public partial class MainWindow
                 if (keys.Set(78, "Shift+A", () => { }) is null) throw new InvalidOperationException("An unsafe shortcut was accepted.");
             }
             await NavigateAsync("Performance");
-            if (PerformanceRows.Items.Count != 4) throw new InvalidOperationException("Streaming performance records (three main chat replies and the quick chat bar) were not displayed: " + PerformanceRows.Items.Count);
+            if (PerformanceRows.Items.Count != 8) throw new InvalidOperationException("Streaming performance records (seven main chat replies and the quick chat bar) were not displayed: " + PerformanceRows.Items.Count);
             await ToggleGamingModeAsync(false);
             if (!app.Server.GamingMode || app.Server.IsReady || StartButton.IsEnabled || !app.Store.Load().GamingMode) throw new InvalidOperationException("Gaming mode UI/persistence failed.");
             await ToggleGamingModeAsync(false);

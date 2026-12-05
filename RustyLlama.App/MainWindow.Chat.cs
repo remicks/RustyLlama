@@ -16,6 +16,8 @@ public partial class MainWindow
         public List<StoredAttachment>? Stored;
         public string? Model;
         public ChatUsage? Usage;
+        /// <summary>The reply stopped at its length limit (this session only), so the page offers Continue.</summary>
+        public bool Truncated;
     }
     private readonly ConditionalWeakTable<ChatMessage, ChatMeta> chatMeta = new();
     private readonly List<ChatAttachment> pendingAttachments = [];
@@ -82,7 +84,7 @@ public partial class MainWindow
         if (key is null) { problem = "Add your " + model.ProviderName + " API key in Settings > Cloud models to use " + model.Label + "."; return null; }
         return model.Provider == CloudProvider.Anthropic ? new AnthropicChatBackend(key, model) : new OpenAIChatBackend(key, model);
     }
-    internal bool ChatAvailable => CurrentBackend(out _) is not null;
+    internal bool ChatAvailable => CurrentBackend(out _) is not null || CanWakeLocal;
 
     private async void ChatMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
@@ -93,6 +95,7 @@ public partial class MainWindow
             if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String) return;
             var command = type.GetString();
             if (command == "cancel") { generation?.Cancel(); return; }
+            if (await HandleChatActionAsync(command, doc.RootElement)) return;
             if (command == "clear") { if (!chatBusy) { await NewChatAsync(); } return; }
             if (command == "attach") { await PickAttachmentsAsync(); return; }
             if (command == "removeAttachment" && doc.RootElement.TryGetProperty("index", out var idx) && idx.TryGetInt32(out var i) && i >= 0 && i < pendingAttachments.Count)
@@ -148,19 +151,30 @@ public partial class MainWindow
     private Task SendAttachmentsAsync() => ScriptAsync("setAttachments", pendingAttachments.Select(a => new { name = a.Name, kind = a.IsImage ? "image" : a.IsPdf ? "pdf" : "text", size = a.Data.LongLength }).ToArray());
 
     // ---- Sending ---------------------------------------------------------------------------------
-    private async Task SubmitChatAsync(string text)
+    /// <summary>Sends a message. With regenerate, the last user message is answered again in place of the replies after it.</summary>
+    private async Task SubmitChatAsync(string text, bool regenerate = false)
     {
         if (chatBusy) return;
         if (app.ChatBar?.Busy == true) { await ScriptAsync("showNotice", "Finish the quick chat request first."); await ScriptAsync("setBusy", false); return; }
+        if (CanWakeLocal)
+        {
+            chatBusy = true;
+            try { if (!await WakeLocalModelAsync()) { await ScriptAsync("setBusy", false); return; } }
+            finally { chatBusy = false; }
+        }
         var backend = CurrentBackend(out var problem);
         if (backend is null) { await ScriptAsync("showNotice", problem); await ScriptAsync("setBusy", false); return; }
-        var files = pendingAttachments.ToList();
+        int resendIndex = regenerate ? history.FindLastIndex(m => m.Role == "user") : -1;
+        if (regenerate && resendIndex < 0) { await ScriptAsync("setBusy", false); return; }
+        if (regenerate) text = history[resendIndex].Content;
+        var files = regenerate ? Meta(history[resendIndex]).Attachments.ToList() : pendingAttachments.ToList();
         if (text.Length == 0 && files.Count == 0) { await ScriptAsync("setBusy", false); return; }
         if (!backend.SupportsImages && files.Any(f => !f.IsText))
         { await ScriptAsync("showNotice", "The local model can read text and code files only. Remove images/PDFs or pick a cloud model."); await ScriptAsync("setBusy", false); return; }
         // Local models have small context windows; cloud models get a generous history.
         int context = backend.IsCloud ? 400_000 : SelectedExternalModel?.Context ?? app.Server.ActiveProfile?.Context ?? 8192;
-        int output = Math.Clamp(context / 4, 128, 2048);
+        var replySettings = CurrentReplySettings;
+        int output = backend.IsCloud ? 0 : ReplyLimits.Local(context, replySettings.MaxTokens);
         // The system prompt (project files, memory, task preset) shares the local context window with the conversation.
         var system = BuildSystemPrompt(backend);
         int budget = backend.IsCloud ? 600_000 : Math.Clamp((context - output - 256) * 2, 256, 100000) - system.Length;
@@ -173,18 +187,27 @@ public partial class MainWindow
         var session = chatSession;
         var requestCancellation = new CancellationTokenSource(); generation = requestCancellation;
         bool finished = false;
-        if (draftText.Trim() == text) draftText = "";
-        await ScriptAsync("acceptDraft", text);
-        pendingAttachments.Clear(); await SendAttachmentsAsync();
-        history.Add(Stamp(new ChatMessage("user", text), files));
+        if (regenerate) history.RemoveRange(resendIndex + 1, history.Count - resendIndex - 1);
+        else
+        {
+            if (draftText.Trim() == text) draftText = "";
+            await ScriptAsync("acceptDraft", text);
+            pendingAttachments.Clear(); await SendAttachmentsAsync();
+            if (editIndex is int cut && cut >= 0 && cut < history.Count) history.RemoveRange(cut, history.Count - cut);
+            history.Add(Stamp(new ChatMessage("user", text), files));
+        }
+        if (editIndex is not null) { editIndex = null; await ScriptAsync("setEditing", -1); }
         TrimHistory();
         await RestoreChatAsync();
         var started = DateTime.UtcNow; cloudStatus = null;
         var status = new Progress<string>(phase => { if (!finished && session == chatSession) { cloudStatus = phase; if (IsVisible) _ = ScriptAsync("setActivity", DescribeActivity(started, backend)); } });
+        long shownAt = 0; var shown = System.Diagnostics.Stopwatch.StartNew();
         var progress = new Progress<string>(value => {
             if (finished || session != chatSession) return;
             partialResponse = value;
-            if (IsVisible) { _ = ScriptAsync("updateAssistant", value); _ = ScriptAsync("setActivity", DescribeActivity(started, backend)); }
+            if (!IsVisible || shown.ElapsedMilliseconds - shownAt < 60 && shownAt > 0) return; // the final text is always restored when the reply ends
+            shownAt = Math.Max(1, shown.ElapsedMilliseconds);
+            _ = ScriptAsync("updateAssistant", value); _ = ScriptAsync("setActivity", DescribeActivity(started, backend));
         });
         string? notice = null;
         var activity = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -196,8 +219,10 @@ public partial class MainWindow
             while (recent.Count > 1 && recent.Sum(m => m.Content.Length) > budget) recent.RemoveAt(0);
             while (recent.Count > 1 && recent[0].Role != "user") recent.RemoveAt(0);
             var turns = recent.Select(m => new ChatTurn(m.Role, m.Content, m.Role == "user" ? Meta(m).Attachments : null)).ToList();
-            var reply = await backend.StreamAsync(system, turns, new ChatOptions(WebSearch: app.Settings.WebSearchEnabled && backend.SupportsWebSearch, Status: status), progress, requestCancellation.Token);
-            if (session == chatSession) history.Add(Stamp(new ChatMessage("assistant", reply.Text), model: backend.Label, usage: reply.Usage));
+            var options = new ChatOptions(WebSearch: app.Settings.WebSearchEnabled && backend.SupportsWebSearch, Status: status,
+                MaxTokens: replySettings.MaxTokens > 0 ? (backend.IsCloud ? replySettings.MaxTokens : output) : null, Temperature: backend.IsCloud ? null : replySettings.Temperature);
+            var reply = await backend.StreamAsync(system, turns, options, progress, requestCancellation.Token);
+            if (session == chatSession) { var answer = Stamp(new ChatMessage("assistant", reply.Text), model: backend.Label, usage: reply.Usage); Meta(answer).Truncated = reply.Truncated; history.Add(answer); }
             notice = reply.Note;
         }
         catch (OperationCanceledException) { notice = "Generation stopped. Any received text has been kept."; KeepPartial(); }
@@ -272,7 +297,7 @@ public partial class MainWindow
     internal async Task NewChatAsync()
     {
         if (chatBusy) return;
-        SaveConversation();
+        SaveConversation(); ResetEdit();
         conversation = null; history.Clear(); partialResponse = ""; pendingAttachments.Clear();
         await SendAttachmentsAsync(); await RestoreChatAsync(); RefreshHistoryList(); RefreshChatProjects();
     }
@@ -281,7 +306,7 @@ public partial class MainWindow
         if (chatBusy) return;
         var store = Conversations;
         if (store.Load(id) is not { } loaded) return;
-        SaveConversation();
+        SaveConversation(); ResetEdit();
         conversation = loaded; history.Clear(); partialResponse = "";
         foreach (var m in loaded.Messages)
         {

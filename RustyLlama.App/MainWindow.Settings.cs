@@ -21,6 +21,7 @@ public partial class MainWindow
         TaskbarSwitch.IsChecked = p.ShowInTaskbar; ShowInTaskbar = p.ShowInTaskbar;
         WindowSizeSwitch.IsChecked = p.RememberWindowSize;
         DownloadFolderBox.Text = p.DownloadFolder;
+        LoadIdleSetting();
         TextRuntimeBox.Text = p.TextRuntime;
         LoadImageEditor();
         CatalogFilter.ItemsSource = new[] { "Text models", "Image models and components", "All models" };
@@ -84,6 +85,7 @@ public partial class MainWindow
             p.CheckUpdatesOnStart = UpdateCheckSwitch.IsChecked == true;
             p.ShowInTaskbar = TaskbarSwitch.IsChecked == true; ShowInTaskbar = p.ShowInTaskbar;
             p.RememberWindowSize = WindowSizeSwitch.IsChecked == true;
+            p.UnloadIdleMinutes = IdleChoices[Math.Max(0, IdleUnloadPicker.SelectedIndex)];
             p.DownloadFolder = Path.GetFullPath(folder);
             var runtime = TextRuntimeBox.Text.Trim();
             if (runtime.Length > 0 && (!Path.IsPathFullyQualified(runtime) || !File.Exists(runtime) || !runtime.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("Select an existing text runtime executable, or leave it blank until installed.");

@@ -1,0 +1,211 @@
+using System.Runtime.InteropServices;
+using System.Windows.Threading;
+using Microsoft.Web.WebView2.Core;
+namespace RustyLlama;
+
+/// <summary>Chat page actions beyond sending (drop and paste, edit, regenerate, continue), idle unload, reply settings, key tests and diagnostics.</summary>
+public partial class MainWindow
+{
+    internal const string ContinuePrompt = "Continue exactly where your last reply stopped, without repeating what you already wrote.";
+    /// <summary>The history index of the user message being edited; the next send replaces it and everything after it.</summary>
+    private int? editIndex;
+
+    /// <summary>Handles page messages that don't carry plain text. Returns false for anything else.</summary>
+    private async Task<bool> HandleChatActionAsync(string? command, JsonElement root)
+    {
+        switch (command)
+        {
+            case "dropFile":
+                if (root.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String && root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.String)
+                    await AddDroppedFileAsync(name.GetString() ?? "", data.GetString() ?? "");
+                return true;
+            case "edit":
+                if (root.TryGetProperty("index", out var at) && at.TryGetInt32(out var index)) await EditMessageAsync(index);
+                return true;
+            case "cancelEdit":
+                if (editIndex is not null) { editIndex = null; await ScriptAsync("setEditing", -1); await ScriptAsync("showNotice", ""); }
+                return true;
+            case "regenerate":
+                if (!chatBusy) { activeChatTask = SubmitChatAsync("", regenerate: true); await activeChatTask; }
+                return true;
+            case "continue":
+                if (!chatBusy) { activeChatTask = SubmitChatAsync(ContinuePrompt); await activeChatTask; }
+                return true;
+        }
+        return false;
+    }
+
+    // ---- Drag and drop, paste ----------------------------------------------------------------------
+    /// <summary>A file dropped or pasted into the page arrives as base64. Same types, 20 MB limit and 10-file cap as the 📎 picker.</summary>
+    private async Task AddDroppedFileAsync(string name, string base64)
+    {
+        var problems = new List<string>();
+        if (pendingAttachments.Count >= 10) problems.Add("Up to 10 files can be attached to one message.");
+        else if (base64.Length > (ChatAttachment.MaxBytes + 2) / 3 * 4) problems.Add(ChatAttachment.SafeName(name) + " is larger than 20 MB.");
+        else
+        {
+            var bytes = new byte[base64.Length / 4 * 3 + 3];
+            if (!Convert.TryFromBase64String(base64, bytes, out var written)) problems.Add(ChatAttachment.SafeName(name) + " couldn't be read.");
+            else
+            {
+                try { pendingAttachments.Add(ChatAttachment.FromBytes(name, bytes[..written])); }
+                catch (Exception ex) when (ex is IOException or NotSupportedException) { problems.Add(ex.Message); }
+            }
+        }
+        await AddAttachmentsAsync([], problems);
+    }
+
+    // ---- Edit, regenerate ----------------------------------------------------------------------------
+    private async Task EditMessageAsync(int index)
+    {
+        if (chatBusy || index < 0 || index >= history.Count || history[index].Role != "user") return;
+        var message = history[index];
+        editIndex = index; draftText = message.Content;
+        pendingAttachments.Clear(); pendingAttachments.AddRange(Meta(message).Attachments.Take(10));
+        await SendAttachmentsAsync(); await RestoreChatAsync();
+        await ScriptAsync("setEditing", index);
+        await ScriptAsync("showNotice", "Editing an earlier message. Sending replaces it and the replies after it. Press Esc to keep the chat as it was.");
+    }
+    /// <summary>Clears edit mode, e.g. when the chat changes underneath it.</summary>
+    private void ResetEdit() { if (editIndex is null) return; editIndex = null; _ = ScriptAsync("setEditing", -1); }
+
+    // ---- Unload when idle ----------------------------------------------------------------------------
+    internal static readonly int[] IdleChoices = [0, 5, 10, 15, 30, 60];
+    private DispatcherTimer? idleTimer;
+    /// <summary>The profile unloaded for being idle; the next chat message starts it again.</summary>
+    private string? idleUnloadedId;
+    private void StartIdleWatch()
+    {
+        idleTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        idleTimer.Tick += async (_, _) => { if (!app.IsUiTest) await UnloadIfIdleAsync(DateTime.UtcNow); };
+        idleTimer.Start();
+    }
+    internal static bool IdleExpired(int minutes, DateTime lastUsedUtc, DateTime nowUtc) => minutes > 0 && nowUtc - lastUsedUtc >= TimeSpan.FromMinutes(minutes);
+    private async Task UnloadIfIdleAsync(DateTime nowUtc)
+    {
+        var server = app.Server;
+        if (!server.IsReady || server.IsBusy || chatBusy || app.ChatBar?.Busy == true || localWorkflowOpen) return;
+        int minutes = Math.Clamp(app.Settings.UnloadIdleMinutes, 0, 1440);
+        if (!IdleExpired(minutes, server.LastUsedUtc, nowUtc) || server.ActiveProfile is not { } profile) return;
+        server.Log($"Unloading {profile.Name} after {minutes} quiet minutes to free graphics memory. The next chat message starts it again.");
+        try { await server.StopAsync(); idleUnloadedId = profile.Id; UpdateState(); }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.ComponentModel.Win32Exception) { server.Log("Idle unload failed: " + ex.Message); }
+    }
+    /// <summary>True when the local model was unloaded for being idle and can start again for the next message.</summary>
+    private bool CanWakeLocal => idleUnloadedId is { } id && !CloudSelected && !ExternalSelected && !app.Server.GamingMode && !app.Server.IsReady && !app.Server.IsBusy && !localWorkflowOpen
+        && app.Settings.Profiles.Any(p => p.Id == id);
+    private async Task<bool> WakeLocalModelAsync()
+    {
+        var profile = app.Settings.Profiles.FirstOrDefault(p => p.Id == idleUnloadedId);
+        idleUnloadedId = null;
+        if (profile is null) return false;
+        await ScriptAsync("setActivity", new { phase = "reading", label = "Starting " + profile.Name, detail = "unloaded while idle", elapsed = "" });
+        try { await app.Server.StartAsync(profile); UpdateState(); return app.Server.IsReady; }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or OperationCanceledException or System.ComponentModel.Win32Exception or ArgumentException)
+        { await ScriptAsync("showNotice", "The local model couldn't start again: " + ex.Message); return false; }
+        finally { await ScriptAsync("setActivity", (object?)null!); }
+    }
+    private void LoadIdleSetting()
+    {
+        IdleUnloadPicker.ItemsSource = IdleChoices.Select(m => m == 0 ? "Never" : $"After {m} minutes").ToArray();
+        IdleUnloadPicker.SelectedIndex = Math.Max(0, Array.IndexOf(IdleChoices, app.Settings.UnloadIdleMinutes));
+    }
+
+    // ---- Reply length and temperature per model -------------------------------------------------------
+    private string ReplyKeyFor(string chatKey) => chatKey == "local" ? "profile:" + (app.Server.ActiveProfile?.Id ?? Selected?.Id ?? "") : chatKey;
+    private ReplySettings CurrentReplySettings => (app.Settings.Replies ??= []).GetValueOrDefault(ReplyKeyFor(app.Settings.ChatModelKey)) ?? new();
+    private static string TemperatureLabel(double? t) => t switch { null => "Default (0.3)", 0.0 => "0 · most focused", 0.3 => "0.3 · balanced", 0.7 => "0.7 · more varied", _ => "1.0 · most varied" };
+    private void LoadReplySettings()
+    {
+        var choices = app.Settings.Profiles.Select(p => new ChatModelChoice("profile:" + p.Id, "🖥 " + p.Name)).ToList();
+        choices.AddRange(EngineProfiles.Select(p => new ChatModelChoice(p.Key, p.Label)));
+        var keys = CloudKeys;
+        if (keys.Has(CloudProvider.Anthropic)) choices.AddRange(CloudCatalog.Claude.Select(m => new ChatModelChoice(m.Key, "☁ " + m.Label)));
+        if (keys.Has(CloudProvider.OpenAI)) { var listed = OpenAIModelsFromSettings().ToList(); choices.AddRange((listed.Count > 0 ? listed : CloudCatalog.OpenAIKnown.ToList()).Select(m => new ChatModelChoice(m.Key, "☁ " + m.Label))); }
+        ReplyLengthPicker.ItemsSource = ReplyLimits.Lengths.Select(n => n == 0 ? "Automatic" : $"{n:N0} tokens").ToArray();
+        ReplyTemperaturePicker.ItemsSource = ReplyLimits.Temperatures.Select(TemperatureLabel).ToArray();
+        ReplyModelPicker.ItemsSource = choices;
+        var current = ReplyKeyFor(app.Settings.ChatModelKey);
+        ReplyModelPicker.SelectedItem = choices.FirstOrDefault(c => c.Key == current) ?? choices.FirstOrDefault();
+        ShowReplySettings();
+    }
+    private void ReplyModelChanged(object sender, SelectionChangedEventArgs e) => ShowReplySettings();
+    private void ShowReplySettings()
+    {
+        var settings = ReplyModelPicker.SelectedItem is ChatModelChoice c ? (app.Settings.Replies ??= []).GetValueOrDefault(c.Key) ?? new() : new();
+        ReplyLengthPicker.SelectedIndex = Math.Max(0, Array.IndexOf(ReplyLimits.Lengths, settings.MaxTokens));
+        ReplyTemperaturePicker.SelectedIndex = Math.Max(0, Array.IndexOf(ReplyLimits.Temperatures, settings.Temperature));
+        bool cloud = ReplyModelPicker.SelectedItem is ChatModelChoice { Key: var key } && !key.StartsWith("profile:", StringComparison.Ordinal) && !key.StartsWith("server:", StringComparison.Ordinal);
+        ReplyTemperaturePicker.IsEnabled = !cloud;
+        ReplyStatus.Text = cloud ? "Cloud models use their provider's temperature." : "";
+    }
+    private void ApplyReplySettingsClick(object sender, RoutedEventArgs e)
+    {
+        if (ReplyModelPicker.SelectedItem is not ChatModelChoice choice) { ReplyStatus.Text = "Add a model first."; return; }
+        var replies = app.Settings.Replies ??= [];
+        var settings = new ReplySettings
+        {
+            MaxTokens = ReplyLimits.Lengths[Math.Max(0, ReplyLengthPicker.SelectedIndex)],
+            Temperature = ReplyLimits.Temperatures[Math.Max(0, ReplyTemperaturePicker.SelectedIndex)],
+        };
+        if (settings.MaxTokens == 0 && settings.Temperature is null) replies.Remove(choice.Key); else replies[choice.Key] = settings;
+        foreach (var stale in replies.Keys.Where(k => k.StartsWith("profile:", StringComparison.Ordinal) && app.Settings.Profiles.All(p => "profile:" + p.Id != k)).ToList()) replies.Remove(stale);
+        if (app.Save()) ReplyStatus.Text = "Reply settings saved for " + (choice.Label.StartsWith("🖥 ", StringComparison.Ordinal) || choice.Label.StartsWith("☁ ", StringComparison.Ordinal) ? choice.Label[(choice.Label.IndexOf(' ') + 1)..] : choice.Label) + ".";
+    }
+
+    // ---- Cloud key test --------------------------------------------------------------------------------
+    private async void TestAnthropicKeyClick(object sender, RoutedEventArgs e) => await TestKeyAsync(CloudProvider.Anthropic);
+    private async void TestOpenAIKeyClick(object sender, RoutedEventArgs e) => await TestKeyAsync(CloudProvider.OpenAI);
+    private async Task TestKeyAsync(CloudProvider provider)
+    {
+        var name = provider == CloudProvider.Anthropic ? "Claude" : "OpenAI";
+        if (CloudKeys.Get(provider) is not { } key) { CloudStatus.Text = "Save " + (provider == CloudProvider.Anthropic ? "a Claude" : "an OpenAI") + " key first."; return; }
+        CloudStatus.Text = "Testing the " + name + " key…";
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            if (provider == CloudProvider.Anthropic) await AnthropicChatBackend.TestKeyAsync(key, timeout.Token);
+            else await OpenAIChatBackend.ListModelsAsync(key, timeout.Token);
+            CloudStatus.Text = "The " + name + " key works.";
+        }
+        catch (OperationCanceledException) { CloudStatus.Text = name + " didn't answer in time. Check your connection and try again."; }
+        catch (Exception ex) when (ex is IOException or System.Net.Http.HttpRequestException) { CloudStatus.Text = name + " key test failed: " + ex.Message; }
+    }
+
+    // ---- Diagnostics -------------------------------------------------------------------------------------
+    internal string BuildDiagnostics()
+    {
+        var server = app.Server; var profile = server.ActiveProfile ?? Selected;
+        string? webView = null, errors = null;
+        try { webView = CoreWebView2Environment.GetAvailableBrowserVersionString(); }
+        catch (Exception ex) when (ex is WebView2RuntimeNotFoundException or COMException or FileNotFoundException) { webView = "not found"; }
+        try
+        {
+            var path = Path.Combine(app.Store.Folder, "rustyllama-errors.log");
+            if (File.Exists(path)) { var all = File.ReadAllText(path); errors = all.Length > 4000 ? all[^4000..] : all; }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { errors = "(could not read: " + ex.GetType().Name + ")"; }
+        var runtimeFolder = profile is { Executable.Length: > 0 } ? Path.GetFileName(Path.GetDirectoryName(profile.Executable)) : null;
+        var facts = new List<(string, string?)>
+        {
+            ("RustyLlama", UpdateService.Current + (app.Store.PortableRoot is null ? " (installed for this user)" : " (portable)")),
+            ("Windows", RuntimeInformation.OSDescription + " · " + RuntimeInformation.OSArchitecture),
+            (".NET", Environment.Version.ToString()),
+            ("WebView2", webView),
+            ("GPUs", string.Join("; ", RuntimeCatalog.DetectGpus())),
+            ("Model state", server.State + (server.GamingMode ? " · Gaming mode on" : "") + (idleUnloadedId is not null ? " · unloaded while idle" : "")),
+            ("Model", profile is null ? null : $"{profile.Name} · {profile.Runtime} · {profile.Acceleration}{(profile.Device.Length > 0 ? " " + profile.Device : "")} · context {profile.Context:N0}"),
+            ("Runtime", runtimeFolder is null ? null : runtimeFolder + "\\" + Path.GetFileName(profile!.Executable)),
+            ("Compute", server.IsReady ? server.Compute : null),
+            ("Speed", server.Tokens.Display),
+            ("Chat model", (ExternalSelected ? "local server · " : CloudSelected ? "cloud · " : "managed · ") + ChatModelLabel),
+            ("Unload when idle", app.Settings.UnloadIdleMinutes > 0 ? app.Settings.UnloadIdleMinutes + " minutes" : "never"),
+        };
+        return Diagnostics.Build(facts, Diagnostics.RecentProblems(server.LogText.Split('\n')), errors);
+    }
+    private void CopyDiagnosticsClick(object sender, RoutedEventArgs e)
+    {
+        try { Clipboard.SetText(BuildDiagnostics()); DiagnosticsStatus.Text = "Copied. Keys, chats and your user name are left out; check it before sharing."; }
+        catch (COMException) { DiagnosticsStatus.Text = "Clipboard is busy. Try again."; }
+    }
+}

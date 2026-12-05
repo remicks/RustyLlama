@@ -28,6 +28,8 @@ internal static class FakeServer
             var chars = new char[length];
             if (length > 0 && await reader.ReadBlockAsync(chars, 0, length) != length) throw new IOException("Truncated test request.");
             bool streaming = length > 0 && new string(chars).Contains("\"stream\":true", StringComparison.Ordinal);
+            // A request with the reply settings used by the tests ends at the length limit, like a real runtime would.
+            var finishReason = new string(chars).Contains("\"max_tokens\":137", StringComparison.Ordinal) && new string(chars).Contains("\"temperature\":0.7", StringComparison.Ordinal) ? "length" : "stop";
             var path = first.Split(' ').ElementAtOrDefault(1) ?? "";
             if (authorized && path == "/activity") activity = DateTime.UtcNow;
             if (authorized && path == "/short-activity")
@@ -56,7 +58,7 @@ internal static class FakeServer
                     "data: {\"choices\":[{\"delta\":{\"content\":\"Simulated \"}}]}\n\n",
                     "data: {\"choices\":[{\"delta\":{\"content\":\"streamed \"}}]}\n\n",
                     "data: {\"choices\":[{\"delta\":{\"content\":\"response.\"}}]}\n\n",
-                    "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"timings\":{\"predicted_n\":3,\"predicted_per_second\":10.0}}\n\n",
+                    "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"" + finishReason + "\"}],\"timings\":{\"predicted_n\":3,\"predicted_per_second\":10.0}}\n\n",
                     "data: [DONE]\n\n"
                 };
                 if (Path.GetFileName(Value("-m")) == "truncated.gguf") events = events[..2];
@@ -91,6 +93,11 @@ internal static class FakeServer
         var chunks = new List<string>();
         var streamed = await server.ChatStreamAsync([new("user", "stream test")], new StreamingTests.InlineProgress<string>(chunks.Add), default);
         check(streamed == "Simulated streamed response." && chunks.Count > 1 && chunks[0].Length < streamed.Length, "Streaming delivers partial text before the final response");
+        var limited = await server.ReplyAsync([new("user", "long answer")], null, 137, 0.7, default);
+        var normal = await server.ReplyAsync([new("user", "short answer")], null, null, null, default);
+        check(limited.Truncated && limited.Text == "Simulated streamed response." && !normal.Truncated, "Reply length and temperature reach the runtime, and a reply cut at the length limit is reported");
+        var local = await new LocalChatBackend(server).StreamAsync("system", [new ChatTurn("user", "long")], new ChatOptions(MaxTokens: 137, Temperature: 0.7), new StreamingTests.InlineProgress<string>(_ => { }), default);
+        check(local.Truncated && local.Note == ReplyLimits.LengthNote, "The chat backend turns a length stop into a Continue note");
         var measured = server.Performance.Entries.Last();
         check(measured.FirstTokenMs is not null && measured.Tokens == 3 && measured.TokensPerSecond == 10 && measured.ProcessRamBytes > 0, "Performance history records measured streaming latency, speed and process RAM");
         using (var cancelStream = new CancellationTokenSource())

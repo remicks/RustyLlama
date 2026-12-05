@@ -2,7 +2,7 @@
 
 - Keep updates to the third version component unless explicitly instructed otherwise.
 - Before coding, check the current local model endpoint and its /health status. Prefer Get-LocalModelStatus.ps1 and the live connection metadata; never assume an old port is still active.
-- If the local model is unavailable, prompt the user to open RustyLlama and start the model, or use Start-Llama-Coder-GPU.cmd if the tray app is not yet available. Honor explicit instructions to work without the local model.
+- If the local model is unavailable, prompt the user to open RustyLlama and start the model. Honor explicit instructions to work without the local model.
 - Use the reachable local model for suitable routine subtasks; review its output before applying changes. Do not send credentials or secrets to it.
 - Preserve the working native llama.cpp Vulkan path. Never silently substitute CPU mode for a Vulkan profile.
 - Never launch a terminal or default browser as part of the normal app flow. Keep chat in WebView2 and model processes hidden.

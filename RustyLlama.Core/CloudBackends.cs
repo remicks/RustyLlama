@@ -29,6 +29,12 @@ public sealed class AnthropicChatBackend(string apiKey, CloudModel model) : ICha
         blocks.Add(new BetaTextBlockParam { Text = turn.Content.Length > 0 ? turn.Content : "(see attached files)" });
         return blocks;
     }
+    /// <summary>Checks a key by listing models: free, and sends no messages.</summary>
+    public static async Task TestKeyAsync(string apiKey, CancellationToken token)
+    {
+        try { await new AnthropicClient { ApiKey = apiKey }.Models.List(new Anthropic.Models.Models.ModelListParams(), token).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { throw new IOException(ChatText.Friendly(ex, "Claude"), ex); }
+    }
     public async Task<ChatReply> StreamAsync(string system, IReadOnlyList<ChatTurn> turns, ChatOptions options, IProgress<string> progress, CancellationToken token)
     {
         var client = new AnthropicClient { ApiKey = apiKey };
@@ -38,7 +44,7 @@ public sealed class AnthropicChatBackend(string apiKey, CloudModel model) : ICha
         var parameters = new MessageCreateParams
         {
             Model = model.Id,
-            MaxTokens = 64000,
+            MaxTokens = options.MaxTokens is > 0 ? options.MaxTokens.Value : 64000,
             System = system,
             Messages = messages,
         };
@@ -46,7 +52,7 @@ public sealed class AnthropicChatBackend(string apiKey, CloudModel model) : ICha
         if (UsesFallbacks) { betas.Add(Anthropic.Models.Beta.AnthropicBeta.ServerSideFallback2026_07_01); parameters = parameters with { Fallbacks = new Default() }; }
         if (options.WebSearch) parameters = parameters with { Tools = [new BetaWebSearchTool20260209()] };
         if (betas.Count > 0) parameters = parameters with { Betas = betas };
-        var text = new StringBuilder(); long input = 0, output = 0; string? stop = null; int searches = 0;
+        var text = new StringBuilder(); long input = 0, output = 0; string? stop = null; int searches = 0; var reporter = new StreamReporter(progress);
         var sources = new List<WebSource>();
         try
         {
@@ -64,7 +70,7 @@ public sealed class AnthropicChatBackend(string apiKey, CloudModel model) : ICha
                             foreach (var r in results) sources.Add(new WebSource(r.Title ?? "", r.Url));
                     }
                 }
-                else if (e.TryPickContentBlockDelta(out var delta) && delta.Delta.TryPickText(out var piece)) { text.Append(piece.Text); progress.Report(text.ToString()); }
+                else if (e.TryPickContentBlockDelta(out var delta) && delta.Delta.TryPickText(out var piece)) { text.Append(piece.Text); reporter.Update(text); }
                 else if (e.TryPickDelta(out var md))
                 {
                     output = md.Usage.OutputTokens;
@@ -74,9 +80,10 @@ public sealed class AnthropicChatBackend(string apiKey, CloudModel model) : ICha
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { throw new IOException(ChatText.Friendly(ex, "Claude"), ex); }
-        string? note = stop?.Contains("refusal", StringComparison.OrdinalIgnoreCase) == true ? "Claude declined this request." :
-            stop?.Contains("max_tokens", StringComparison.OrdinalIgnoreCase) == true ? "The reply reached its length limit." : null;
-        return new ChatReply(ChatText.WithSources(text.ToString(), sources), new ChatUsage(input, output, model.Cost(input, output), searches), note, sources);
+        finally { reporter.Flush(text); }
+        bool truncated = stop?.Contains("max_tokens", StringComparison.OrdinalIgnoreCase) == true;
+        string? note = stop?.Contains("refusal", StringComparison.OrdinalIgnoreCase) == true ? "Claude declined this request." : truncated ? ReplyLimits.LengthNote : null;
+        return new ChatReply(ChatText.WithSources(text.ToString(), sources), new ChatUsage(input, output, model.Cost(input, output), searches), note, sources, truncated);
     }
 }
 
@@ -108,20 +115,24 @@ public sealed class OpenAIChatBackend(string apiKey, CloudModel model) : IChatBa
         var client = new ChatClient(model.Id, new ApiKeyCredential(apiKey));
         var messages = new List<OChat> { new SystemChatMessage(system) };
         messages.AddRange(turns.Select(Message));
-        var text = new StringBuilder(); long input = 0, output = 0; string? finish = null;
+        var text = new StringBuilder(); long input = 0, output = 0; string? finish = null; var reporter = new StreamReporter(progress);
+        var request = new ChatCompletionOptions();
+        if (options.MaxTokens is > 0) request.MaxOutputTokenCount = options.MaxTokens;
         try
         {
-            await foreach (var update in client.CompleteChatStreamingAsync(messages, new ChatCompletionOptions(), token).WithCancellation(token))
+            await foreach (var update in client.CompleteChatStreamingAsync(messages, request, token).WithCancellation(token))
             {
-                foreach (var part in update.ContentUpdate) if (part.Text is { Length: > 0 } piece) { text.Append(piece); progress.Report(text.ToString()); }
+                foreach (var part in update.ContentUpdate) if (part.Text is { Length: > 0 } piece) { text.Append(piece); reporter.Update(text); }
                 if (update.Usage is { } usage) { input = usage.InputTokenCount; output = usage.OutputTokenCount; }
                 if (update.FinishReason is { } reason) finish = reason.ToString();
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { throw new IOException(ChatText.Friendly(ex, "OpenAI"), ex); }
-        string? note = finish?.Contains("Length", StringComparison.OrdinalIgnoreCase) == true ? "The reply reached its length limit." :
+        finally { reporter.Flush(text); }
+        bool truncated = finish?.Contains("Length", StringComparison.OrdinalIgnoreCase) == true;
+        string? note = truncated ? ReplyLimits.LengthNote :
             finish?.Contains("Filter", StringComparison.OrdinalIgnoreCase) == true ? "OpenAI's content filter stopped this reply." : null;
-        return new ChatReply(text.ToString(), input + output > 0 ? new ChatUsage(input, output, model.Cost(input, output)) : null, note);
+        return new ChatReply(text.ToString(), input + output > 0 ? new ChatUsage(input, output, model.Cost(input, output)) : null, note, Truncated: truncated);
     }
 #pragma warning disable OPENAI001 // the Responses API is marked evaluation-only in the SDK; it is OpenAI's route for built-in web search
     /// <summary>Web search on OpenAI runs through the Responses API with its built-in web search tool.</summary>
@@ -143,7 +154,8 @@ public sealed class OpenAIChatBackend(string apiKey, CloudModel model) : IChatBa
         }
         var request = new OpenAI.Responses.CreateResponseOptions(model.Id, items);
         request.Tools.Add(OpenAI.Responses.ResponseTool.CreateWebSearchTool());
-        var text = new StringBuilder(); long input = 0, output = 0; int searches = 0; var sources = new List<WebSource>();
+        if (options.MaxTokens is > 0) request.MaxOutputTokenCount = options.MaxTokens;
+        var text = new StringBuilder(); long input = 0, output = 0; int searches = 0; var sources = new List<WebSource>(); var reporter = new StreamReporter(progress); bool truncated = false;
         try
         {
             var stream = await client.CreateResponseStreamingAsync(request, token).ConfigureAwait(false);
@@ -152,7 +164,11 @@ public sealed class OpenAIChatBackend(string apiKey, CloudModel model) : IChatBa
                 switch (update)
                 {
                     case OpenAI.Responses.StreamingResponseWebSearchCallSearchingUpdate: options.Status?.Report("Searching the web"); searches++; break;
-                    case OpenAI.Responses.StreamingResponseOutputTextDeltaUpdate delta: text.Append(delta.Delta); progress.Report(text.ToString()); break;
+                    case OpenAI.Responses.StreamingResponseOutputTextDeltaUpdate delta: text.Append(delta.Delta); reporter.Update(text); break;
+                    case OpenAI.Responses.StreamingResponseIncompleteUpdate incomplete:
+                        truncated = true;
+                        if (incomplete.Response.Usage is { } partial) { input = partial.InputTokenCount; output = partial.OutputTokenCount; }
+                        break;
                     case OpenAI.Responses.StreamingResponseCompletedUpdate done:
                         if (done.Response.Usage is { } usage) { input = usage.InputTokenCount; output = usage.OutputTokenCount; }
                         foreach (var message in done.Response.OutputItems.OfType<OpenAI.Responses.MessageResponseItem>())
@@ -164,7 +180,8 @@ public sealed class OpenAIChatBackend(string apiKey, CloudModel model) : IChatBa
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { throw new IOException(ChatText.Friendly(ex, "OpenAI"), ex); }
-        return new ChatReply(ChatText.WithSources(text.ToString(), sources), new ChatUsage(input, output, model.Cost(input, output), searches), null, sources);
+        finally { reporter.Flush(text); }
+        return new ChatReply(ChatText.WithSources(text.ToString(), sources), new ChatUsage(input, output, model.Cost(input, output), searches), truncated ? ReplyLimits.LengthNote : null, sources, truncated);
     }
 #pragma warning restore OPENAI001
     /// <summary>Chat models the key can use, from OpenAI's model list.</summary>

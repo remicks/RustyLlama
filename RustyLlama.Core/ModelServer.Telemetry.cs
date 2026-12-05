@@ -40,6 +40,7 @@ public sealed partial class ModelServer
                         bytes.Write(buffer, 0, count);
                     }
                     telemetry.ObserveSlots(Encoding.UTF8.GetString(bytes.GetBuffer(), 0, (int)bytes.Length), Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
+                    if (telemetry.Snapshot.Phase is "Generating" or "Processing prompt") LastUsedUtc = DateTime.UtcNow; // other apps' requests count as use
                     TelemetryChanged?.Invoke();
                 }
             }

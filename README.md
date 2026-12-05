@@ -76,7 +76,7 @@ In-app and tray hover show sampled token speed/count/activity and the last runti
 
 Pick the model in the chat toolbar. The list is grouped into **On this PC** (your local model) and **☁ Cloud · Claude** / **☁ Cloud · OpenAI**; cloud models send your messages and attached files to that company, and the note under the toolbar says so. While a cloud model is chosen, the status card at the top says which one chat is using, and its Start, Restart and Stop buttons still control only your local model. **Your models** lists the connected cloud models too. Each reply shows which model wrote it, its tokens and an estimated cost where the price is known. Claude Opus and Sonnet requests opt into Anthropic's server-side refusal fallbacks. Keys are encrypted with Windows DPAPI for your account on this PC, kept in this PC's app-data folder (never in a portable copy), shown only as their last four characters, and never logged. The quick chat bar uses the same model as the main chat.
 
-**Attachments.** The 📎 button adds up to 10 files per message: images (PNG, JPEG, GIF, WebP) and PDFs for cloud models, and text or code files for every model (the local model receives them inline as text). Files over 20 MB are refused.
+**Attachments.** The 📎 button, dragging files onto the chat, or pasting a screenshot adds up to 10 files per message: images (PNG, JPEG, GIF, WebP) and PDFs for cloud models, and text or code files for every model (the local model receives them inline as text). Files over 20 MB are refused.
 
 **Saved chats.** Chats are saved on this PC (in your RustyLlama data folder, or the portable `Data` folder) with their attachments, and listed under **Chats** in the toolbar with search, reopen and delete. **New chat** starts a fresh one; restarting or switching the local model no longer clears the conversation. Turn saving off or delete everything in **Settings > Cloud models > Saved chats**.
 
@@ -85,6 +85,16 @@ Pick the model in the chat toolbar. The list is grouped into **On this PC** (you
 **Memory (v0.2.1).** The **Memory** page keeps short facts you want every model to know (your setup, your name, how you like answers). They are added to chats only while **Use memory in chats** is on (off by default). The **Remember** button under any chat message copies it to Memory so you can edit it down before saving. Memories stay on this PC, but are sent along with your messages when you use a ☁ model.
 
 **Web search (v0.2.1).** The **🌐 Web** toggle in the chat toolbar lets Claude and OpenAI models search the web while answering (it is unavailable for the local model). The activity line shows *Searching the web*, sources are listed after the answer, and each reply shows how many searches ran. Providers bill searches per search on top of tokens. OpenAI web search uses OpenAI's Responses API.
+
+## Chat tools (v0.3.2)
+
+Replies are formatted: headings, bold and italics, lists, tables, quotes, inline code and links (shown as text, never clickable). Everything is built as plain page elements, so a reply can't run HTML or scripts. While a reply streams, the chat follows new text only when you're at the bottom, so you can scroll up and read.
+
+Under your messages, **Edit** puts the message back in the box: sending replaces it and the replies after it, and **Esc** keeps the chat as it was. Under the last reply, **Regenerate** answers your last message again, and **Continue** appears when a reply stopped at its length limit. **Esc** stops a reply and **Ctrl+N** starts a new chat.
+
+**Settings > Replies** sets the reply length for each chat model (Automatic gives a local model a quarter of its context, up to 2,048 tokens, and a cloud model its provider's maximum) and the temperature for local models. **Unload the local model when it's idle** frees graphics memory after 5 to 60 quiet minutes; the next chat message starts it again, and requests from other apps count as use while the runtime reports them.
+
+**Add models > Connect a cloud model > Test key** checks a saved key by listing models, which is free and sends no messages. **Logs > Copy diagnostics** copies the app version, Windows and WebView2 versions, GPUs, the model's runtime settings and recent errors for a bug report, with keys, chats, e-mail addresses, your user name and profile folder left out.
 
 ## Overlays and quick chat
 

@@ -5,13 +5,18 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 namespace RustyLlama;
 
-public sealed record AvailableUpdate(Version Version, Uri Page, Uri Package, Uri Checksums, bool Prerelease = false);
+public sealed record AvailableUpdate(Version Version, Uri Page, Uri Package, Uri Checksums, bool Prerelease = false, Uri? Signature = null)
+{
+    public string Tag => "v" + Version;
+}
 public sealed class UpdateService : IDisposable
 {
     public const string Repository = "remicks/RustyLlama";
     public static readonly Version Current = AppVersion.Current;
     public const string ReleasesPage = "https://github.com/remicks/RustyLlama/releases";
     private readonly HttpClient http;
+    /// <summary>The public key release checksum lists must be signed with. Tests substitute a throwaway key.</summary>
+    public string SigningKey { get; init; } = UpdateSignature.PublicKey;
     public UpdateService(HttpMessageHandler? handler = null)
     {
         http = new(handler ?? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromMinutes(10) };
@@ -62,16 +67,17 @@ public sealed class UpdateService : IDisposable
             if (bestVersion is null || version > bestVersion) { best = release; bestVersion = version; }
         }
         if (best is not { } root || bestVersion is null || bestVersion <= Current) return null;
-        Uri Asset(string name)
+        Uri? Optional(string name)
         {
             var asset = root.GetProperty("assets").EnumerateArray().SingleOrDefault(x => x.GetProperty("name").GetString() == name);
             if (asset.ValueKind == JsonValueKind.Undefined || !Uri.TryCreate(asset.GetProperty("browser_download_url").GetString(), UriKind.Absolute, out var uri) ||
-                uri.Host != "github.com" || !TrustedAsset(uri)) throw new IOException("Release " + bestVersion + " is missing a trusted portable package or checksum.");
+                uri.Host != "github.com" || !TrustedAsset(uri)) return null;
             return uri;
         }
+        Uri Asset(string name) => Optional(name) ?? throw new IOException("Release " + bestVersion + " is missing a trusted portable package or checksum.");
         var tagName = root.GetProperty("tag_name").GetString()!;
         bool prerelease = root.TryGetProperty("prerelease", out var p) && p.ValueKind == JsonValueKind.True;
-        return new(bestVersion, new Uri(ReleasesPage + "/tag/" + tagName), Asset($"RustyLlama-{bestVersion}-win-x64.zip"), Asset("SHA256SUMS.txt"), prerelease);
+        return new(bestVersion, new Uri(ReleasesPage + "/tag/" + tagName), Asset($"RustyLlama-{bestVersion}-win-x64.zip"), Asset("SHA256SUMS.txt"), prerelease, Optional(UpdateSignature.FileName));
     }
     public static void InspectPackage(string path)
     {
@@ -92,8 +98,14 @@ public sealed class UpdateService : IDisposable
     public async Task<string> StageAsync(AvailableUpdate release, string folder, CancellationToken token)
     {
         var fileName = $"RustyLlama-{release.Version}-win-x64.zip";
-        using var sums = await OpenAssetAsync(release.Checksums, token);
-        var checksum = System.Text.Encoding.UTF8.GetString(await ReadBoundedAsync(sums.Content, 65536, token));
+        if (release.Signature is not { } signatureUri)
+            throw new IOException("Release " + release.Version + " isn't signed for in-app updates, so it won't be installed. Download it from the release page instead.");
+        byte[] sumBytes, signature;
+        using (var sums = await OpenAssetAsync(release.Checksums, token)) sumBytes = await ReadBoundedAsync(sums.Content, UpdateSignature.MaximumSumsBytes, token);
+        using (var sig = await OpenAssetAsync(signatureUri, token)) signature = await ReadBoundedAsync(sig.Content, UpdateSignature.MaximumBytes, token);
+        if (!UpdateSignature.Verify(release.Tag, sumBytes, System.Text.Encoding.ASCII.GetString(signature), SigningKey))
+            throw new IOException("Release " + release.Version + "'s checksum list isn't signed with the RustyLlama release key, so nothing was downloaded. Report this on GitHub.");
+        var checksum = System.Text.Encoding.UTF8.GetString(sumBytes);
         var match = Regex.Match(checksum, @"(?m)^([a-fA-F0-9]{64})\s+\*?" + Regex.Escape(fileName) + @"\r?$");
         if (!match.Success) throw new IOException("The release checksum entry is missing.");
         Directory.CreateDirectory(folder); var partial = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".partial");

@@ -63,7 +63,7 @@ public partial class MainWindow
             if (install && availableUpdate is { } release)
             {
                 UpdateInstaller.EnsureInstallable(AppFolder);
-                UpdateStatus.Text = "Downloading " + release.Version + " and verifying its checksum…";
+                UpdateStatus.Text = "Checking " + release.Version + "'s signature, then downloading and verifying it…";
                 var zip = await updates.StageAsync(release, UpdatesFolder, updateCancellation.Token);
                 UpdateStatus.Text = "Unpacking the verified update…";
                 var extracted = Path.Combine(UpdatesFolder, "extracted-" + release.Version);
@@ -89,12 +89,13 @@ public partial class MainWindow
         finally
         {
             updateCancellation.Dispose(); updateCancellation = null; CancelUpdateButton.IsEnabled = false;
-            if (!restarting) { CheckUpdatesButton.IsEnabled = true; StageUpdateButton.IsEnabled = availableUpdate is not null; RefreshRollbackState(); }
+            if (!restarting) { CheckUpdatesButton.IsEnabled = true; StageUpdateButton.IsEnabled = availableUpdate?.Signature is not null; RefreshRollbackState(); }
         }
     }
     private string DescribeAvailable() => availableUpdate is null
         ? "RustyLlama " + UpdateService.Current + " is up to date."
-        : "RustyLlama " + availableUpdate.Version + (availableUpdate.Prerelease ? " (preview)" : "") + " is available. You have " + UpdateService.Current + ".";
+        : "RustyLlama " + availableUpdate.Version + (availableUpdate.Prerelease ? " (preview)" : "") + " is available. You have " + UpdateService.Current + "." +
+          (availableUpdate.Signature is null ? " It isn't signed for in-app updates, so download it from the release page instead." : "");
     private async Task RestartIntoInstalledAsync(string? note)
     {
         var exe = Path.Combine(AppFolder, "RustyLlama.exe");
@@ -129,7 +130,7 @@ public partial class MainWindow
         {
             availableUpdate = await updates.CheckAsync(timeout.Token);
             app.Settings.LastUpdateCheck = DateTime.UtcNow; app.Save();
-            UpdateStatus.Text = DescribeAvailable(); StageUpdateButton.IsEnabled = availableUpdate is not null;
+            UpdateStatus.Text = DescribeAvailable(); StageUpdateButton.IsEnabled = availableUpdate?.Signature is not null;
             if (availableUpdate is not null) app.NotifyUpdateAvailable(availableUpdate);
         }
         catch (Exception ex) when (ex is IOException or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException) { }

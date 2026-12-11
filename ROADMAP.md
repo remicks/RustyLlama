@@ -4,7 +4,8 @@ Delivered: managed llama.cpp/llamafile text models, stable-diffusion.cpp images,
 
 Approved sequence:
 1. **v0.3.3:** engine dashboard and hardware-aware text model advisor (published).
-2. **v0.3.4:** context usage and inclusion preview with shared request budgeting, bounded project-reference reads and explicit estimates versus past backend-reported counts (implemented and validated; publication follows CI).
+2. **v0.3.4:** context usage and inclusion preview with shared request budgeting, bounded project-reference reads and explicit estimates versus past backend-reported counts (published).
+3. **v0.3.5:** signed update checksums: releases are built as drafts, signed offline with the RustyLlama release key and published; Install update refuses releases whose signature is missing or wrong (published).
 
 Recommended later work (not yet authorized for implementation): download manager and saved benchmark reports; selective backup/restore and chat export; persistent image gallery/batch jobs; project reference search/retrieval.
 

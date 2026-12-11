@@ -1,6 +1,8 @@
 name: Release RustyLlama
 # Push a matching version tag, or a main commit containing [release], to build, test and publish.
-# The in-app updater installs the newest release, and reads RustyLlama-<version>-win-x64.zip plus SHA256SUMS.txt from it.
+# The in-app updater installs the newest release, and reads RustyLlama-<version>-win-x64.zip, SHA256SUMS.txt and SHA256SUMS.txt.sig from it.
+# This workflow builds a DRAFT. The maintainer runs Sign-Release.ps1 on their own PC, which signs SHA256SUMS.txt with the
+# offline release key (never stored on GitHub), uploads SHA256SUMS.txt.sig and publishes. Publishing runs announce.yml.
 on:
   push:
     branches: [main]
@@ -69,7 +71,7 @@ jobs:
             (Get-FileHash "artifacts/$name" -Algorithm SHA256).Hash.ToLowerInvariant() + "  " + $name
           }
           Set-Content -Path artifacts/SHA256SUMS.txt -Value ($lines -join "`n") -NoNewline -Encoding ascii
-      - name: Publish GitHub release
+      - name: Create draft release for offline signing
         shell: pwsh
         env:
           REPLACE_ASSETS: ${{ inputs.replace_assets || 'false' }}
@@ -81,11 +83,7 @@ jobs:
             if ($existing.draft -ne $true -and $env:REPLACE_ASSETS -ne 'true') { throw "Release $env:TAG is already published. Bump the version, or re-run manually with replace_assets to overwrite its files." }
             gh release upload $env:TAG @assets --clobber --repo $env:GITHUB_REPOSITORY
           } else {
-            gh release create $env:TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "RustyLlama $env:TAG" --notes-file RELEASE-NOTES.md
+            gh release create $env:TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --draft --title "RustyLlama $env:TAG" --notes-file RELEASE-NOTES.md
           }
-          if ($LASTEXITCODE -ne 0) { throw 'Release publish failed.' }
-      - name: Announce release to Discord
-        shell: pwsh
-        env:
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-        run: ./scripts/Announce-Release.ps1 -Tag $env:TAG -Repository $env:GITHUB_REPOSITORY -NotesPath RELEASE-NOTES.md
+          if ($LASTEXITCODE -ne 0) { throw 'Creating the draft release failed.' }
+          Write-Output "::notice title=Draft ready to sign::$env:TAG is a draft. Run ./Sign-Release.ps1 -Version $env:VERSION on the maintainer's PC to sign and publish it."

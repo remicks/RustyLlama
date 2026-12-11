@@ -1,6 +1,7 @@
 # RustyLlama project instructions
 
 - Keep updates to the third version component unless explicitly instructed otherwise.
+- Releases are signed offline. The release workflow builds a **draft**; then run `./Sign-Release.ps1 -Version <x.y.z>` on the maintainer's PC. It checks the draft against the pushed commit and its checksums, signs `SHA256SUMS.txt` with the key in `%USERPROFILE%\.release-signing`, uploads `SHA256SUMS.txt.sig` and publishes (announce.yml then posts to Discord). Never copy the private key into the repository, GitHub secrets, logs or chat, and never replace the key: every installed copy trusts the public key in `RustyLlama.Core/UpdateSignature.cs`.
 - Before coding, check the current local model endpoint and its /health status. Prefer Get-LocalModelStatus.ps1 and the live connection metadata; never assume an old port is still active.
 - If the local model is unavailable, prompt the user to open RustyLlama and start the model. Honor explicit instructions to work without the local model.
 - Use the reachable local model for suitable routine subtasks; review its output before applying changes. Do not send credentials or secrets to it.

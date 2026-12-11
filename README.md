@@ -1,6 +1,6 @@
 # RustyLlama
 
-Version **0.3.4** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **0.3.5** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
 ## Install
 
@@ -118,7 +118,7 @@ A portable copy is marked by a `RustyLlama.portable` file next to the EXE. It ke
 
 RustyLlama checks the public GitHub releases of `remicks/RustyLlama` (stable and preview) when you click **Check for updates**, and once a day in the background while **Check GitHub for RustyLlama updates once a day** is on in Settings (default on). Only a standard request carrying the app version is sent; no token, prompts, hardware details or personal data.
 
-**Install update** downloads the release's portable ZIP, checks it against the release's `SHA256SUMS.txt` entry and for unsafe archive paths, duplicates, symlinks and size limits, stops the owned model, replaces RustyLlama's own program files in its folder and restarts. Files that are not in the package (models, runtimes, anything else kept there) and per-user settings/chats in LocalAppData are not touched. Replaced files go to `_previous-version` in the app folder, and **Restore previous version** on the Updates page swaps them back. Any failure during install restores the original files. The app folder must be writable by your account; development builds (`bin\Debug`, `bin\Release`) refuse to update.
+**Install update** first checks the release's signature: since v0.3.5 each release's `SHA256SUMS.txt` is signed with a release key kept offline on the maintainer's PC (never on GitHub) and published as `SHA256SUMS.txt.sig`, and a release whose signature is missing or doesn't verify is never downloaded (see [CODE-SIGNING-POLICY.md](CODE-SIGNING-POLICY.md)). It then downloads the portable ZIP, checks it against the signed `SHA256SUMS.txt` entry and for unsafe archive paths, duplicates, symlinks and size limits, stops the owned model, replaces RustyLlama's own program files in its folder and restarts. Files that are not in the package (models, runtimes, anything else kept there) and per-user settings/chats in LocalAppData are not touched. Replaced files go to `_previous-version` in the app folder, and **Restore previous version** on the Updates page swaps them back. Any failure during install restores the original files. The app folder must be writable by your account; development builds (`bin\Debug`, `bin\Release`) refuse to update.
 
 Releases are not publisher-signed: the checksum proves the download matches what was published on the release, not who published it.
 

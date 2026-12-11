@@ -1,8 +1,9 @@
-# RustyLlama v0.3.4
+# RustyLlama v0.3.5
 
-- **Context usage and inclusion preview:** inspect estimated input usage, reserved reply/safety space, configured local context and selected sources before Send. The dialog shows memory/project instructions, shortened or excluded references, included/omitted history, attachment names and the composed system prompt.
-- **One shared request plan:** preview and Send now apply the same budget and turn-selection policy. Current and historical text attachments count toward the allowance. Oversized drafts stay in the composer, older exchanges are omitted rather than deleted, and existing edit/regenerate behavior remains explicit.
-- **Bounded reference reads:** project files are read only up to their existing allowance, with missing/empty/linked/unreadable files and shortened content identified in the preview.
-- **Clear counting boundaries:** current counts are UTF-8 text estimates, not measured tokens. Cloud context remains unverified, media/tool overhead is not fully counted, and previous backend-reported usage is labeled separately. Preview does not send network requests, generate summaries or load models.
+- **Signed updates.** Every release's checksum list (`SHA256SUMS.txt`) is now signed with a RustyLlama release key that's kept offline on the maintainer's PC and is never stored on GitHub. The signature is published next to it as `SHA256SUMS.txt.sig`.
+- **Install update checks the signature first.** Before downloading anything, RustyLlama checks the signature with the public key built into the app. If a release isn't signed, or its signature doesn't match, Install update won't download it and the Updates page says to use the release page instead.
+- **Why it matters.** Before, the updater trusted whatever checksum list was published with the release. Now, even someone who took over the GitHub account or the release workflow couldn't push a fake update through RustyLlama.
+- **What hasn't changed.** RustyLlama's programs still aren't code-signed, so Windows may still show "Unknown publisher". Restore previous version works as before.
+- **Updating to 0.3.5** works the same as before. From 0.3.5 on, Install update only accepts signed releases.
 
-Validation: context-plan tests cover output/safety reservation, current and historical attachments, history limits, multilingual text, oversized system/draft content, unsupported local media, unknown cloud limits and shortened/missing references. Isolated UI tests exercise the inspector in dark/light themes and check project/memory/attachment inclusion without generation. Clipboard copy verification is explicitly skipped where OS access is denied; synthetic paste/drop remain covered.
+Validation: update tests cover signed and unsigned releases, signatures for another tag, another key or a changed list, malformed signatures, the built-in key and the signing script's format.

@@ -16,8 +16,18 @@ internal static class UpdateTests
     }
     private static byte[] Zip(string name) => Zip((name, "test fixture"));
     private static string Asset(string tag, string name) => $"https://github.com/remicks/RustyLlama/releases/download/{tag}/{name}";
-    private static string Release(string tag, bool prerelease, bool draft = false, bool assets = true) =>
-        $$"""{"tag_name":"{{tag}}","draft":{{(draft ? "true" : "false")}},"prerelease":{{(prerelease ? "true" : "false")}},"assets":[{{(assets ? $$"""{"name":"RustyLlama-{{tag.TrimStart('v')}}-win-x64.zip","browser_download_url":"{{Asset(tag, $"RustyLlama-{tag.TrimStart('v')}-win-x64.zip")}}"},{"name":"SHA256SUMS.txt","browser_download_url":"{{Asset(tag, "SHA256SUMS.txt")}}"}""" : "")}}]}""";
+    private static string Release(string tag, bool prerelease, bool draft = false, bool assets = true, bool signed = true) =>
+        $$"""{"tag_name":"{{tag}}","draft":{{(draft ? "true" : "false")}},"prerelease":{{(prerelease ? "true" : "false")}},"assets":[{{(assets ? $$"""{"name":"RustyLlama-{{tag.TrimStart('v')}}-win-x64.zip","browser_download_url":"{{Asset(tag, $"RustyLlama-{tag.TrimStart('v')}-win-x64.zip")}}"},{"name":"SHA256SUMS.txt","browser_download_url":"{{Asset(tag, "SHA256SUMS.txt")}}"}""" + (signed ? $$""",{"name":"SHA256SUMS.txt.sig","browser_download_url":"{{Asset(tag, "SHA256SUMS.txt.sig")}}"}""" : "") : "")}}]}""";
+    // Throwaway signing key for tests; the real private key never appears here.
+    private static readonly ECDsa TestKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    private static string TestPublicKey => Convert.ToBase64String(TestKey.ExportSubjectPublicKeyInfo());
+    private static string Sign(string tag, byte[] sums) => Convert.ToBase64String(TestKey.SignData(UpdateSignature.Payload(tag, sums), HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+    // Serves a checksum list (signed for tagToSign), its signature and the package.
+    private static UpdateService Serving(string sums, byte[] package, string tagToSign = "v0.1.5", string? signature = null) => new(new Handler(r =>
+    {
+        var path = r.RequestUri!.AbsolutePath; var list = Encoding.UTF8.GetBytes(sums);
+        return new(HttpStatusCode.OK) { Content = new ByteArrayContent(path.EndsWith("SHA256SUMS.txt") ? list : path.EndsWith(".sig") ? Encoding.ASCII.GetBytes(signature ?? Sign(tagToSign, list)) : package) };
+    })) { SigningKey = TestPublicKey };
     private static UpdateService Api(string json) => new(new Handler(_ => new(HttpStatusCode.OK) { Content = new StringContent(json) }));
     public static async Task RunAsync(string root, Action<bool, string> check)
     {
@@ -36,23 +46,47 @@ internal static class UpdateTests
         {
             var found = await updates.CheckAsync(default);
             check(found is { Prerelease: true } && found.Version == later && found.Package.AbsolutePath.EndsWith($"RustyLlama-{later}-win-x64.zip"), "Newest release is offered, including previews, while drafts and odd tags are ignored");
+            check(found?.Signature?.AbsolutePath.EndsWith("SHA256SUMS.txt.sig") == true, "A signed release offers its signature for checking");
         }
+        using (var updates = Api("[" + Release("v" + next, false, signed: false) + "]"))
+            check(await updates.CheckAsync(default) is { Signature: null }, "An unsigned release is still reported, without a signature");
         using (var updates = Api("[" + Release("v" + UpdateService.Current, false) + ",{\"tag_name\":\"v0.0.1\",\"draft\":false,\"prerelease\":false,\"assets\":[]}]"))
             check(await updates.CheckAsync(default) is null, "No update is offered when the current version is the newest");
         using (var updates = Api("[" + Release("v" + next, false, assets: false) + "]"))
         { bool rejected = false; try { await updates.CheckAsync(default); } catch (IOException ex) { rejected = ex.Message.Contains("missing"); } check(rejected, "A release without its ZIP and checksum is rejected"); }
 
         var good = Zip("RustyLlama.exe"); var hash = Convert.ToHexString(SHA256.HashData(good));
-        var release = new AvailableUpdate(new(0, 1, 5), new(UpdateService.ReleasesPage), new(Asset("v0.1.5", "RustyLlama-0.1.5-win-x64.zip")), new(Asset("v0.1.5", "SHA256SUMS.txt")));
-        using (var updates = new UpdateService(new Handler(r => new(HttpStatusCode.OK) { Content = new ByteArrayContent(r.RequestUri!.AbsolutePath.EndsWith("SHA256SUMS.txt") ? Encoding.UTF8.GetBytes(hash + "  RustyLlama-0.1.5-win-x64.zip\n") : good) })))
+        var release = new AvailableUpdate(new(0, 1, 5), new(UpdateService.ReleasesPage), new(Asset("v0.1.5", "RustyLlama-0.1.5-win-x64.zip")), new(Asset("v0.1.5", "SHA256SUMS.txt")), Signature: new(Asset("v0.1.5", "SHA256SUMS.txt.sig")));
+        string goodSums = hash + "  RustyLlama-0.1.5-win-x64.zip\n";
+        using (var updates = Serving(goodSums, good))
         { var path = await updates.StageAsync(release, root, default); check(File.Exists(path) && !Directory.GetFiles(root, "*.exe").Any(), "Verified update ZIPs download without extracting or executing binaries"); }
+        async Task Refused(UpdateService updates, AvailableUpdate offer, string folder, string label)
+        {
+            bool rejected = false; try { await updates.StageAsync(offer, Path.Combine(root, folder), default); } catch (IOException) { rejected = true; }
+            check(rejected && (!Directory.Exists(Path.Combine(root, folder)) || !Directory.GetFiles(Path.Combine(root, folder)).Any()), label);
+        }
+        using (var updates = Serving(goodSums, good)) await Refused(updates, release with { Signature = null }, "unsigned", "A release without SHA256SUMS.txt.sig is never downloaded");
+        using (var updates = Serving(goodSums, good, tagToSign: "v0.1.4")) await Refused(updates, release, "other-tag", "A signature made for another release tag is refused");
+        using (var updates = Serving(goodSums, good, signature: "not base64!")) await Refused(updates, release, "malformed-sig", "A malformed signature is refused");
+        using (var updates = new UpdateService(new Handler(r => new(HttpStatusCode.OK) { Content = new ByteArrayContent(r.RequestUri!.AbsolutePath.EndsWith(".sig") ? Encoding.ASCII.GetBytes(Sign("v0.1.5", Encoding.UTF8.GetBytes(goodSums))) : r.RequestUri.AbsolutePath.EndsWith("SHA256SUMS.txt") ? Encoding.UTF8.GetBytes(goodSums) : good) })))
+            await Refused(updates, release, "real-key", "Throwaway test signatures don't verify against the real release key");
+        using (var other = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+            check(!UpdateSignature.Verify("v0.1.5", Encoding.UTF8.GetBytes(goodSums), Sign("v0.1.5", Encoding.UTF8.GetBytes(goodSums)), Convert.ToBase64String(other.ExportSubjectPublicKeyInfo())), "A signature from another key fails");
+        check(!UpdateSignature.Verify("v0.1.5", Encoding.UTF8.GetBytes(goodSums.Replace('a', 'b').Replace('0', '1')), Sign("v0.1.5", Encoding.UTF8.GetBytes(goodSums)), TestPublicKey), "A changed checksum list fails the signature");
+        using (var real = ECDsa.Create())
+        { real.ImportSubjectPublicKeyInfo(Convert.FromBase64String(UpdateSignature.PublicKey), out _); check(real.KeySize == 256, "The built-in release key is a P-256 public key"); }
+        check(Encoding.UTF8.GetString(UpdateSignature.Payload("v0.1.5", [])) == "remicks/RustyLlama update signature v1\nv0.1.5\n", "The signed text names this repository and the release tag");
+        string? script = null;
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null && script is null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, "Sign-Release.ps1"))) script = File.ReadAllText(Path.Combine(dir.FullName, "Sign-Release.ps1"));
+        check(script is not null && script.Contains("$Repo = 'remicks/RustyLlama'") && script.Contains("\"$Repo update signature v1`n$Tag`n\"") && !script.Contains("BEGIN " + "PRIVATE KEY"), "The signing script signs the same text RustyLlama checks and holds no key material");
         foreach (var name in new[] { "../escape.exe", "C:/evil.exe", "folder/../../escape.exe", "_previous-version/RustyLlama.exe" })
         {
             var file = Path.Combine(root, "unsafe.zip"); await File.WriteAllBytesAsync(file, Zip(("RustyLlama.exe", "x"), (name, "x")));
             bool rejected = false; try { UpdateService.InspectPackage(file); } catch (IOException) { rejected = true; }
             check(rejected, "Unsafe update archive path is rejected: " + name);
         }
-        using (var updates = new UpdateService(new Handler(r => new(HttpStatusCode.OK) { Content = new ByteArrayContent(r.RequestUri!.AbsolutePath.EndsWith("SHA256SUMS.txt") ? Encoding.UTF8.GetBytes(new string('0',64) + "  RustyLlama-0.1.5-win-x64.zip\n") : good) })))
+        using (var updates = Serving(new string('0',64) + "  RustyLlama-0.1.5-win-x64.zip\n", good))
         { bool rejected = false; try { await updates.StageAsync(release, Path.Combine(root, "bad-hash"), default); } catch (IOException) { rejected = true; } check(rejected && !Directory.GetFiles(Path.Combine(root, "bad-hash")).Any(), "Mismatched update hashes are rejected and temporary packages removed"); }
 
         // Installer: replace program files, keep user files, roll back.

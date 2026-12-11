@@ -1,0 +1,28 @@
+name: Announce RustyLlama release
+# Runs when a signed draft is published by Sign-Release.ps1, so only signed releases are announced.
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  announce:
+    if: github.repository == 'remicks/RustyLlama'
+    runs-on: windows-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
+      - name: Verify Discord announcement safeguards
+        shell: pwsh
+        run: ./scripts/Test-ReleaseAnnouncement.ps1
+      - name: Announce release to Discord
+        shell: pwsh
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: ./scripts/Announce-Release.ps1 -Tag $env:TAG -Repository $env:GITHUB_REPOSITORY -NotesPath RELEASE-NOTES.md

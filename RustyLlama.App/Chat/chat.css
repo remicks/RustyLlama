@@ -54,7 +54,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:8px;background:var(--a
 .files{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 6px}
 .file{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:3px 9px;border:1px solid var(--border);border-radius:999px;background:var(--raised);color:var(--text);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .file .remove{background:transparent;color:var(--muted);padding:0 0 0 4px;font-size:14px;line-height:1;align-self:center}.file .remove:hover{color:var(--text)}
-#attach{background:transparent;color:var(--muted);border:1px solid var(--border);padding:8px 11px;font-size:16px;align-self:flex-end}#attach:hover{color:var(--text);border-color:var(--accentText)}
+#attach{background:transparent;color:var(--muted);border:1px solid var(--border);padding:8px 11px;font-size:16px;align-self:flex-end}#attach:hover{color:var(--text);border-color:var(--accentText)}.icon{font-family:'Segoe Fluent Icons','Segoe MDL2 Assets';font-size:15px;line-height:1}
 header .usage{font-size:11px;color:var(--muted);opacity:.8}body.no-time header .usage{display:none}
 body[data-style=bubbles] .user .files{justify-content:flex-end}
 

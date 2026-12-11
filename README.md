@@ -1,6 +1,6 @@
 # RustyLlama
 
-Version **0.3.6** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **0.3.7** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
 ## Install
 
@@ -52,7 +52,7 @@ Install a current trusted **stable-diffusion.cpp** Windows Vulkan runtime from [
 - Use the running LLM to refine a prompt, or an assistant reply's Use as image prompt button. Neither action generates an image automatically. Review the prompt and click Generate.
 - Preview results in the session gallery and use Save PNG to copy one elsewhere. Generated PNGs remain in private app data. Prompt files are temporary, runtime output is discarded, and generation metadata is disabled. This first image studio supports text-to-image; reference-image editing is not exposed yet.
 
-The **Save settings** button stays below the scrollable Settings area, with save feedback below it, so it remains available at any scroll position. Sidebar and overlay sections keep their own Apply controls.
+The **Save settings** button stays below the scrollable Settings area and saves every section at once: startup, runtime and downloads, sidebar, replies, saved chats, overlay and chat bar. **Discard changes** puts the page back, and leaving Settings with unsaved changes asks whether to save them.
 
 ## Tray, chat and performance
 
@@ -120,7 +120,7 @@ RustyLlama checks the public GitHub releases of `remicks/RustyLlama` (stable and
 
 **Install update** first checks the release's signature: since v0.3.5 each release's `SHA256SUMS.txt` is signed with a release key kept offline on the maintainer's PC (never on GitHub) and published as `SHA256SUMS.txt.sig`, and a release whose signature is missing or doesn't verify is never downloaded (see [CODE-SIGNING-POLICY.md](CODE-SIGNING-POLICY.md)). It then downloads the portable ZIP, checks it against the signed `SHA256SUMS.txt` entry and for unsafe archive paths, duplicates, symlinks and size limits, stops the owned model, replaces RustyLlama's own program files in its folder and restarts. Files that are not in the package (models, runtimes, anything else kept there) and per-user settings/chats in LocalAppData are not touched. Replaced files go to `_previous-version` in the app folder, and **Restore previous version** on the Updates page swaps them back. Any failure during install restores the original files. The app folder must be writable by your account; development builds (`bin\Debug`, `bin\Release`) refuse to update.
 
-Releases are not publisher-signed: the checksum proves the download matches what was published on the release, not who published it.
+The program files themselves aren't Authenticode-signed. The signed checksum list is what proves an update is the one the maintainer released.
 
 ## Local coding clients
 
@@ -162,7 +162,7 @@ Large verified model downloads retain completed parallel chunks on cancellation.
 
 ## Engine dashboard and hardware advisor (v0.3.3)
 
-Open **Your models > Engine dashboard** (also available under Add models) for managed profiles and saved Ollama/LM Studio/compatible connections. Refresh reads metadata only, without generating a reply or starting an external service. Results include the saved model's availability, local endpoint, supported integration, host ownership and the last setup test. Use for chat selects a target without loading it. Start/stop operate only on RustyLlama's managed model; Add/reconnect opens guided setup. Removing a connection preserves its host and weights.
+Open **Your models > Engine dashboard** for managed profiles and saved Ollama/LM Studio/compatible connections. Refresh reads metadata only, without generating a reply or starting an external service. Results include the saved model's availability, local endpoint, supported integration, host ownership and the last setup test. Use for chat selects a target without loading it. Start/stop operate only on RustyLlama's managed model; Add/reconnect opens guided setup. Removing a connection preserves its host and weights.
 
 Open **Model advisor** from Your models, the catalog or guided GGUF setup. Windows reports current available system RAM and total dedicated VRAM per adapter through read-only APIs. Choose a text model/quantization and context, or inspect a local GGUF. Estimates intentionally use a broad heuristic and capacity headroom: they are not measured requirements, free VRAM, pooled multi-GPU memory, image-pipeline estimates or compatibility promises. Other applications may already use the GPU. Suggestions never change runtime settings, download weights or load a model; validate architecture/GPU support using the explicit setup test.
 

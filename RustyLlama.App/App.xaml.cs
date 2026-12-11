@@ -105,13 +105,13 @@ public partial class App : Application
             if (uiTest)
                 Dispatcher.BeginInvoke(async () => {
                     try { await Window.RunUiTestAsync(); File.WriteAllText(Path.Combine(Store.Folder, "ui-result.txt"), "PASS: themes, tray/window behavior, rejected drafts, streaming while hidden, safe code blocks, performance history and Gaming mode. Simulated backend only; no model loaded."); }
-                    catch (Exception ex) { File.WriteAllText(Path.Combine(Store.Folder, "ui-result.txt"), "FAIL: " + ex); }
+                    catch (Exception ex) { File.WriteAllText(Path.Combine(Store.Folder, "ui-result.txt"), "FAIL: " + ex); testExitCode = 1; }
                     finally { await ExitAsync(true); }
                 });
             if (e.Args.Contains("--smoke-test"))
                 Dispatcher.BeginInvoke(async () => {
                     try { await Window.RunSmokeTestAsync(); File.WriteAllText(Path.Combine(Store.Folder, "smoke-result.txt"), "PASS: Embedded chat, authenticated generation, theme/font update, hide/reopen, and model stop."); }
-                    catch (Exception ex) { File.WriteAllText(Path.Combine(Store.Folder, "smoke-result.txt"), "FAIL: " + ex); }
+                    catch (Exception ex) { File.WriteAllText(Path.Combine(Store.Folder, "smoke-result.txt"), "FAIL: " + ex); testExitCode = 1; }
                     finally { await ExitAsync(true); }
                 });
         }
@@ -184,7 +184,7 @@ public partial class App : Application
     private void TrayStateChanged() => Dispatcher.BeginInvoke(() => {
         RefreshTrayIcon();
         if (Settings.TrayNotifications && !Window.IsVisible && Server.State is "Ready" or "Failed")
-            tray?.ShowBalloonTip(3000, "RustyLlama - " + Server.State, Server.Detail, Forms.ToolTipIcon.Info);
+            tray?.ShowBalloonTip(3000, "RustyLlama · " + Server.State, Server.Detail, Forms.ToolTipIcon.Info);
     });
     internal UsageOverlay? Overlay { get; private set; }
     internal ChatBarWindow? ChatBar { get; private set; }
@@ -216,8 +216,10 @@ public partial class App : Application
     internal void ExternalTokensChanged() => TrayTokensChanged();
     private void TrayTokensChanged() => Dispatcher.BeginInvoke(() => {
         RefreshTrayIcon();
-        if (tray is not null && !exiting) tray.Text = Server.GamingMode ? "RustyLlama | Gaming mode - model starts paused" : Window.ExternalSelected ? Window.ExternalTokens.Tooltip : Server.IsReady ? Server.Tokens.Tooltip : "RustyLlama | " + Server.State;
+        if (tray is not null && !exiting) tray.Text = Server.GamingMode ? "RustyLlama · Gaming mode · model starts paused" : Window.ExternalSelected ? Window.ExternalTokens.Tooltip : Server.IsReady ? Server.Tokens.Tooltip : "RustyLlama | " + Server.State;
     });
+    /// <summary>Non-zero when a --ui-test or --smoke-test run failed, so scripts can't mistake a failure for a pass.</summary>
+    private int testExitCode;
     internal async Task ExitAsync(bool force = false)
     {
         if (exiting) return;
@@ -225,7 +227,7 @@ public partial class App : Application
             MessageBox.Show("Exit RustyLlama and stop its running model?", "RustyLlama", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         exiting = true;
         try { if (trayMenu is not null) trayMenu.IsOpen = false; Window.SaveWindowSize(); await Window.PrepareExitAsync(); Window.ReleaseChat(); await Server.DisposeAsync(); }
-        finally { hotkeys?.Dispose(); hotkeys = null; Overlay?.Close(); ChatBar?.Close(); ThemeManager.Applied -= RefreshTrayIcon; Server.Changed -= TrayStateChanged; Server.Changed -= TrayTokensChanged; Server.TelemetryChanged -= TrayTokensChanged; tray?.Dispose(); trayImage?.Dispose(); Window.AllowClose = true; Window.Close(); Shutdown(); }
+        finally { hotkeys?.Dispose(); hotkeys = null; Overlay?.Close(); ChatBar?.Close(); ThemeManager.Applied -= RefreshTrayIcon; Server.Changed -= TrayStateChanged; Server.Changed -= TrayTokensChanged; Server.TelemetryChanged -= TrayTokensChanged; tray?.Dispose(); trayImage?.Dispose(); Window.AllowClose = true; Window.Close(); Shutdown(testExitCode); }
     }
     protected override void OnExit(ExitEventArgs e) { tray?.Dispose(); singleton?.Dispose(); base.OnExit(e); }
 }

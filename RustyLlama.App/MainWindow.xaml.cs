@@ -42,13 +42,7 @@ public partial class MainWindow : Window
         ChatDensityPicker.ItemsSource = new[] { "Comfortable", "Compact" }; ChatDensityPicker.SelectedIndex = app.Settings.ChatDensity == "compact" ? 1 : 0;
         ChatTimestampsSwitch.IsChecked = app.Settings.ChatTimestamps; ChatAvatarsSwitch.IsChecked = app.Settings.ChatAvatars;
         CustomAccent.Text = app.Settings.CustomAccent;
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
-            StartupSwitch.IsChecked = key?.GetValue("RustyLlama") is string;
-        }
-        catch (System.Security.SecurityException) { StartupSwitch.IsChecked = false; }
-        catch (UnauthorizedAccessException) { StartupSwitch.IsChecked = false; }
+        StartupSwitch.IsChecked = StartupEntryExists();
         LoadEditor();
         LoadWindowPreferences();
         UpdateStatus.Text = "Current version: " + UpdateService.Current; VersionLabel.Text = "RustyLlama · v" + UpdateService.Current; RefreshRollbackState();
@@ -60,6 +54,7 @@ public partial class MainWindow : Window
         app.Server.Performance.Changed += PerformanceChanged;
         SourceInitialized += (_, _) => { ThemeManager.TitleBar(this); InitializeSidebar(); };
         Closing += ClosingWindow;
+        Loaded += (_, _) => Accessibility.NameUnlabelledControls(this);
         StateChanged += (_, _) => { if (WindowState == WindowState.Minimized && (app.Settings.MinimizeToTray || !app.Settings.ShowInTaskbar)) HideToTray(); };
         logTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         IsVisibleChanged += (_, _) => UpdateLogTimer();
@@ -107,7 +102,7 @@ public partial class MainWindow : Window
         StopButton.IsEnabled = app.Server.ImageBusy || app.Server.State is "Ready" or "Starting";
         ModelPicker.IsEnabled = !app.Server.IsBusy;
         // A local model stopping cancels a local reply; cloud chats carry on.
-        if (web is not null) { if ((!CloudSelected && !ExternalSelected && !app.Server.IsReady) || ExternalSelected && app.Server.GamingMode) generation?.Cancel(); _ = NotifyChatStateAsync(); }
+        if (web is not null) { if ((!CloudSelected && !ExternalSelected && !app.Server.IsReady && !wakingLocal) || ExternalSelected && app.Server.GamingMode) generation?.Cancel(); _ = NotifyChatStateAsync(); }
         UpdateModelPrompt();
     }
     /// <summary>When no model (or no runtime) is installed, the chat area says so and offers the ways to get one.</summary>
@@ -133,11 +128,19 @@ public partial class MainWindow : Window
         NoRuntimeButton.Style = hasRuntime ? (Style)FindResource(typeof(Button)) : (Style)FindResource("PrimaryButton");
     }
     private void TokensChanged() => Dispatcher.BeginInvoke(UpdateTokens);
-    private void UpdateTokens() => TokenText.Text = ExternalSelected ? ExternalTokens.Display : app.Server.IsReady ? app.Server.Tokens.Display : app.Server.State;
+    // The state is already shown above; speed and token counts only mean something while a model runs.
+    private void UpdateTokens()
+    {
+        TokenText.Text = ExternalSelected ? ExternalTokens.Display : app.Server.IsReady ? app.Server.Tokens.Display : "";
+        TokenText.Visibility = TokenText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
     private async Task NavigateAsync(string page)
     {
+        if (currentPage == "Settings" && page != "Settings" && !await LeavingSettingsAsync()) return;
         if (currentPage == "Appearance" && page != "Appearance") await LeavingAppearanceAsync();
         currentPage = page;
+        // The model status card belongs to the pages that use it; elsewhere it only pushed the page down.
+        StatusCard.Visibility = page is "Chat" or "Models" ? Visibility.Visible : Visibility.Collapsed;
         ChatPage.Visibility = page == "Chat" ? Visibility.Visible : Visibility.Collapsed;
         ModelsPage.Visibility = page == "Models" ? Visibility.Visible : Visibility.Collapsed;
         AppearancePage.Visibility = page == "Appearance" ? Visibility.Visible : Visibility.Collapsed;
@@ -149,7 +152,7 @@ public partial class MainWindow : Window
         ProjectsPage.Visibility = page == "Projects" ? Visibility.Visible : Visibility.Collapsed;
         MemoryPage.Visibility = page == "Memory" ? Visibility.Visible : Visibility.Collapsed;
         UpdatesPage.Visibility = page == "Updates" ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.Text = page switch { "Chat" => "Chat", "Images" => "Image studio", "Projects" => "Projects", "Memory" => "Memory", "Updates" => "App updates", "Models" => "Your models", "Appearance" => "Make it yours", "Settings" => "App settings", "Downloads" => "Add models", "Performance" => "Performance history", _ => "Server logs" };
+        PageTitle.Text = page switch { "Chat" => "Chat", "Images" => "Images", "Projects" => "Projects", "Memory" => "Memory", "Updates" => "Updates", "Models" => "Your models", "Appearance" => "Appearance", "Settings" => "Settings", "Downloads" => "Add models", "Performance" => "Performance", _ => "Logs" };
         PageSubtitle.Text = page switch { "Chat" => "Your local model, or Claude and OpenAI models with your own API key.", "Projects" => "Shared instructions and reference files for related chats.", "Memory" => "Things every model should know about you.", "Images" => "Create images with your local GPU or CPU.", "Updates" => "Check for and install new versions from GitHub.", "Models" => "Keep your local models and runtimes in one place.", "Appearance" => "A familiar look, shared with Rusty's PC Toolkit.", "Settings" => "Choose how RustyLlama runs in the background.", "Downloads" => "Download a verified local model, or connect Claude and OpenAI with your API key.", "Performance" => "Session measurements for your in-app requests.", _ => "See what your local runtime is doing." };
         foreach (var pair in new[] { (ChatNav, "Chat"), (ProjectsNav, "Projects"), (MemoryNav, "Memory"), (ModelsNav, "Models"), (AppearanceNav, "Appearance"), (LogsNav, "Logs"), (SettingsNav, "Settings"), (DownloadsNav, "Downloads"), (PerformanceNav, "Performance"), (ImagesNav, "Images"), (UpdatesNav, "Updates") })
             pair.Item1.Tag = pair.Item2 == page ? "Selected" : null;
@@ -159,7 +162,7 @@ public partial class MainWindow : Window
         if (page == "Memory") LoadMemoryPage();
         if (page == "Logs") RefreshLogs();
         if (page == "Performance") RefreshPerformance();
-        if (page == "Settings") LoadReplySettings();
+        if (page == "Settings") { LoadReplySettings(); MarkSettingsClean(); }
         if (page == "Chat" && ChatAvailable) await EnsureChatAsync();
         UpdateLogTimer();
     }
@@ -185,12 +188,12 @@ public partial class MainWindow : Window
             if (IsVisible && currentPage == "Chat") await EnsureChatAsync();
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { if (IsVisible) MessageBox.Show(this, ex.Message, "Model startup"); else app.Server.Log(ex.Message); }
+        catch (Exception ex) { if (IsVisible) Dialogs.Problem(this, ex.Message, "Model startup"); else app.Server.Log(ex.Message); }
     }
     internal async Task StopModelAsync()
     {
         try { idleUnloadedId = null; generation?.Cancel(); await app.Server.StopAsync(); ReleaseChat(); }
-        catch (Exception ex) { MessageBox.Show(ex.Message, "Unable to stop model"); }
+        catch (Exception ex) { Dialogs.Problem(this, ex.Message, "Couldn't stop the model"); }
     }
     private void ModelSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -220,8 +223,8 @@ public partial class MainWindow : Window
     private void DeleteProfileClick(object sender, RoutedEventArgs e)
     {
         if (Selected is not { } p) return;
-        if (app.Server.ActiveProfile?.Id == p.Id) { MessageBox.Show(this, "Stop this model before deleting its profile.", "Model in use"); return; }
-        if (MessageBox.Show(this, "Delete this profile? Model files will remain on disk.", "Delete profile", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        if (app.Server.ActiveProfile?.Id == p.Id) { Status.Problem(ProfileStatus, "Stop this model before deleting its profile."); return; }
+        if (!Dialogs.Confirm(this, "Delete the profile \"" + p.Name + "\"? The model file stays on disk.", "Delete profile", destructive: true)) return;
         app.Settings.Profiles.Remove(p); RefreshModels("");
     }
     private void SaveProfileClick(object sender, RoutedEventArgs e)
@@ -233,14 +236,14 @@ public partial class MainWindow : Window
             var p = new ModelProfile { Id = selected.Id, Name = ProfileName.Text.Trim(), Executable = ExePath.Text.Trim(), Model = ModelPath.Text.Trim(), Runtime = RuntimePicker.SelectedItem as string ?? "", Acceleration = AccelerationPicker.SelectedItem as string ?? "", Device = DeviceName.Text.Trim(), Context = context, Port = port, ExcludeOverlays = OverlaySwitch.IsChecked == true };
             p.Validate();
             app.Settings.Profiles[app.Settings.Profiles.IndexOf(selected)] = p; RefreshModels(p.Id);
-            DetailText.Text = "Profile saved. Changes apply the next time you start this model.";
-        } catch (Exception ex) { MessageBox.Show(this, ex.Message, "Check profile"); }
+            ProfileStatus.Text = "Profile saved. Changes apply the next time you start this model.";
+        } catch (Exception ex) { Status.Problem(ProfileStatus, ex.Message); }
     }
     private void BrowseExeClick(object sender, RoutedEventArgs e) { var d = new OpenFileDialog { Filter = "Model runtime (*.exe)|*.exe", CheckFileExists = true }; if (d.ShowDialog(this) == true) ExePath.Text = d.FileName; }
     private void BrowseModelClick(object sender, RoutedEventArgs e) { var d = new OpenFileDialog { Filter = "GGUF model (*.gguf)|*.gguf", CheckFileExists = true }; if (d.ShowDialog(this) == true) ModelPath.Text = d.FileName; }
     private async void ApplyAppearanceClick(object sender, RoutedEventArgs e)
     {
-        if (!ThemeCatalog.ValidHex(CustomAccent.Text)) { MessageBox.Show(this, "Enter an accent like #D58AFF.", "Accent color"); return; }
+        if (!ThemeCatalog.ValidHex(CustomAccent.Text)) { Status.Problem(AppearanceStatus, "Enter a custom accent like #D58AFF."); return; }
         app.Settings.ThemeMode = ModePicker.SelectedItem as string ?? "Dark";
         app.Settings.AccentName = ThemePicker.SelectedItem as string ?? "Midnight Purple";
         app.Settings.CustomAccent = ThemeCatalog.NormalizeHex(CustomAccent.Text);
@@ -248,15 +251,6 @@ public partial class MainWindow : Window
         ReadChatView();
         ThemeManager.Apply(app.Settings); app.Save(); await SendThemeAsync(); await SendChatViewAsync();
         appearancePreview = false; AppearanceStatus.Text = "Appearance saved.";
-    }
-    private void StartupClick(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
-            if (StartupSwitch.IsChecked == true) key.SetValue("RustyLlama", "\"" + Environment.ProcessPath + "\" --tray"); else key.DeleteValue("RustyLlama", false);
-        }
-        catch (Exception ex) { StartupSwitch.IsChecked = !StartupSwitch.IsChecked; MessageBox.Show(this, ex.Message, "Startup setting"); }
     }
     private void RefreshLogs() { var text = app.Server.LogText; if (LogsText.Text != text) { LogsText.Text = text; LogsText.ScrollToEnd(); } }
 

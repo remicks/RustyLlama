@@ -43,11 +43,6 @@ public partial class MainWindow
         app.Settings.SidebarMonitor = (SidebarMonitorPicker.SelectedItem as MonitorChoice)?.Key ?? "Current";
         app.Settings.SidebarReserveSpace = SidebarReserveSwitch.IsChecked == true;
     }
-    private void ApplySidebarClick(object sender, RoutedEventArgs e)
-    {
-        ReadSidebarSettings();
-        if (app.Save()) { dock?.Configure(SidebarOptions.From(app.Settings)); if (!app.Settings.SidebarEnabled) SidebarStatus.Text = "Saved. Choose Sidebar mode in the navigation or tray menu to dock it."; }
-    }
     private void EnterSidebarClick(object sender, RoutedEventArgs e) => SetSidebar(true);
     private void LeaveSidebarClick(object sender, RoutedEventArgs e) => SetSidebar(false);
     internal void ToggleSidebar() { if (!IsVisible) Reveal(); SetSidebar(!app.Settings.SidebarEnabled); }

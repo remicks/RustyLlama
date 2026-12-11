@@ -6,10 +6,10 @@ namespace RustyLlama;
 public sealed record TokenSnapshot(string Phase, double? Rate = null, int Tokens = 0,
     double? LastRate = null, int LastTokens = 0, bool LastSampled = false)
 {
-    public string Display => Phase + (Rate is double r ? $" | {r:0.0} tok/s (sampled)" : "") +
-        (Tokens > 0 ? $" | {Tokens} tokens" : "") +
-        (LastRate is double last ? $" | Last: {last:0.0} tok/s{(LastSampled ? " (sampled)" : "")} / {LastTokens} tokens" : "");
-    public string Tooltip { get { var text = "RustyLlama | " + Display; return text.Length > 127 ? text[..127] : text; } }
+    public string Display => Phase + (Rate is double r ? $" · {r:0.0} tok/s (sampled)" : "") +
+        (Tokens > 0 ? $" · {Tokens} tokens" : "") +
+        (LastRate is double last ? $" · Last: {last:0.0} tok/s{(LastSampled ? " (sampled)" : "")} / {LastTokens} tokens" : "");
+    public string Tooltip { get { var text = "RustyLlama · " + Display; return text.Length > 127 ? text[..127] : text; } }
 }
 
 // Numeric observations only: never retain slot params, prompts, generated text or API keys.

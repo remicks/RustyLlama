@@ -108,11 +108,12 @@ public partial class MainWindow
             await NavigateAsync("Settings");
             if ((ReplyModelPicker.SelectedItem as ChatModelChoice)?.Key != "profile:" + running.Id || ReplyLengthPicker.SelectedIndex != 0 || !ReplyTemperaturePicker.IsEnabled)
                 throw new InvalidOperationException("Reply settings did not open on the chat model.");
-            ReplyLengthPicker.SelectedIndex = 1; ReplyTemperaturePicker.SelectedIndex = 3; ApplyReplySettingsClick(this, new RoutedEventArgs());
-            IdleUnloadPicker.SelectedIndex = 2; ReplyStatus.BringIntoView(); UpdateLayout(); await Task.Delay(50); SaveUiSnapshot("settings-replies.png"); IdleUnloadPicker.SelectedIndex = 0;
+            ReplyLengthPicker.SelectedIndex = 1; ReplyTemperaturePicker.SelectedIndex = 3;
+            if (!await SaveSettingsAsync()) throw new InvalidOperationException("Saving reply settings failed: " + SettingsSaveStatus.Text);
+            ReplyStatus.BringIntoView(); UpdateLayout(); await Task.Delay(50); SaveUiSnapshot("settings-replies.png");
             if (CurrentReplySettings is not { MaxTokens: 512, Temperature: 0.7 } || app.Store.Load().Replies?.GetValueOrDefault("profile:" + running.Id)?.MaxTokens != 512)
                 throw new InvalidOperationException("Reply settings were not saved.");
-            ReplyLengthPicker.SelectedIndex = 0; ReplyTemperaturePicker.SelectedIndex = 0; ApplyReplySettingsClick(this, new RoutedEventArgs());
+            ReplyLengthPicker.SelectedIndex = 0; ReplyTemperaturePicker.SelectedIndex = 0; await SaveSettingsAsync();
             if (app.Settings.Replies is not { Count: 0 }) throw new InvalidOperationException("Resetting reply settings left an entry.");
             app.Settings.Profiles.Remove(running); app.Settings.UnloadIdleMinutes = 0;
             // Diagnostics: useful facts, nothing personal.
@@ -242,7 +243,7 @@ public partial class MainWindow
             await NavigateAsync("Chat"); WindowState = WindowState.Normal; Width = 1120; Height = 780; UpdateLayout(); await Task.Delay(100); UpdateLayout();
             if (NavScroll.ScrollableHeight > 0.5) throw new InvalidOperationException("The navigation list overflows at the default window size: " + NavScroll.ScrollableHeight);
             if (ChatToolbar.ActualHeight > 50 || ChatPrivacyText.ActualHeight > 24 || Math.Abs(HistoryToggle.ActualHeight - ChatModelPicker.ActualHeight) > 1)
-                throw new InvalidOperationException($"Chat toolbar layout is off: row {ChatToolbar.ActualHeight}, note {ChatPrivacyText.ActualHeight}, button {HistoryToggle.ActualHeight} vs picker {ChatModelPicker.ActualHeight}");
+                throw new InvalidOperationException($"Chat toolbar layout is off: row {ChatToolbar.ActualHeight}, note {ChatPrivacyText.ActualHeight}, button {HistoryToggle.ActualHeight} vs picker {ChatModelPicker.ActualHeight}; width {ChatToolbar.ActualWidth:0}: " + string.Join(", ", ChatToolbar.Children.OfType<FrameworkElement>().Select(c => c.ActualWidth.ToString("0"))));
             SaveUiSnapshot("chat-toolbar.png");
             await OpenAddModelsAsync(cloud: false);
             if (PageTitle.Text != "Add models" || CloudTabShown || LocalModelsPanel.Visibility != Visibility.Visible) throw new InvalidOperationException("Add models did not open on the local downloads tab.");

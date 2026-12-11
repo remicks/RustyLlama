@@ -22,12 +22,14 @@ internal static class ThemeManager
         Set("SubtleBorderBrush", Palette.SubtleBorder); Set("HoverBrush", Palette.Hover); Set("SelectionBrush", Palette.Selection);
         Set("SelectedTextBrush", Palette.Text); Set("SwitchOffBrush", Palette.SwitchOff); Set("SwitchThumbBrush", "#FFFFFF");
         Set("AccentBrush", Accent); Set("AccentTextBrush", ThemeCatalog.ReadableAccent(Accent, Palette.Surface)); Set("OnAccentBrush", ThemeCatalog.OnAccent(Accent));
+        // Status colours: one meaning each, readable on both surfaces.
+        Set("SuccessBrush", Dark ? "#5BC48A" : "#1E7F4B"); Set("WarningBrush", Dark ? "#E0B44C" : "#8A5A00"); Set("ErrorBrush", Dark ? "#F08A9B" : "#B3261E");
         var font = settings.UiFont == "Windows system" ? new FontFamily("Segoe UI Variable Text, Segoe UI") : new FontFamily(new Uri("pack://application:,,,/"), "./Fonts/#" + FontCatalog.Normalize(settings.UiFont));
         Application.Current.Resources["UiFontFamily"] = font; Application.Current.Resources["HeadingFontFamily"] = font;
         if (SystemParameters.HighContrast)
         {
             foreach (var name in new[] { "WindowBrush", "SurfaceBrush", "RaisedBrush" }) Application.Current.Resources[name] = SystemColors.WindowBrush;
-            foreach (var name in new[] { "TextBrush", "MutedBrush", "AccentTextBrush", "BorderBrush", "SubtleBorderBrush" }) Application.Current.Resources[name] = SystemColors.WindowTextBrush;
+            foreach (var name in new[] { "TextBrush", "MutedBrush", "AccentTextBrush", "BorderBrush", "SubtleBorderBrush", "SuccessBrush", "WarningBrush", "ErrorBrush" }) Application.Current.Resources[name] = SystemColors.WindowTextBrush;
             foreach (var name in new[] { "AccentBrush", "SelectionBrush", "HoverBrush" }) Application.Current.Resources[name] = SystemColors.HighlightBrush;
             foreach (var name in new[] { "OnAccentBrush", "SelectedTextBrush" }) Application.Current.Resources[name] = SystemColors.HighlightTextBrush;
         }

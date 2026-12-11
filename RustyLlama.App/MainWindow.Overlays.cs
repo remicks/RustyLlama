@@ -42,9 +42,9 @@ public partial class MainWindow
     private void CopyToFolderClick(object sender, RoutedEventArgs e) => new CopyWindow(app, CopyMode.CopyToFolder) { Owner = this }.ShowDialog();
     private void SwitchPortableClick(object sender, RoutedEventArgs e) => new CopyWindow(app, CopyMode.SwitchToPortable) { Owner = this }.ShowDialog();
     private void InstallHereClick(object sender, RoutedEventArgs e) => new CopyWindow(app, CopyMode.InstallOnThisPc) { Owner = this }.ShowDialog();
-    internal void ShowHotkeyProblems(List<string> problems) { if (problems.Count > 0) OverlayStatus.Text = string.Join(" ", problems); }
+    internal void ShowHotkeyProblems(List<string> problems) { if (problems.Count > 0) Status.Problem(SettingsSaveStatus, string.Join(" ", problems)); }
     internal async void OpenOverlaySettings() { Reveal(); await NavigateAsync("Settings"); OverlaySection.BringIntoView(); }
-    private void ApplyOverlaySettingsClick(object sender, RoutedEventArgs e)
+    private void ReadOverlaySettings()
     {
         var p = app.Settings;
         var corner = OverlayCornerPicker.SelectedItem as string ?? "Top right";
@@ -55,11 +55,6 @@ public partial class MainWindow
         p.OverlayHotkey = OverlayHotkeyPicker.SelectedItem as string ?? "None"; p.ChatBarHotkey = ChatBarHotkeyPicker.SelectedItem as string ?? "None";
         p.OverlayOnStart = OverlayOnStartSwitch.IsChecked == true; p.OverlayLocked = OverlayLockSwitch.IsChecked == true; p.OverlayClickThrough = OverlayClickSwitch.IsChecked == true;
         p.ChatBarEnabled = ChatBarSwitch.IsChecked == true;
-        if (p.OverlayHotkey != "None" && p.OverlayHotkey == p.ChatBarHotkey && p.ChatBarEnabled) { OverlayStatus.Text = "The overlay and chat bar need different shortcuts."; return; }
-        if (!app.Save()) return;
-        app.Overlay?.Configure();
-        var problems = app.ApplyHotkeys();
-        OverlayStatus.Text = problems.Count == 0 ? "Overlay settings saved." : string.Join(" ", problems);
     }
     private void ToggleOverlayClick(object sender, RoutedEventArgs e) => app.ToggleOverlay();
     private void OpenChatBarClick(object sender, RoutedEventArgs e) => app.OpenChatBar();

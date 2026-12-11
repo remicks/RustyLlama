@@ -11,6 +11,20 @@ public partial class MainWindow
     private void LoadWindowPreferences()
     {
         var p = app.Settings;
+        LoadSettingsPage();
+        LoadImageEditor();
+        CatalogFilter.ItemsSource = new[] { "Text models", "Image models and components", "All models" };
+        CatalogFilter.SelectedIndex = 0;
+        if (p.RememberWindowSize && double.IsFinite(p.WindowWidth) && double.IsFinite(p.WindowHeight))
+        {
+            Width = Math.Clamp(p.WindowWidth, MinWidth, Math.Max(MinWidth, SystemParameters.WorkArea.Width));
+            Height = Math.Clamp(p.WindowHeight, MinHeight, Math.Max(MinHeight, SystemParameters.WorkArea.Height));
+        }
+    }
+    /// <summary>Puts the saved general settings back into the Settings page controls.</summary>
+    private void LoadSettingsPage()
+    {
+        var p = app.Settings;
         StartInTraySwitch.IsChecked = p.StartInTray;
         MinimizeSwitch.IsChecked = p.MinimizeToTray;
         CloseSwitch.IsChecked = p.CloseToTray;
@@ -23,14 +37,7 @@ public partial class MainWindow
         DownloadFolderBox.Text = p.DownloadFolder;
         LoadIdleSetting();
         TextRuntimeBox.Text = p.TextRuntime;
-        LoadImageEditor();
-        CatalogFilter.ItemsSource = new[] { "Text models", "Image models and components", "All models" };
-        CatalogFilter.SelectedIndex = 0;
-        if (p.RememberWindowSize && double.IsFinite(p.WindowWidth) && double.IsFinite(p.WindowHeight))
-        {
-            Width = Math.Clamp(p.WindowWidth, MinWidth, Math.Max(MinWidth, SystemParameters.WorkArea.Width));
-            Height = Math.Clamp(p.WindowHeight, MinHeight, Math.Max(MinHeight, SystemParameters.WorkArea.Height));
-        }
+        SaveHistorySwitch.IsChecked = p.SaveChatHistory;
     }
     internal void SaveWindowSize()
     {
@@ -69,10 +76,14 @@ public partial class MainWindow
     }
     private async void DownloadsClick(object sender, RoutedEventArgs e) => await OpenAddModelsAsync(cloud: false);
     private async void SettingsClick(object sender, RoutedEventArgs e) => await NavigateAsync("Settings");
-    private void SaveSettingsClick(object sender, RoutedEventArgs e)
+    /// <summary>Saves every section of the Settings page at once: general, sidebar, replies, saved chats, overlay and chat bar.</summary>
+    private async void SaveSettingsClick(object sender, RoutedEventArgs e) => await SaveSettingsAsync();
+    private async Task<bool> SaveSettingsAsync()
     {
         try
         {
+            if (OverlayHotkeyPicker.SelectedItem as string is { } hotkey && hotkey != "None" && hotkey == ChatBarHotkeyPicker.SelectedItem as string && ChatBarSwitch.IsChecked == true)
+                throw new ArgumentException("The overlay and chat bar need different shortcuts.");
             var folder = DownloadFolderBox.Text.Trim();
             if (!Path.IsPathFullyQualified(folder) || folder.StartsWith(@"\\", StringComparison.Ordinal)) throw new ArgumentException("Choose a folder on a local drive.");
             var p = app.Settings;
@@ -90,9 +101,25 @@ public partial class MainWindow
             var runtime = TextRuntimeBox.Text.Trim();
             if (runtime.Length > 0 && (!Path.IsPathFullyQualified(runtime) || !File.Exists(runtime) || !runtime.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("Select an existing text runtime executable, or leave it blank until installed.");
             p.TextRuntime = runtime;
-            if (app.Save()) { DetailText.Text = SettingsSaveStatus.Text = "Settings saved."; UpdateModelPrompt(); }
+            bool historyChanged = p.SaveChatHistory != (SaveHistorySwitch.IsChecked == true);
+            p.SaveChatHistory = SaveHistorySwitch.IsChecked == true;
+            ReadSidebarSettings();
+            ApplyReplyEdits();
+            ReadOverlaySettings();
+            if (!app.Save()) { Status.Problem(SettingsSaveStatus, "Settings couldn't be saved. Check free space and folder access."); return false; }
+            var problems = new List<string>();
+            if (!WriteStartupEntry()) problems.Add("Windows didn't allow changing the sign-in startup entry.");
+            dock?.Configure(SidebarOptions.From(app.Settings));
+            app.Overlay?.Configure();
+            problems.AddRange(app.ApplyHotkeys());
+            UpdateModelPrompt();
+            if (historyChanged) await SendChatViewAsync();
+            settingsSnapshot = SettingsSnapshot();
+            if (problems.Count > 0) Status.Problem(SettingsSaveStatus, "Settings saved, but: " + string.Join(" ", problems));
+            else SettingsSaveStatus.Text = "Settings saved.";
+            return true;
         }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Settings"); }
+        catch (ArgumentException ex) { Status.Problem(SettingsSaveStatus, ex.Message); return false; }
     }
     private void BrowseDownloadFolderClick(object sender, RoutedEventArgs e)
     {
@@ -220,20 +247,20 @@ public partial class MainWindow
         }
         app.Settings.ThemeMode = "Dark"; ThemeManager.Apply(app.Settings);
         await NavigateAsync("Settings");
-        SaveSettingsClick(this, new RoutedEventArgs());
+        await SaveSettingsAsync();
         var stored = app.Store.Load();
         if (stored.MinimizeToTray != app.Settings.MinimizeToTray || stored.CloseToTray != app.Settings.CloseToTray) throw new InvalidOperationException("Settings persistence failed.");
         if (TrayIconFactory.LookFor("Stopped", false, "Stopped") != TrayLook.Stopped || TrayIconFactory.LookFor("Ready", false, "Idle") != TrayLook.Idle ||
             TrayIconFactory.LookFor("Ready", false, "Generating") != TrayLook.Busy || TrayIconFactory.LookFor("Ready", false, "Processing prompt") != TrayLook.Busy ||
             TrayIconFactory.LookFor("Starting", false, "Starting") != TrayLook.Busy || TrayIconFactory.LookFor("Stopped", true, "Stopped") != TrayLook.Busy ||
             TrayIconFactory.LookFor("Failed", false, "Failed") != TrayLook.Failed) throw new InvalidOperationException("Tray idle/busy mapping failed.");
-        TaskbarSwitch.IsChecked = false; SaveSettingsClick(this, new RoutedEventArgs());
+        TaskbarSwitch.IsChecked = false; await SaveSettingsAsync();
         if (ShowInTaskbar || app.Store.Load().ShowInTaskbar) throw new InvalidOperationException("Hiding the taskbar button failed to apply or persist.");
         var savedMinimize = app.Settings.MinimizeToTray; app.Settings.MinimizeToTray = false;
         Reveal(); WindowState = WindowState.Minimized; await Task.Delay(20);
         if (IsVisible) throw new InvalidOperationException("Minimizing without a taskbar button must hide to the tray.");
         app.Settings.MinimizeToTray = savedMinimize; Reveal();
-        TaskbarSwitch.IsChecked = true; SaveSettingsClick(this, new RoutedEventArgs());
+        TaskbarSwitch.IsChecked = true; await SaveSettingsAsync();
         if (!ShowInTaskbar || !app.Store.Load().ShowInTaskbar) throw new InvalidOperationException("Restoring the taskbar button failed.");
         // Navigation marks exactly the current page.
         await NavigateAsync("Updates");

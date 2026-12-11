@@ -28,7 +28,7 @@ internal sealed class ChatBarWindow : Window
         SetResourceReference(FontFamilyProperty, "UiFontFamily"); SetResourceReference(ForegroundProperty, "TextBrush");
         input.SetResourceReference(ForegroundProperty, "TextBrush"); input.SetResourceReference(TextBox.CaretBrushProperty, "TextBrush");
         answer.SetResourceReference(ForegroundProperty, "TextBrush");
-        hint.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); status.SetResourceReference(TextBlock.ForegroundProperty, "AccentTextBrush");
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); status.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
         send.Style = start.Style = (Style)Application.Current.Resources["PrimaryButton"];
         var frame = new Border { CornerRadius = new(14), Padding = new(16, 12, 14, 14), BorderThickness = new(1), Margin = new(18), Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Opacity = 0.45 } };
         frame.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush"); frame.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
@@ -110,7 +110,7 @@ internal sealed class ChatBarWindow : Window
             answer.Text = reply; conversation.Add(new ChatMessage("assistant", reply)); status.Text = result.Note ?? (result.Usage?.Cost is { } cost ? $"{result.Usage.InputTokens + result.Usage.OutputTokens:N0} tokens · ${cost:0.0000}" : "");
         }
         catch (OperationCanceledException) { status.Text = "Stopped."; if (answer.Text.Length > 0) conversation.Add(new ChatMessage("assistant", answer.Text)); }
-        catch (Exception ex) { status.Text = ex.Message; }
+        catch (Exception ex) { Status.Problem(status, ex.Message); }
         finally { generation.Dispose(); generation = null; Refresh(); if (status.Text.Length > 0) status.Visibility = Visibility.Visible; if (IsVisible) input.Focus(); }
     }
     internal void SetInputForTest(string text) => input.Text = text;

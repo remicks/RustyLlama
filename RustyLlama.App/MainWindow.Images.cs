@@ -57,7 +57,7 @@ public partial class MainWindow
             if (!int.TryParse(ImageWidthBox.Text, out var width) || !int.TryParse(ImageHeightBox.Text, out var height) || !int.TryParse(ImageStepsBox.Text, out var steps) || !int.TryParse(ImageSeedBox.Text, out var seed)) throw new ArgumentException("Dimensions, steps and seed must be whole numbers.");
             var request = new ImageRequest(ImagePromptBox.Text.Trim(), width, height, steps, seed); request.Validate();
             if (app.Server.GamingMode) throw new InvalidOperationException("Turn off Gaming mode before generating images.");
-            if (app.Server.State is "Ready" or "Starting" && MessageBox.Show(this, "Unload RustyLlama's text model to generate this image? Active text requests will be cancelled. Other apps' models are unaffected.", "Switch to image generation", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (app.Server.State is "Ready" or "Starting" && Dialogs.Show(this, "Unload RustyLlama's text model to generate this image? Active text requests will be cancelled. Other apps' models are unaffected.", "Switch to image generation", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             GenerateImageButton.IsEnabled = false; CancelImageButton.IsEnabled = true; RefineImagePromptButton.IsEnabled = false;
             imageTaskCancellation = new CancellationTokenSource(); generation?.Cancel();
             refineCancellation?.Cancel();

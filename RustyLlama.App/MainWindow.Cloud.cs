@@ -55,7 +55,7 @@ public partial class MainWindow
     private void UpdateChatPrivacy()
     {
         var cloud = SelectedCloudModel;
-        ChatPrivacyText.Text = ExternalSelected ? "Local service - " + (SelectedExternalModel?.Endpoint ?? "connection unavailable") + ". Its privacy settings apply." : cloud is null ? "🔒 Stays on this PC · " + (LocalModelName ?? "no local model yet")
+        ChatPrivacyText.Text = ExternalSelected ? "Local service · " + (SelectedExternalModel?.Endpoint ?? "connection unavailable") + ". Its privacy settings apply." : cloud is null ? "🔒 Stays on this PC · " + (LocalModelName ?? "no local model yet")
             : "☁ Cloud model · sent to " + (cloud.Provider == CloudProvider.Anthropic ? "Anthropic" : "OpenAI") + " with your API key";
         ChatPrivacyText.SetResourceReference(TextBlock.ForegroundProperty, cloud is null ? "MutedBrush" : "AccentTextBrush");
         UpdateChatTargetBadge();
@@ -142,7 +142,7 @@ public partial class MainWindow
     private async void DeleteChatClick(object sender, RoutedEventArgs e)
     {
         if (HistoryList.SelectedItem is not ConversationSummary picked || chatBusy) return;
-        if (MessageBox.Show(this, "Delete \"" + picked.Title + "\" and its attached files from this PC? This can't be undone.", "Delete chat", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (Dialogs.Show(this, "Delete \"" + picked.Title + "\" and its attached files from this PC? This can't be undone.", "Delete chat", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         bool current = picked.Id == conversation?.Id;
         Conversations.Delete(picked.Id);
         if (current) { ResetEdit(); conversation = null; history.Clear(); partialResponse = ""; await RestoreChatAsync(); }
@@ -155,7 +155,6 @@ public partial class MainWindow
         var keys = CloudKeys;
         string State(CloudProvider p) => keys.Get(p) is { } k ? "Key saved (ends in …" + k[^4..] + ")" : "No key saved";
         AnthropicKeyStatus.Text = State(CloudProvider.Anthropic); OpenAIKeyStatus.Text = State(CloudProvider.OpenAI);
-        SaveHistorySwitch.IsChecked = app.Settings.SaveChatHistory;
         var connected = new List<string>();
         if (keys.Has(CloudProvider.Anthropic)) connected.AddRange(CloudCatalog.Claude.Select(m => m.Label));
         if (keys.Has(CloudProvider.OpenAI)) { var listed = OpenAIModelsFromSettings().ToList(); connected.AddRange((listed.Count > 0 ? listed : CloudCatalog.OpenAIKnown.ToList()).Select(m => m.Label)); }
@@ -197,11 +196,10 @@ public partial class MainWindow
     }
     private void CopyAnthropicConsoleClick(object sender, RoutedEventArgs e) => CopyLink("https://console.anthropic.com/settings/keys");
     private void CopyOpenAIConsoleClick(object sender, RoutedEventArgs e) => CopyLink("https://platform.openai.com/api-keys");
-    private async void SaveHistoryClick(object sender, RoutedEventArgs e) { app.Settings.SaveChatHistory = SaveHistorySwitch.IsChecked == true; app.Save(); await SendChatViewAsync(); }
     private async void DeleteAllChatsClick(object sender, RoutedEventArgs e)
     {
         if (chatBusy || app.ChatBar?.Busy == true) { ChatsStatus.Text = "Stop the reply that is running, then delete all chats."; return; }
-        if (MessageBox.Show(this, "Delete all saved chats and their attached files from this PC? The open chat is cleared too. This can't be undone.", "Delete all chats", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (Dialogs.Show(this, "Delete all saved chats and their attached files from this PC? The open chat is cleared too. This can't be undone.", "Delete all chats", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         if (chatBusy) return;
         // Clear the open chat first, so nothing in memory can save a deleted chat back to disk.
         ResetEdit(); conversation = null; history.Clear(); partialResponse = ""; pendingAttachments.Clear();

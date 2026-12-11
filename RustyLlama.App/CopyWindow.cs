@@ -5,7 +5,7 @@ namespace RustyLlama;
 public enum CopyMode { CopyToFolder, SwitchToPortable, InstallOnThisPc }
 
 /// <summary>Copies RustyLlama with chosen models and runtimes to a USB stick or folder, or switches between installed and portable.</summary>
-internal sealed class CopyWindow : Window
+internal sealed class CopyWindow : DialogWindow
 {
     private readonly App app; private readonly CopyMode mode;
     private readonly string appFolder = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd('\\');
@@ -19,20 +19,17 @@ internal sealed class CopyWindow : Window
     private readonly CheckBox removeInstalled = new() { Content = "Uninstall the installed copy afterwards (your models stay where they are)" };
     private readonly CheckBox openAfter = new() { Content = "Switch to the new copy when done (RustyLlama restarts)", IsChecked = true };
     private readonly CheckBox startMenu = new() { Content = "Start menu shortcut", IsChecked = true }, desktop = new() { Content = "Desktop shortcut", IsChecked = true };
-    private readonly Button go = new() { MinWidth = 120 }, cancel = new() { Content = "Close" }, openFolder = new() { Content = "Open folder", Visibility = Visibility.Collapsed };
+    private readonly Button go = new() { MinWidth = 120 }, openFolder = new() { Content = "Open folder", Visibility = Visibility.Collapsed };
     private CancellationTokenSource? work;
     internal string Result { get; private set; } = "";
 
     internal CopyWindow(App app, CopyMode mode)
+        : base(mode switch { CopyMode.InstallOnThisPc => "Install RustyLlama on this PC", CopyMode.SwitchToPortable => "Switch to a portable copy", _ => "Copy RustyLlama to a USB stick or folder" }, 640, 640)
     {
         this.app = app; this.mode = mode;
-        Title = mode switch { CopyMode.InstallOnThisPc => "Install RustyLlama on this PC", CopyMode.SwitchToPortable => "Switch to a portable copy", _ => "Copy RustyLlama to a USB stick or folder" };
-        Width = 640; Height = 640; MinHeight = 480; WindowStartupLocation = WindowStartupLocation.CenterOwner; ShowInTaskbar = false;
-        SetResourceReference(BackgroundProperty, "WindowBrush"); SetResourceReference(ForegroundProperty, "TextBrush"); SetResourceReference(FontFamilyProperty, "UiFontFamily"); FontSize = 14;
-        SourceInitialized += (_, _) => ThemeManager.TitleBar(this);
         var root = new DockPanel { Margin = new(26, 22, 26, 20) };
         var top = new StackPanel();
-        top.Children.Add(new TextBlock { Text = Title, FontSize = 22, FontWeight = FontWeights.SemiBold, Margin = new(0, 0, 0, 6) });
+        top.Children.Add(Heading(Title));
         top.Children.Add(Muted(mode switch
         {
             CopyMode.InstallOnThisPc => "Installs this copy for your Windows account in " + Installation.DefaultFolder + " with shortcuts and an Installed apps entry. Settings, chosen models and runtimes are copied to this PC. The portable copy is left as it is.",
@@ -41,20 +38,19 @@ internal sealed class CopyWindow : Window
         }));
         if (mode != CopyMode.InstallOnThisPc)
         {
-            top.Children.Add(Label("Drive"));
             drive.ItemsSource = Drives(); drive.SelectionChanged += (_, _) => { if (drive.SelectedItem is DriveChoice d) destination.Text = Path.Combine(d.Root, "RustyLlama"); UpdateSummary(); };
-            top.Children.Add(drive);
-            top.Children.Add(Label("Folder"));
+            Labeled(top, "Drive", drive);
+            top.Children.Add(FieldLabel("Folder")); System.Windows.Automation.AutomationProperties.SetName(destination, "Folder");
             var browse = new Button { Content = "Browse…", Margin = new(8, 0, 0, 0) };
             browse.Click += (_, _) => { var d = new OpenFolderDialog { Title = "Choose where to put RustyLlama" }; if (d.ShowDialog(this) == true) { destination.Text = Path.Combine(d.FolderName, "RustyLlama"); UpdateSummary(); } };
             var row = new DockPanel(); DockPanel.SetDock(browse, Dock.Right); row.Children.Add(browse); row.Children.Add(destination); top.Children.Add(row);
             destination.TextChanged += (_, _) => UpdateSummary();
         }
-        top.Children.Add(Label("Include"));
+        top.Children.Add(FieldLabel("Include"));
         DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
 
         var bottom = new StackPanel();
-        bottom.Children.Add(summary);
+        bottom.Children.Add(summary); summary.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
         if (mode == CopyMode.SwitchToPortable)
         {
             bool installed = new Installation().ExistingFolder()?.TrimEnd('\\').Equals(appFolder, StringComparison.OrdinalIgnoreCase) == true;
@@ -68,10 +64,8 @@ internal sealed class CopyWindow : Window
         }
         bottom.Children.Add(bar); bottom.Children.Add(status);
         go.Content = mode switch { CopyMode.InstallOnThisPc => "Install", CopyMode.SwitchToPortable => "Make portable copy", _ => "Copy" };
-        go.Style = (Style)Application.Current.Resources["PrimaryButton"];
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 14, 0, 0) };
-        buttons.Children.Add(openFolder); buttons.Children.Add(cancel); buttons.Children.Add(go);
-        bottom.Children.Add(buttons);
+        Primary(go);
+        bottom.Children.Add(Footer(null, openFolder, go));
         DockPanel.SetDock(bottom, Dock.Bottom); root.Children.Add(bottom);
         root.Children.Add(new ScrollViewer { Content = itemsPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         Content = root;
@@ -85,7 +79,6 @@ internal sealed class CopyWindow : Window
         if (items.Count == 0) itemsPanel.Children.Add(Muted("No models or runtimes are set up yet; only the app and settings will be copied."));
         if (mode != CopyMode.InstallOnThisPc) drive.SelectedIndex = drive.Items.Count > 0 ? 0 : -1;
         go.Click += async (_, _) => await RunAsync();
-        cancel.Click += (_, _) => { if (work is not null) work.Cancel(); else Close(); };
         openFolder.Click += (_, _) => Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { Result } })?.Dispose();
         Closing += (_, e) => { if (work is not null) { e.Cancel = true; work.Cancel(); } };
         UpdateSummary();
@@ -98,8 +91,7 @@ internal sealed class CopyWindow : Window
             .OrderBy(d => d.DriveType == DriveType.Removable ? 0 : d.Name == system ? 2 : 1)
             .Select(d => new DriveChoice(d.Name, $"{d.Name.TrimEnd('\\')}  {(string.IsNullOrEmpty(d.VolumeLabel) ? "" : d.VolumeLabel + " · ")}{(d.DriveType == DriveType.Removable ? "USB / removable" : "Drive")} · {AppCopy.Size(d.AvailableFreeSpace)} free")).ToList();
     }
-    private static TextBlock Label(string text) => new() { Text = text, Margin = new(0, 12, 0, 6), FontWeight = FontWeights.SemiBold };
-    private static TextBlock Muted(string text) { var t = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new(0, 4, 0, 0) }; t.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); return t; }
+    protected override void CloseRequested() { if (work is not null) work.Cancel(); else Close(); }
     private CopyTarget Target() => mode == CopyMode.InstallOnThisPc ? CopyTarget.Installed() : CopyTarget.Portable(destination.Text.Trim());
     private void UpdateSummary()
     {
@@ -113,10 +105,10 @@ internal sealed class CopyWindow : Window
     {
         CopyTarget target;
         try { target = Target(); AppCopy.Validate(appFolder, target); }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or NotSupportedException) { status.Text = ex.Message; return; }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or NotSupportedException) { Status.Problem(status, ex.Message); return; }
         if (mode != CopyMode.CopyToFolder && openAfter.IsChecked != false && (app.Server.IsReady || app.Server.ImageBusy) &&
-            MessageBox.Show(this, "RustyLlama will restart from the new copy, which stops the running model. Continue?", Title, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        work = new CancellationTokenSource(); go.IsEnabled = false; cancel.Content = "Cancel"; bar.Visibility = Visibility.Visible; openFolder.Visibility = Visibility.Collapsed;
+            !Dialogs.Confirm(this, "RustyLlama will restart from the new copy, which stops the running model. Continue?", Title)) return;
+        work = new CancellationTokenSource(); go.IsEnabled = false; SetWorking(true); bar.Visibility = Visibility.Visible; openFolder.Visibility = Visibility.Collapsed;
         try
         {
             var chosen = items.Where(i => i.Box.IsChecked == true).Select(i => i.Item).ToList();
@@ -140,7 +132,7 @@ internal sealed class CopyWindow : Window
         }
         catch (OperationCanceledException) { status.Text = "Cancelled. Nothing partial was left behind."; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { status.Text = "Could not finish: " + ex.Message + " Files created by this copy were removed."; }
-        finally { work?.Dispose(); work = null; go.IsEnabled = true; cancel.Content = "Close"; }
+        finally { work?.Dispose(); work = null; go.IsEnabled = true; SetWorking(false); }
     }
     /// <summary>UI tests: copy only the app (no models or runtimes) into <paramref name="folder"/>.</summary>
     internal Task CopyAppOnlyForTestAsync(string folder) { destination.Text = folder; foreach (var (box, _) in items) box.IsChecked = false; return RunAsync(); }

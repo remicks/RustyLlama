@@ -17,7 +17,7 @@ public partial class MainWindow
             profile.Context, "Completed", measurement.Tokens, measurement.TokensPerSecond, false, measurement.FirstTokenMs, measurement.ElapsedMs, null))));
     private async void GuidedLocalSetupClick(object sender, RoutedEventArgs e)
     {
-        if (chatBusy || app.ChatBar?.Busy == true) { MessageBox.Show(this, "Finish or cancel the active chat before configuring another local model.", "Local setup"); return; }
+        if (chatBusy || app.ChatBar?.Busy == true) { await ShowPageNoticeAsync("Finish or stop the active chat before setting up another local model.", "Guided local setup"); return; }
         try
         {
             localWorkflowOpen = true;
@@ -29,7 +29,7 @@ public partial class MainWindow
                 await ChatModelSwitchedAsync();
             }
         }
-        catch (Exception ex) when (ex is IOException or ArgumentException or System.Text.Json.JsonException or UnauthorizedAccessException) { MessageBox.Show(this, "Local setup could not read its configuration: " + ex.Message, "Local setup"); }
+        catch (Exception ex) when (ex is IOException or ArgumentException or System.Text.Json.JsonException or UnauthorizedAccessException) { Dialogs.Problem(this, "Guided local setup couldn't read its configuration: " + ex.Message, "Guided local setup"); }
         finally { localWorkflowOpen = false; UpdateModelPrompt(); _ = NotifyChatStateAsync(); }
     }
 }

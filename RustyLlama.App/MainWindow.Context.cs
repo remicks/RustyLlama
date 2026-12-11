@@ -31,7 +31,7 @@ public partial class MainWindow
     }
     private async void ContextPreviewClick(object sender, RoutedEventArgs e)
     {
-        if (chatBusy || app.ChatBar?.Busy == true) { MessageBox.Show(this, "Finish the active reply before previewing the next request.", "Context preview"); return; }
+        if (chatBusy || app.ChatBar?.Busy == true) { await ShowPageNoticeAsync("Finish the active reply before previewing the next request.", "Context preview"); return; }
         try
         {
             var text = draftText;
@@ -40,6 +40,6 @@ public partial class MainWindow
             if (chatBusy || app.ChatBar?.Busy == true) return;
             new ContextPreviewWindow(PrepareOutgoingContext(text.Trim(), pendingAttachments.ToArray())) { Owner = this }.ShowDialog();
         }
-        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or System.Text.Json.JsonException) { MessageBox.Show(this, "Could not prepare the context preview. " + ex.Message, "Context preview"); }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or System.Text.Json.JsonException) { Dialogs.Problem(this, "Couldn't prepare the context preview. " + ex.Message, "Context preview"); }
     }
 }

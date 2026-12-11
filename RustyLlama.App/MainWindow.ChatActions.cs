@@ -80,6 +80,8 @@ public partial class MainWindow
     private DispatcherTimer? idleTimer;
     /// <summary>The profile unloaded for being idle; the next chat message starts it again.</summary>
     private string? idleUnloadedId;
+    /// <summary>True while a message is starting the idle-unloaded model; the model isn't Ready yet, and that must not cancel the start.</summary>
+    private bool wakingLocal;
     private void StartIdleWatch()
     {
         idleTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
@@ -136,33 +138,45 @@ public partial class MainWindow
         if (keys.Has(CloudProvider.OpenAI)) { var listed = OpenAIModelsFromSettings().ToList(); choices.AddRange((listed.Count > 0 ? listed : CloudCatalog.OpenAIKnown.ToList()).Select(m => new ChatModelChoice(m.Key, "☁ " + m.Label))); }
         ReplyLengthPicker.ItemsSource = ReplyLimits.Lengths.Select(n => n == 0 ? "Automatic" : $"{n:N0} tokens").ToArray();
         ReplyTemperaturePicker.ItemsSource = ReplyLimits.Temperatures.Select(TemperatureLabel).ToArray();
-        ReplyModelPicker.ItemsSource = choices;
-        var current = ReplyKeyFor(app.Settings.ChatModelKey);
-        ReplyModelPicker.SelectedItem = choices.FirstOrDefault(c => c.Key == current) ?? choices.FirstOrDefault();
+        loadingReplies = true;
+        try
+        {
+            ReplyModelPicker.ItemsSource = choices;
+            var current = ReplyKeyFor(app.Settings.ChatModelKey);
+            ReplyModelPicker.SelectedItem = choices.FirstOrDefault(c => c.Key == current) ?? choices.FirstOrDefault();
+        }
+        finally { loadingReplies = false; }
         ShowReplySettings();
     }
-    private void ReplyModelChanged(object sender, SelectionChangedEventArgs e) => ShowReplySettings();
+    private void ReplyModelChanged(object sender, SelectionChangedEventArgs e)
+    {
+        // Edits for the model being left stay pending until Save settings (or are dropped by Discard).
+        if (!loadingReplies && e.RemovedItems.Count > 0 && e.RemovedItems[0] is ChatModelChoice left && ReplyLengthPicker.SelectedIndex >= 0) pendingReplies[left.Key] = ReplyEdit();
+        ShowReplySettings();
+    }
+    private ReplySettings ReplyEdit() => new()
+    {
+        MaxTokens = ReplyLimits.Lengths[Math.Max(0, ReplyLengthPicker.SelectedIndex)],
+        Temperature = ReplyLimits.Temperatures[Math.Max(0, ReplyTemperaturePicker.SelectedIndex)],
+    };
     private void ShowReplySettings()
     {
-        var settings = ReplyModelPicker.SelectedItem is ChatModelChoice c ? (app.Settings.Replies ??= []).GetValueOrDefault(c.Key) ?? new() : new();
+        var settings = ReplyModelPicker.SelectedItem is ChatModelChoice c ? pendingReplies.GetValueOrDefault(c.Key) ?? (app.Settings.Replies ??= []).GetValueOrDefault(c.Key) ?? new() : new();
         ReplyLengthPicker.SelectedIndex = Math.Max(0, Array.IndexOf(ReplyLimits.Lengths, settings.MaxTokens));
         ReplyTemperaturePicker.SelectedIndex = Math.Max(0, Array.IndexOf(ReplyLimits.Temperatures, settings.Temperature));
         bool cloud = ReplyModelPicker.SelectedItem is ChatModelChoice { Key: var key } && !key.StartsWith("profile:", StringComparison.Ordinal) && !key.StartsWith("server:", StringComparison.Ordinal);
         ReplyTemperaturePicker.IsEnabled = !cloud;
         ReplyStatus.Text = cloud ? "Cloud models use their provider's temperature." : "";
     }
-    private void ApplyReplySettingsClick(object sender, RoutedEventArgs e)
+    /// <summary>Copies the reply edits (pending ones and the model shown) into the settings, ready for Save settings.</summary>
+    private void ApplyReplyEdits()
     {
-        if (ReplyModelPicker.SelectedItem is not ChatModelChoice choice) { ReplyStatus.Text = "Add a model first."; return; }
+        if (ReplyModelPicker.SelectedItem is ChatModelChoice shown) pendingReplies[shown.Key] = ReplyEdit();
         var replies = app.Settings.Replies ??= [];
-        var settings = new ReplySettings
-        {
-            MaxTokens = ReplyLimits.Lengths[Math.Max(0, ReplyLengthPicker.SelectedIndex)],
-            Temperature = ReplyLimits.Temperatures[Math.Max(0, ReplyTemperaturePicker.SelectedIndex)],
-        };
-        if (settings.MaxTokens == 0 && settings.Temperature is null) replies.Remove(choice.Key); else replies[choice.Key] = settings;
+        foreach (var (key, settings) in pendingReplies)
+            if (settings.MaxTokens == 0 && settings.Temperature is null) replies.Remove(key); else replies[key] = settings;
+        pendingReplies.Clear();
         foreach (var stale in replies.Keys.Where(k => k.StartsWith("profile:", StringComparison.Ordinal) && app.Settings.Profiles.All(p => "profile:" + p.Id != k)).ToList()) replies.Remove(stale);
-        if (app.Save()) ReplyStatus.Text = "Reply settings saved for " + (choice.Label.StartsWith("🖥 ", StringComparison.Ordinal) || choice.Label.StartsWith("☁ ", StringComparison.Ordinal) ? choice.Label[(choice.Label.IndexOf(' ') + 1)..] : choice.Label) + ".";
     }
 
     // ---- Cloud key test --------------------------------------------------------------------------------

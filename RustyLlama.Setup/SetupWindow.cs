@@ -22,7 +22,7 @@ internal sealed class SetupWindow : Window
         startup = new() { Content = "Start RustyLlama when I sign in to Windows" }, launch = new() { Content = "Open RustyLlama when setup finishes", IsChecked = true };
     // Runtimes
     private readonly ComboBox textRuntime = new(), imageRuntime = new();
-    private readonly CheckBox wantImages = new() { Content = "Also install the image runtime (for the image studio)", Margin = new(0, 14, 0, 8) };
+    private readonly CheckBox wantImages = new() { Content = "Also install the image runtime (for Images)", Margin = new(0, 14, 0, 8) };
     private readonly CheckBox webView = new() { Content = "Microsoft Edge WebView2 Runtime (needed for chat)", Margin = new(0, 14, 0, 0) };
     // Installing
     private readonly ProgressBar bar = new() { Height = 8, Maximum = 100, Margin = new(0, 4, 0, 10) };
@@ -56,7 +56,7 @@ internal sealed class SetupWindow : Window
         var brandStack = new StackPanel();
         var rusty = new TextBlock { Text = "RUSTY", FontSize = 13, FontWeight = FontWeights.Bold, Margin = new(2, 0, 0, 0) }; rusty.SetResourceReference(TextBlock.ForegroundProperty, "AccentTextBrush");
         var llama = new TextBlock { Text = "Llama", FontSize = 34, FontWeight = FontWeights.SemiBold, Margin = new(0, -2, 0, 3) }; llama.SetResourceReference(TextBlock.FontFamilyProperty, "HeadingFontFamily");
-        var tag = new TextBlock { Text = "YOUR LOCAL AI, AT HAND", FontSize = 10, Margin = new(2, 0, 0, 24) }; tag.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+        var tag = new TextBlock { Text = "Bad Decisions.\nGreat AI management.", FontSize = 10, Margin = new(2, 0, 0, 24) }; tag.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
         brandStack.Children.Add(rusty); brandStack.Children.Add(llama); brandStack.Children.Add(tag);
         brandStack.Children.Add(new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/RustyLlama.png")), Width = 150, Height = 150, HorizontalAlignment = HorizontalAlignment.Left });
         var version = new TextBlock { Text = "Version " + AppVersion.Current + "\nInstalls for this Windows user.\nNo administrator rights needed.", FontSize = 11, LineHeight = 17, Margin = new(2, 22, 0, 0) };

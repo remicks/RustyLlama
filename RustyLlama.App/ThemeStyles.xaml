@@ -7,6 +7,7 @@
  <SolidColorBrush x:Key="SwitchThumbBrush" Color="#FFFFFF"/><SolidColorBrush x:Key="AccentBrush" Color="#BE2B4E"/>
  <SolidColorBrush x:Key="AccentTextBrush" Color="#BE2B4E"/><SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF"/>
  <SolidColorBrush x:Key="SubtleBorderBrush" Color="#DCE2EB"/>
+ <SolidColorBrush x:Key="SuccessBrush" Color="#1E7F4B"/><SolidColorBrush x:Key="WarningBrush" Color="#8A5A00"/><SolidColorBrush x:Key="ErrorBrush" Color="#B3261E"/>
  <FontFamily x:Key="UiFontFamily">./Fonts/#Barlow</FontFamily><FontFamily x:Key="HeadingFontFamily">./Fonts/#Barlow</FontFamily>
  <Style TargetType="Window"><Setter Property="Background" Value="{DynamicResource WindowBrush}"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/><Setter Property="FontSize" Value="14"/><Setter Property="UseLayoutRounding" Value="True"/><Setter Property="TextOptions.TextFormattingMode" Value="Display"/></Style>
  <Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/><Setter Property="TextWrapping" Value="Wrap"/></Style>

@@ -17,7 +17,7 @@ internal sealed class SetupWizardWindow : Window
 {
     private static readonly (string Key, string Title, string Body)[] Steps =
     [
-        ("Welcome", "Welcome to RustyLlama", "RustyLlama runs AI models on this PC. Nothing you type leaves your computer. This short setup picks a look, installs the runtime that runs models, and gets you a first model. You can change everything later in Settings."),
+        ("Welcome", "Welcome to RustyLlama", "RustyLlama runs AI models on this PC. Chats with local models stay here; cloud models are optional and only used if you add your own API key. This short setup picks a look, installs the runtime that runs models, and gets you a first model. You can change everything later in Settings."),
         ("Appearance", "Make it yours", "Pick a theme, font and chat style. The window previews your choices as you go."),
         ("Runtimes", "Install a runtime", "A runtime is the program that actually runs models. RustyLlama downloads the official build from GitHub and checks it against a pinned SHA-256 hash before using it."),
         ("Model", "Choose a first model", "Pick a model to download now, use a GGUF file you already have, or skip and do this later from Add models."),
@@ -37,11 +37,12 @@ internal sealed class SetupWizardWindow : Window
     private readonly ComboBox mode = new(), theme = new(), font = new(), chatStyle = new();
     // Runtimes
     private readonly ComboBox textRuntime = new(), imageRuntime = new();
-    private readonly CheckBox wantImages = new() { Content = "Also install the image runtime (for the image studio)", Margin = new(0, 12, 0, 8) };
+    private readonly CheckBox wantImages = new() { Content = "Also install the image runtime (for Images)", Margin = new(0, 12, 0, 8) };
     private readonly Button installRuntimes = new() { Content = "Download and install" };
     private readonly ProgressBar runtimeBar = new() { Height = 6, Maximum = 100, Margin = new(0, 12, 0, 6) };
     private readonly TextBlock runtimeStatus = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
     private CancellationTokenSource? runtimeCancel;
+    private string? installedSelection;
     // Model
     private readonly ListBox models = new() { MaxHeight = 230 };
     private readonly CheckBox licenseReviewed = new() { Content = "I have reviewed this model's card and license (link copied with Copy source)", Margin = new(0, 10, 0, 0) };
@@ -134,7 +135,9 @@ internal sealed class SetupWizardWindow : Window
         var images = RuntimeCatalog.Offers.Where(o => o.Kind == "image").ToList();
         imageRuntime.ItemsSource = images.Select(o => Describe(o, installed)).ToList();
         imageRuntime.SelectedIndex = Math.Max(0, images.FindIndex(o => o.Id == RuntimeCatalog.RecommendedImage(gpus)));
-        imageRuntime.IsEnabled = false; wantImages.Click += (_, _) => imageRuntime.IsEnabled = wantImages.IsChecked == true;
+        wantImages.Style = (Style)Application.Current.Resources["SettingSwitch"];
+        imageRuntime.IsEnabled = false; wantImages.Click += (_, _) => { imageRuntime.IsEnabled = wantImages.IsChecked == true; UpdateNextLabel(); };
+        textRuntime.SelectionChanged += (_, _) => UpdateNextLabel(); imageRuntime.SelectionChanged += (_, _) => UpdateNextLabel();
         var web = WebView2Runtime.InstalledVersion();
         panel.Children.Add(Label("Text runtime (chat and coding)")); panel.Children.Add(textRuntime);
         panel.Children.Add(wantImages); panel.Children.Add(imageRuntime);
@@ -149,9 +152,15 @@ internal sealed class SetupWizardWindow : Window
         o.Title + " · " + (installed.Any(r => r.Id == o.Id && r.Version == o.Version) ? "installed ✓" : $"{o.Bytes / 1_000_000d:0} MB");
     private RuntimeOffer? SelectedText() => textRuntime.SelectedItem is string s ? RuntimeCatalog.Offers.FirstOrDefault(o => o.Kind == "text" && s.StartsWith(o.Title, StringComparison.Ordinal)) : null;
     private RuntimeOffer? SelectedImage() => wantImages.IsChecked == true && imageRuntime.SelectedIndex >= 0 ? RuntimeCatalog.Offers.Where(o => o.Kind == "image").ElementAt(imageRuntime.SelectedIndex) : null;
-    internal async Task InstallRuntimesAsync()
+    private string RuntimeSelection() => SelectedText()?.Id + "|" + SelectedImage()?.Id;
+    /// <summary>A runtime is chosen on the Runtimes page but not yet installed by this wizard.</summary>
+    private bool RuntimesPending() => (SelectedText() is not null || SelectedImage() is not null) && installedSelection != RuntimeSelection();
+    private void UpdateNextLabel() { if (StepKey == "Runtimes") next.Content = RuntimesPending() ? "Install and continue" : "Next"; }
+    private async Task InstallThenNextAsync() { if (await InstallRuntimesAsync() && StepKey == "Runtimes") { ReadPages(); index++; Refresh(); } }
+    internal async Task<bool> InstallRuntimesAsync()
     {
-        if (runtimeCancel is not null) { runtimeCancel.Cancel(); return; }
+        if (runtimeCancel is not null) { runtimeCancel.Cancel(); return false; }
+        bool ok = false;
         runtimeCancel = new CancellationTokenSource(); installRuntimes.Content = "Cancel"; next.IsEnabled = back.IsEnabled = false;
         try
         {
@@ -161,36 +170,40 @@ internal sealed class SetupWizardWindow : Window
             var progress = new Progress<DownloadProgress>(p => { runtimeBar.Value = p.Percent; runtimeStatus.Text = $"{p.Stage} · {p.Percent:0}% · {p.Received / 1_000_000d:0} / {p.Total / 1_000_000d:0} MB"; });
             if (SelectedText() is { } text) { var r = await installer.InstallAsync(text, runtimeRoot, progress, runtimeCancel.Token); choices.TextRuntime = r.Executable; choices.TextBackend = text.Backend; }
             if (SelectedImage() is { } image) { var r = await installer.InstallAsync(image, runtimeRoot, progress, runtimeCancel.Token); choices.ImageRuntime = r.Executable; choices.ImageBackend = image.Backend; }
-            runtimeStatus.Text = "Installed and verified. Press Next."; runtimeBar.Value = 100;
+            runtimeStatus.Text = "Installed and verified."; runtimeBar.Value = 100; installedSelection = RuntimeSelection(); ok = true;
         }
         catch (OperationCanceledException) { runtimeStatus.Text = "Cancelled. Nothing partial was kept."; }
-        catch (Exception ex) { runtimeStatus.Text = "Could not install: " + ex.Message; }
-        finally { runtimeCancel.Dispose(); runtimeCancel = null; installRuntimes.Content = "Download and install"; next.IsEnabled = back.IsEnabled = true; }
+        catch (Exception ex) { Status.Problem(runtimeStatus, "Couldn't install: " + ex.Message + " Choose Skip for now to continue without it."); }
+        finally { runtimeCancel.Dispose(); runtimeCancel = null; installRuntimes.Content = "Download and install"; next.IsEnabled = back.IsEnabled = true; UpdateNextLabel(); }
+        return ok;
     }
     private FrameworkElement Model()
     {
         var panel = new StackPanel();
         var offers = ModelCatalog.Offers.Where(o => o.Kind == "Text").ToList();
-        models.ItemsSource = offers.Select(o => $"{o.Name} · {o.Bytes / 1_000_000_000d:0.0} GB").Prepend("Skip for now").Append("Use a GGUF file I already have…").ToList();
+        models.ItemsSource = offers.Select(o => $"{o.Name} · {o.Bytes / 1_000_000_000d:0.0} GB").Prepend("Skip for now").ToList();
         ScrollViewer.SetHorizontalScrollBarVisibility(models, ScrollBarVisibility.Disabled);
         models.SelectedIndex = 0;
-        var copy = new Button { Content = "Copy source", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 10, 0, 0) };
+        var copy = new Button { Content = "Copy source link", Margin = new(0, 0, 8, 0) };
+        var choose = new Button { Content = "Choose a GGUF file…", Margin = new(0) };
+        choose.Click += (_, _) =>
+        {
+            var picker = new OpenFileDialog { Filter = "GGUF model (*.gguf)|*.gguf", CheckFileExists = true };
+            if (picker.ShowDialog(this) != true) return;
+            models.SelectedIndex = 0; existingModel = picker.FileName; modelNote.Text = "Will add: " + existingModel;
+        };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 10, 0, 0) }; buttons.Children.Add(copy); buttons.Children.Add(choose);
         copy.Click += (_, _) => { if (SelectedOffer() is { } o) try { Clipboard.SetText(o.Source.AbsoluteUri); modelNote.Text = "Copied " + o.Source.AbsoluteUri; } catch (System.Runtime.InteropServices.COMException) { } };
         models.SelectionChanged += (_, _) =>
         {
             licenseReviewed.IsChecked = false;
-            if (models.SelectedIndex == models.Items.Count - 1)
-            {
-                var picker = new OpenFileDialog { Filter = "GGUF model (*.gguf)|*.gguf", CheckFileExists = true };
-                if (picker.ShowDialog(this) == true) { existingModel = picker.FileName; modelNote.Text = "Will add: " + existingModel; } else models.SelectedIndex = 0;
-            }
-            else { existingModel = null; modelNote.Text = SelectedOffer() is { } o ? o.Summary : "You can download models any time from Add models."; }
+            existingModel = null; modelNote.Text = SelectedOffer() is { } o ? o.Summary : "You can download models any time from Add models.";
         };
-        panel.Children.Add(models); panel.Children.Add(copy); panel.Children.Add(licenseReviewed); panel.Children.Add(modelNote);
+        panel.Children.Add(models); panel.Children.Add(buttons); panel.Children.Add(licenseReviewed); panel.Children.Add(modelNote);
         panel.Children.Add(Note("Downloads start after Finish and continue in Add models, verified against pinned SHA-256 hashes. Start with a smaller model at 4K context if you're unsure."));
         return new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
-    private ModelOffer? SelectedOffer() => models.SelectedIndex > 0 && models.SelectedIndex < models.Items.Count - 1 ? ModelCatalog.Offers.Where(o => o.Kind == "Text").ElementAt(models.SelectedIndex - 1) : null;
+    private ModelOffer? SelectedOffer() => models.SelectedIndex > 0 ? ModelCatalog.Offers.Where(o => o.Kind == "Text").ElementAt(models.SelectedIndex - 1) : null;
     private FrameworkElement Behavior()
     {
         var panel = new StackPanel();
@@ -232,7 +245,12 @@ internal sealed class SetupWizardWindow : Window
         var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder(); encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
         using var file = File.Create(path); encoder.Save(file);
     }
-    internal void GoNext() { if (index < Steps.Length - 1) { ReadPages(); index++; Refresh(); } else Finish(SetupOutcome.Finished); }
+    internal void GoNext()
+    {
+        // Next on the Runtimes page installs what's chosen there; "Skip for now" moves on without installing.
+        if (StepKey == "Runtimes" && RuntimesPending()) { _ = InstallThenNextAsync(); return; }
+        if (index < Steps.Length - 1) { ReadPages(); index++; Refresh(); } else Finish(SetupOutcome.Finished);
+    }
     internal void GoBack() { if (index > 0) { index--; Refresh(); } }
     internal void Finish(SetupOutcome outcome) { ReadPages(); Outcome = outcome; Close(); }
     private void Refresh()
@@ -243,5 +261,6 @@ internal sealed class SetupWizardWindow : Window
         if (step.Key == "Finish") RenderReview();
         back.Visibility = index == 0 ? Visibility.Hidden : Visibility.Visible;
         next.Content = index == Steps.Length - 1 ? "Finish" : index == 0 ? "Get started" : "Next";
+        UpdateNextLabel();
     }
 }

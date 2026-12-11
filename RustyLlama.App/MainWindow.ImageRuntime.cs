@@ -55,7 +55,7 @@ public partial class MainWindow
     {
         if (HasImageRuntime) return true;
         var offer = ImageRuntimeOffer;
-        if (MessageBox.Show(this, $"No image runtime is installed yet.\n\nDownload and install the official stable-diffusion.cpp {offer.Backend} build ({AppCopy.Size(offer.Bytes)}) now? It is checked against a pinned SHA-256 hash before use.",
+        if (Dialogs.Show(this, $"No image runtime is installed yet.\n\nDownload and install the official stable-diffusion.cpp {offer.Backend} build ({AppCopy.Size(offer.Bytes)}) now? It is checked against a pinned SHA-256 hash before use.",
                 "Install image runtime", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
         return await InstallImageRuntimeAsync();
     }

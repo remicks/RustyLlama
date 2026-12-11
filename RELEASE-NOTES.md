@@ -1,28 +1,38 @@
-# RustyLlama v0.3.6
+# RustyLlama v0.3.7
 
-Fixes from a full code review. No new features.
+Makes the app look and behave the same everywhere, and fixes one bug from v0.3.6.
 
-**Chats**
-- **Delete all chats really deletes them.** If a chat was open, it used to be saved again at the next message. Now the open chat is cleared as well, and Delete all waits until no reply is running.
-- **Long chats keep all their messages.** Saved chats used to lose their oldest messages after about 200 messages or 1 MB of text. Now only the request to the model leaves older messages out, and the saved chat stays complete.
-- **Images and PDFs aren't re-sent forever.** Earlier images and PDFs used to go with every message, so a chat with a few large PDFs failed every time once it passed the provider's size limit. Now earlier files are re-sent only while they fit in 20 MB per request; older ones are replaced by a short note. A single message whose images and PDFs total more than 20 MB is refused, and your draft is kept.
-- **Continue no longer replaces a message you're editing.** It's hidden while you edit, and it never sends files that are waiting in the message box.
-- **Long local replies finish.** A local reply used to fail after about 8,000 tokens, and any reply taking over 5 minutes was cut off. Now a reply stops only if the model sends nothing for 5 minutes, and that shows as a time-out rather than "Generation stopped".
-- **An empty reply no longer breaks the chat.** Claude rejected every later message in a chat that had an empty reply.
-- **Stop works while a model that was unloaded for being idle is starting again.**
-- **Opening a saved chat** switches to its model only if that model is available now, and says so.
-- **Quick chat** names where your question goes when a cloud model or another local app is selected.
+**Fixed**
+- **Waking a model that was unloaded for being idle works again.** In v0.3.6 your next message stopped the model again while it was starting. This only affected **Unload the local model when it's idle**, which is off by default.
 
-**Reliability**
-- **Partial downloads survive dropped connections.** A dropped connection or a 60-second stall used to delete a large partial model download. Now the parts that finished are kept, and the next try resumes them. Only data that fails its checks is thrown away.
-- **Another program reading `connection.json` can't stop a model from starting.** The status file is retried and logged instead of failing the start.
-- **Restore previous version survives a crash during an update.** The update journal is now written safely and records each file before it's moved.
-- **A damaged `local-engines.json` no longer blocks connections.** Bad entries are skipped and the file is copied aside as `.invalid`.
-- **Setup no longer says "could not be installed"** when only an optional runtime failed.
-- Very deeply nested quotes in a reply can no longer break the chat page.
+**Settings**
+- **One Save for the whole page.** The separate Apply buttons for sidebar, replies and overlay are gone, and "Run when I sign in" and "Save chats" no longer save the moment you click them. **Save settings** saves every section; **Discard changes** puts the page back.
+- **Leaving Settings with unsaved changes asks** whether to save them, instead of quietly losing them.
+- The page is now in clear sections: **Setup and runtime** (with the model download folder), **Startup and tray**, then Sidebar mode, Replies, Cloud models and saved chats, Portable and USB, Usage overlay and Quick chat bar.
 
-**Release security**
-- The release workflow's write token is now given only to the step that uploads the draft. The build, tests and package restore can't see it.
-- Checkout no longer keeps credentials, and GitHub Actions are pinned to exact commits (Dependabot keeps them current).
+**Dialogs**
+- Guided local setup, Engine dashboard, Model advisor, Context preview, Model storage, Compare models and the copy/install windows now share one layout: a heading, labelled fields, a dark title bar in dark mode, and the buttons at the bottom right with **Close** last. **Esc** closes them, or cancels the work that's running.
+- The main action in each dialog is highlighted, for example **Test and add model** and **Run comparison**.
+- Guided local setup shows a test result in the window instead of a separate message box.
 
-Validation: all 273 automated checks pass, or 280 with the real GPU test. New checks cover the media allowance, dropped-connection resume, interrupted-update rollback, damaged engine settings and the stream cap for long replies. The app, portable and installer UI tests pass, and the real settings files and startup entry are unchanged.
+**Names, titles and wording**
+- Each page's title is now the same as its name in the navigation, and pages no longer repeat their title as a heading.
+- Each tool has one name everywhere: Model advisor, Engine dashboard, Guided local setup, Model storage, Compare models and Context preview. Buttons that open a window end in "…".
+- Separators are now consistently "·", and labels like "Show / hide" and "Cancel / close" were reworded.
+- The Updates page now describes the signed checksums correctly; it still said releases weren't signed.
+
+**Main window**
+- The model status card shows only on Chat and Your models, and the local model picker in it is now labelled **Local model**. Page messages such as "Settings saved." appear on their own page.
+- Your models has an **Edit profile** heading, and **Delete profile** sits next to **Save profile**, away from the tool buttons. Engine dashboard is listed once, under Your models.
+- Status lines use neutral text. Problems show in a red error colour that suits the theme, and the usage overlay's status dot uses the same colours.
+- Busy notices (for example, "Finish the active reply first") now appear on the page instead of as a message box. Delete prompts default to **No**.
+
+**Chat and setup**
+- The chat page's **Clear chat** button is gone; it did the same as **New chat** (Ctrl+N still works). The attach button uses a Windows icon instead of an emoji, and screen readers no longer read out the whole conversation as it updates.
+- The setup wizard no longer claims that nothing ever leaves your PC; it explains that cloud models are optional. **Choose a GGUF file…** is now a button rather than the last item in the list, so arrowing through the list no longer opens a file dialog. **Next** on the Runtimes step installs the runtime you chose (it says **Install and continue**), so it can't be skipped by accident.
+- Consent checkboxes are plain checkboxes, and settings are switches.
+
+**Accessibility**
+- Navigation buttons, tabs and fields now have screen-reader names, and labels are linked to their fields in the dialogs.
+
+Validation: all 273 automated checks pass, or 280 with the real GPU test. The app, portable and installer UI tests pass, and the real settings files and startup entry are unchanged. The UI test now exits with an error code when it fails. That's how the v0.3.6 wake bug turned up: the earlier test script only looked at the exit code, which was always 0.

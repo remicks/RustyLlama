@@ -164,9 +164,9 @@ public partial class MainWindow
         if (CanWakeLocal)
         {
             chatBusy = true;
-            using var waking = new CancellationTokenSource(); generation = waking;
+            using var waking = new CancellationTokenSource(); generation = waking; wakingLocal = true;
             try { if (!await WakeLocalModelAsync(waking.Token)) { await ScriptAsync("setBusy", false); return; } }
-            finally { chatBusy = false; if (ReferenceEquals(generation, waking)) generation = null; }
+            finally { chatBusy = false; wakingLocal = false; if (ReferenceEquals(generation, waking)) generation = null; }
         }
         var backend = CurrentBackend(out var problem);
         if (backend is null) { await ScriptAsync("showNotice", problem); await ScriptAsync("setBusy", false); return; }

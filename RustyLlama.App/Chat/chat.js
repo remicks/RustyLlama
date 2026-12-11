@@ -1,5 +1,5 @@
 'use strict';
-const promptBox=document.getElementById('prompt'),send=document.getElementById('send'),cancel=document.getElementById('cancel'),clear=document.getElementById('clear'),messages=document.getElementById('messages');
+const promptBox=document.getElementById('prompt'),send=document.getElementById('send'),cancel=document.getElementById('cancel'),messages=document.getElementById('messages');
 const welcome=messages.firstElementChild.cloneNode(true);
 let ready=false,busy=false,liveRow=null;
 const view={style:'bubbles',timestamps:true,avatars:true,density:'comfortable',assistantName:'Local assistant'};
@@ -150,7 +150,7 @@ function addMessage(role,text,time,extra){
   if(!user&&extra.last&&extra.truncated)actions.append(button('Continue','Ask the model to carry on where this reply stopped',()=>run('continue'),true));
   if(!user&&extra.last&&Number.isInteger(extra.index))actions.append(button('Regenerate','Answer your last message again (replaces this reply)',()=>run('regenerate'),true));
   actions.append(button('Remember','Save something from this message to Memory',()=>post({type:'remember',text:row.rawText})));
-  if(!user)actions.append(button('Use as image prompt','Send this reply to the image studio',()=>post({type:'imagePrompt',text:row.rawText})));
+  if(!user)actions.append(button('Use as image prompt','Send this reply to Images',()=>post({type:'imagePrompt',text:row.rawText})));
   const files=fileChips(extra.files||[]);
   content.append(header);if(files)content.append(files);content.append(bubble,actions);row.append(avatar,content);setHeader(row);
   messages.append(row);keepActivityLast();return row;
@@ -174,12 +174,12 @@ function setDraft(text){if(promptBox.value!==text)promptBox.value=text;}
 function acceptDraft(text){if(promptBox.value.trim()===text){promptBox.value='';post({type:'draft',text:''});}}
 function setReady(value){ready=value;updateControls()}
 function setBusy(value){busy=value;document.body.classList.toggle('busy',busy);updateControls();if(!busy&&document.hasFocus())promptBox.focus()}
-function updateControls(){send.disabled=!ready||busy;promptBox.disabled=false;cancel.hidden=!busy;send.hidden=busy;clear.disabled=busy;}
+function updateControls(){send.disabled=!ready||busy;promptBox.disabled=false;cancel.hidden=!busy;send.hidden=busy;}
 function showNotice(text){document.getElementById('notice').textContent=text}
 function submit(){const text=promptBox.value.trim();if(!text&&!pending.length||!ready||busy)return;showNotice('');setBusy(true);post({type:'send',text:text});}
 promptBox.addEventListener('input',()=>post({type:'draft',text:promptBox.value}));
 send.addEventListener('click',submit);promptBox.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();submit()}});
-cancel.addEventListener('click',()=>post({type:'cancel'}));clear.addEventListener('click',()=>{showNotice('');post({type:'clear'})});updateControls();
+cancel.addEventListener('click',()=>post({type:'cancel'}));updateControls();
 // Esc stops a reply (or leaves edit mode); Ctrl+N starts a new chat.
 document.addEventListener('keydown',event=>{
   if(event.key==='Escape'&&!event.isComposing){

@@ -74,7 +74,7 @@ public partial class MainWindow
     private void DeleteProjectClick(object sender, RoutedEventArgs e)
     {
         if (editingProject is null) return;
-        if (MessageBox.Show(this, "Delete the project \"" + editingProject.Name + "\" and its reference files? Chats that used it are kept.", "Delete project", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (Dialogs.Show(this, "Delete the project \"" + editingProject.Name + "\" and its reference files? Chats that used it are kept.", "Delete project", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         Projects.Delete(editingProject.Id);
         if (activeProjectId == editingProject.Id) activeProjectId = null;
         editingProject = null; LoadProjectsPage(); RefreshChatProjects();
@@ -119,7 +119,7 @@ public partial class MainWindow
     private void ForgetMemoryClick(object sender, RoutedEventArgs e) { if (MemoryList.SelectedItem is MemoryItem item) { Memory.Remove(item.Id); LoadMemoryPage(); } }
     private void ForgetAllMemoryClick(object sender, RoutedEventArgs e)
     {
-        if (MessageBox.Show(this, "Forget everything in memory? This can't be undone.", "Memory", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (Dialogs.Show(this, "Forget everything in memory? This can't be undone.", "Memory", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         Memory.Save([]); LoadMemoryPage();
     }
     /// <summary>"Remember" on a chat message: opens Memory with the text ready to edit and save.</summary>

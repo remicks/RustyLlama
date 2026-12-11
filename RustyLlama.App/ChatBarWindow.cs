@@ -85,6 +85,9 @@ internal sealed class ChatBarWindow : Window
         send.IsEnabled = backend is not null;
         if (!Busy) status.Text = backend is not null ? "" : app.Window.CloudSelected ? problem : s.GamingMode ? "Gaming mode is on — turn it off to ask questions." : s.State == "Starting" ? "Loading the model…" : "The model isn't running.";
         brandModel.Text = "  ·  " + app.Window.ChatModelLabel;
+        // Name where the question goes: the main chat's model can be a cloud model or another local app.
+        hint.Text = app.Window.SelectedCloudModel is { } cloud ? "Ask " + cloud.Label + " (sent to " + (cloud.Provider == CloudProvider.Anthropic ? "Anthropic" : "OpenAI") + ")…"
+            : app.Window.ExternalSelected ? "Ask " + app.Window.ChatModelLabel + "…" : "Ask your local model…";
         status.Visibility = status.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
     internal async Task AskAsync()

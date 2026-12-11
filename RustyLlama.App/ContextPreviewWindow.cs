@@ -29,6 +29,7 @@ internal sealed class ContextPreviewWindow : Window
         if (data.Prompt.Memory.Count > 0) AddSection(sources, "Included saved memory", string.Join("\n", data.Prompt.Memory.Select(m => m.Text)));
         var turns = new StackPanel { Margin = new(12) }; AddTab(tabs, "Conversation", turns);
         AddText(turns, $"{data.Plan.OmittedCount} older loaded messages excluded from this request. They remain in chat/history. No summarization, provider switch or deletion occurs.");
+        if (data.Plan.OmittedMediaCount > 0) AddText(turns, $"{data.Plan.OmittedMediaCount} earlier image/PDF attachments will not be re-sent (over the 20 MB per-request media allowance). They stay in the saved chat.");
         var included = data.Plan.IncludedIndexes.ToHashSet();
         for (int i = 0; i < data.Candidates.Count; i++)
         {

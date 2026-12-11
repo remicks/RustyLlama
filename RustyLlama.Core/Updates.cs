@@ -221,7 +221,7 @@ public static class UpdateInstaller
         Directory.CreateDirectory(backup);
         var journal = new Journal { FromVersion = from.ToString(), ToVersion = to.ToString() };
         var journalPath = Path.Combine(backup, JournalName);
-        void Save() => File.WriteAllText(journalPath, JsonSerializer.Serialize(journal));
+        void Save() => WriteJournal(journalPath, journal);
         Save();
         try
         {
@@ -232,9 +232,9 @@ public static class UpdateInstaller
             foreach (var relative in files)
             {
                 var target = Inside(appDir, relative);
-                if (File.Exists(target)) { MoveInto(target, Inside(backup, relative)); journal.Replaced.Add(relative); }
-                else journal.Added.Add(relative);
-                Save();
+                // Record each file before touching it, so a crash at any point leaves a journal that can roll back what happened.
+                if (File.Exists(target)) { journal.Replaced.Add(relative); Save(); MoveInto(target, Inside(backup, relative)); }
+                else { journal.Added.Add(relative); Save(); }
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 File.Copy(Path.Combine(extractedDir, relative), target, false);
             }
@@ -257,12 +257,26 @@ public static class UpdateInstaller
         return journal.FromVersion;
     }
 
+    /// <summary>Writes the journal to a temporary file, flushes it to disk and swaps it in, so a crash never leaves half a journal.</summary>
+    private static void WriteJournal(string path, Journal journal)
+    {
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            { JsonSerializer.Serialize(stream, journal); stream.Flush(true); }
+            File.Move(temp, path, true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+
     private static void Restore(string appDir, Journal journal, bool deleteBackup)
     {
         var backup = Path.Combine(appDir, BackupFolderName);
         var trash = Path.Combine(appDir, TrashFolderName, "rollback-" + Guid.NewGuid().ToString("N"));
         var errors = new List<string>();
-        foreach (var relative in journal.Added.Concat(journal.Replaced))
+        // A replaced file whose backup is missing was recorded but never moved (interrupted update): the file in place is still the original.
+        foreach (var relative in journal.Added.Concat(journal.Replaced.Where(r => File.Exists(Inside(backup, r)))))
         {
             try { var current = Inside(appDir, relative); if (File.Exists(current)) MoveInto(current, Inside(trash, relative)); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { errors.Add(relative + ": " + ex.Message); }

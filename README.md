@@ -1,6 +1,6 @@
 # RustyLlama
 
-Version **0.3.5** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **0.3.6** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
 ## Install
 
@@ -170,6 +170,6 @@ Open **Model advisor** from Your models, the catalog or guided GGUF setup. Windo
 
 **Chat > Context preview** snapshots the current composer without sending a request or loading any model. It shows estimated input usage, reserved reply/safety space, configured local context, and which loaded messages will be retained. The Sources tab identifies included memory, project instructions and reference files, including shortened, missing or allowance-excluded files. Conversation shows retained/omitted messages and attachment names; System prompt shows the composed instructions as inert text.
 
-Preview and Send use the same deterministic plan, counting current and historical text attachments as well as the system prompt. Send recomputes the plan before accepting the draft. Older exchanges omitted for context remain in history; edit/regenerate retain their normal intentional replacement behavior. Project files are read only up to their existing allowance plus a character to detect shortening.
+Preview and Send use the same deterministic plan, counting current and historical text attachments as well as the system prompt. Send recomputes the plan before accepting the draft. Older exchanges omitted for context remain in history; edit/regenerate retain their normal intentional replacement behavior. Earlier images and PDFs are re-sent newest first while they fit a 20 MB per-request allowance; older ones are replaced by a short note in the request (the saved chat keeps them), and one message whose images and PDFs exceed 20 MB is refused with the draft kept. Project files are read only up to their existing allowance plus a character to detect shortening.
 
 Current counts are conservative UTF-8 text estimates, not tokenizer measurements. Images, PDFs, provider tools and chat templates can add tokens. Cloud context limits are not inferred from the app's text allowance, and external host context settings still need checking. A separately labeled previous backend-reported usage count is shown when available; it never substitutes for the current draft estimate. No new token-counting API, cloud request, summarization or provider fallback is performed. Very long display text is shortened in the inspector, with an explicit note; request content follows the shared plan.

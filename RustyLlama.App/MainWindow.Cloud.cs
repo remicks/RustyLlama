@@ -145,7 +145,7 @@ public partial class MainWindow
         if (MessageBox.Show(this, "Delete \"" + picked.Title + "\" and its attached files from this PC? This can't be undone.", "Delete chat", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         bool current = picked.Id == conversation?.Id;
         Conversations.Delete(picked.Id);
-        if (current) { conversation = null; history.Clear(); partialResponse = ""; await RestoreChatAsync(); }
+        if (current) { ResetEdit(); conversation = null; history.Clear(); partialResponse = ""; await RestoreChatAsync(); }
         RefreshHistoryList();
     }
 
@@ -198,10 +198,15 @@ public partial class MainWindow
     private void CopyAnthropicConsoleClick(object sender, RoutedEventArgs e) => CopyLink("https://console.anthropic.com/settings/keys");
     private void CopyOpenAIConsoleClick(object sender, RoutedEventArgs e) => CopyLink("https://platform.openai.com/api-keys");
     private async void SaveHistoryClick(object sender, RoutedEventArgs e) { app.Settings.SaveChatHistory = SaveHistorySwitch.IsChecked == true; app.Save(); await SendChatViewAsync(); }
-    private void DeleteAllChatsClick(object sender, RoutedEventArgs e)
+    private async void DeleteAllChatsClick(object sender, RoutedEventArgs e)
     {
-        if (MessageBox.Show(this, "Delete all saved chats and their attached files from this PC? This can't be undone.", "Delete all chats", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        var count = Conversations.DeleteAll(); conversation = null; RefreshHistoryList();
-        ChatsStatus.Text = count + " saved chats deleted.";
+        if (chatBusy || app.ChatBar?.Busy == true) { ChatsStatus.Text = "Stop the reply that is running, then delete all chats."; return; }
+        if (MessageBox.Show(this, "Delete all saved chats and their attached files from this PC? The open chat is cleared too. This can't be undone.", "Delete all chats", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (chatBusy) return;
+        // Clear the open chat first, so nothing in memory can save a deleted chat back to disk.
+        ResetEdit(); conversation = null; history.Clear(); partialResponse = ""; pendingAttachments.Clear();
+        try { ChatsStatus.Text = Conversations.DeleteAll() + " saved chats deleted."; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ChatsStatus.Text = "Some chats could not be deleted. Close any program using them and try again. " + ex.Message; }
+        await SendAttachmentsAsync(); await RestoreChatAsync(); RefreshHistoryList();
     }
 }

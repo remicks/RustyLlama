@@ -40,13 +40,22 @@ public sealed record LocalEngineProfile
 public sealed class LocalEngineStore(string folder)
 {
     private string Path_ => Path.Combine(folder, "local-engines.json");
+    /// <summary>The saved connections. A damaged file is copied aside as local-engines.json.invalid and only its valid entries are used,
+    /// so one bad entry never blocks adding or removing connections.</summary>
     public List<LocalEngineProfile> Load()
     {
         if (!File.Exists(Path_)) return [];
-        if (new FileInfo(Path_).Length > 1_048_576) throw new IOException("Local engine configuration is oversized.");
-        var profiles = JsonSerializer.Deserialize<List<LocalEngineProfile>>(File.ReadAllText(Path_)) ?? [];
-        if (profiles.Count > 100 || profiles.Any(p => p is null) || profiles.Select(p => p.Id).Distinct().Count() != profiles.Count) throw new IOException("Invalid local engine configuration.");
-        foreach (var profile in profiles) profile.Validate();
+        List<LocalEngineProfile?>? raw = null;
+        try { if (new FileInfo(Path_).Length <= 1_048_576) raw = JsonSerializer.Deserialize<List<LocalEngineProfile?>>(File.ReadAllText(Path_)); }
+        catch (JsonException) { }
+        var profiles = new List<LocalEngineProfile>();
+        foreach (var profile in raw ?? [])
+        {
+            if (profile is null || profiles.Count >= 100 || profiles.Any(p => p.Id == profile.Id)) continue;
+            try { profile.Validate(); profiles.Add(profile); } catch (ArgumentException) { }
+        }
+        if (raw is null || profiles.Count != raw.Count)
+            try { File.Copy(Path_, Path_ + ".invalid", true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         return profiles;
     }
     public LocalEngineProfile Save(LocalEngineProfile profile)

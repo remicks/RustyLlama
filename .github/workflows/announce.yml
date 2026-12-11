@@ -11,10 +11,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 5
     env:
-      GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.event.release.tag_name }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.event.release.tag_name }}
           persist-credentials: false
@@ -24,5 +23,6 @@ jobs:
       - name: Announce release to Discord
         shell: pwsh
         env:
+          GH_TOKEN: ${{ github.token }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: ./scripts/Announce-Release.ps1 -Tag $env:TAG -Repository $env:GITHUB_REPOSITORY -NotesPath RELEASE-NOTES.md

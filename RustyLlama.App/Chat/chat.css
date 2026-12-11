@@ -70,6 +70,6 @@ body[data-style=bubbles] .user .files{justify-content:flex-end}
 .table-wrap{overflow-x:auto;margin:.3em 0 .7em;white-space:normal}.bubble table{border-collapse:collapse;font-size:.95em}.bubble th,.bubble td{border:1px solid var(--border);padding:5px 10px;text-align:left;vertical-align:top}.bubble th{background:var(--raised);font-weight:600}
 body[data-style=compact] .bubble>p:first-child{display:inline}
 /* Message actions that only make sense between replies; edit mode; drop target */
-body.busy .when-idle{display:none}
+body.busy .when-idle,body.editing-mode .when-idle{display:none}
 .message.editing .bubble{outline:2px dashed var(--accentText);outline-offset:3px}
 body.dropping main{outline:2px dashed var(--accentText);outline-offset:-10px;border-radius:12px}

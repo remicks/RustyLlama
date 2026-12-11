@@ -39,12 +39,12 @@ public sealed partial class ModelDownloader : IDisposable
     private static void VerifyHeader(ReadOnlySpan<byte> header, ModelOffer offer)
     {
         if (offer.FileName.EndsWith(".gguf", StringComparison.Ordinal))
-        { if (header.Length < 4 || Encoding.ASCII.GetString(header[..4]) != "GGUF") throw new IOException("The downloaded file is not GGUF."); }
+        { if (header.Length < 4 || Encoding.ASCII.GetString(header[..4]) != "GGUF") throw new ModelVerificationException("The downloaded file is not GGUF."); }
         else
         {
-            if (header.Length < 8) throw new IOException("Invalid safetensors header.");
+            if (header.Length < 8) throw new ModelVerificationException("Invalid safetensors header.");
             var length = BinaryPrimitives.ReadUInt64LittleEndian(header[..8]);
-            if (length < 2 || length > 16_777_216 || length > (ulong)(offer.Bytes - 8)) throw new IOException("Invalid safetensors header length.");
+            if (length < 2 || length > 16_777_216 || length > (ulong)(offer.Bytes - 8)) throw new ModelVerificationException("Invalid safetensors header length.");
         }
     }
     private async Task<HttpResponseMessage> OpenAsync(Uri uri, CancellationToken token, long? from = null, long? to = null)
@@ -74,13 +74,13 @@ public sealed partial class ModelDownloader : IDisposable
     public static async Task VerifyFileAsync(string path, ModelOffer offer, CancellationToken token)
     {
         await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        if (file.Length != offer.Bytes) throw new IOException("The model size does not match its publisher metadata.");
+        if (file.Length != offer.Bytes) throw new ModelVerificationException("The model size does not match its publisher metadata.");
         var magic = new byte[Math.Min(8, file.Length)];
         await file.ReadExactlyAsync(magic, token).ConfigureAwait(false);
         VerifyHeader(magic, offer);
         file.Position = 0;
         var hash = Convert.ToHexString(await SHA256.HashDataAsync(file, token).ConfigureAwait(false));
-        if (!hash.Equals(offer.Sha256, StringComparison.OrdinalIgnoreCase)) throw new IOException("Model SHA-256 verification failed. No profile was added.");
+        if (!hash.Equals(offer.Sha256, StringComparison.OrdinalIgnoreCase)) throw new ModelVerificationException("Model SHA-256 verification failed. No profile was added.");
     }
     public async Task<string> DownloadAsync(ModelOffer offer, string folder, IProgress<DownloadProgress>? progress, CancellationToken token)
     {
@@ -112,7 +112,7 @@ public sealed partial class ModelDownloader : IDisposable
             if (File.Exists(lockPath) && (File.GetAttributes(lockPath) & FileAttributes.ReparsePoint) != 0) throw new IOException("A download lock cannot be a link.");
             downloadLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
             partial = parallel ? target + "." + offer.Sha256[..16] + ".partial" : target + "." + Guid.NewGuid().ToString("N") + ".partial";
-            if (File.Exists(partial) && (File.GetAttributes(partial) & FileAttributes.ReparsePoint) != 0) throw new IOException("A partial model cannot be a link.");
+            if (File.Exists(partial) && (File.GetAttributes(partial) & FileAttributes.ReparsePoint) != 0) throw new ModelVerificationException("A partial model cannot be a link.");
             var chunk = (offer.Bytes + Connections - 1) / Connections;
             using var response = await OpenAsync(offer.Download, token, parallel ? 0 : null, parallel ? chunk - 1 : null).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.PartialContent)
@@ -123,7 +123,7 @@ public sealed partial class ModelDownloader : IDisposable
             }
             else
             {
-                if (response.Content.Headers.ContentLength is long size && size != offer.Bytes) throw new IOException("The server returned an unexpected model size.");
+                if (response.Content.Headers.ContentLength is long size && size != offer.Bytes) throw new ModelVerificationException("The server returned an unexpected model size.");
                 if (parallel) { File.Delete(partial); File.Delete(partial + ".resume.json"); }
                 await using (var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
                 await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, FileOptions.Asynchronous | FileOptions.SequentialScan))
@@ -143,14 +143,14 @@ public sealed partial class ModelDownloader : IDisposable
                         if (count == 0) break;
                         if (magicBytes < 8) { int copy = Math.Min(8 - magicBytes, count); Array.Copy(buffer, 0, magic, magicBytes, copy); magicBytes += copy; }
                         received += count;
-                        if (received > offer.Bytes) throw new IOException("The model download exceeded the expected size.");
+                        if (received > offer.Bytes) throw new ModelVerificationException("The model download exceeded the expected size.");
                         sha.AppendData(buffer, 0, count);
                         await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
                         if (Environment.TickCount64 - reportAt >= 250) { progress?.Report(new(received, offer.Bytes, "Downloading and verifying", received / Math.Max(clock.Elapsed.TotalSeconds, 0.001))); reportAt = Environment.TickCount64; }
                     }
-                    if (received != offer.Bytes) throw new IOException("The model download was truncated.");
+                    if (received != offer.Bytes) throw new ModelVerificationException("The model download was truncated.");
                     VerifyHeader(magic.AsSpan(0, magicBytes), offer);
-                    if (!Convert.ToHexString(sha.GetHashAndReset()).Equals(offer.Sha256, StringComparison.OrdinalIgnoreCase)) throw new IOException("Model SHA-256 verification failed. No profile was added.");
+                    if (!Convert.ToHexString(sha.GetHashAndReset()).Equals(offer.Sha256, StringComparison.OrdinalIgnoreCase)) throw new ModelVerificationException("Model SHA-256 verification failed. No profile was added.");
                     await output.FlushAsync(token).ConfigureAwait(false);
                 }
             }
@@ -161,8 +161,10 @@ public sealed partial class ModelDownloader : IDisposable
             progress?.Report(new(offer.Bytes, offer.Bytes, "Verified"));
             return target;
         }
-        catch (OperationCanceledException) { keepResume = token.IsCancellationRequested; throw; }
-        catch (HttpRequestException) { keepResume = true; throw; }
+        catch (ModelVerificationException) { throw; }
+        // A dropped connection (HttpIOException), a 60-second stall or the user's own cancel keeps the resumable partial file;
+        // only a failed integrity check discards it.
+        catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or IOException) { keepResume = true; throw; }
         finally
         {
             if (partial is not null)
@@ -176,3 +178,5 @@ public sealed partial class ModelDownloader : IDisposable
     }
     public void Dispose() => http.Dispose();
 }
+/// <summary>The downloaded data failed an integrity check (hash, size, header), so its partial file must not be resumed.</summary>
+public sealed class ModelVerificationException(string message) : IOException(message);

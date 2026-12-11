@@ -1,0 +1,7 @@
+# Keeps the commit-pinned GitHub Actions current (each update arrives as a reviewable pull request).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

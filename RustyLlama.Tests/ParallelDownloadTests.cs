@@ -19,6 +19,15 @@ internal static class ParallelDownloadTests
             return await base.ReadAsync(buffer, token);
         }
     }
+    /// <summary>Serves part of a range, then fails the way a dropped connection does (an IOException, not an HttpRequestException).</summary>
+    private sealed class DroppingStream(byte[] data, int start, int length) : MemoryStream(data, start, length, false)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            if (Position > 0) { await Task.Delay(400, token); throw new HttpIOException(HttpRequestError.ResponseEnded, "The connection was reset."); }
+            return await base.ReadAsync(buffer[..Math.Min(buffer.Length, 4096)], token);
+        }
+    }
     public static async Task RunAsync(string root, Action<bool, string> check)
     {
         Directory.CreateDirectory(root);
@@ -137,6 +146,17 @@ internal static class ParallelDownloadTests
             var progress = new StreamingTests.InlineProgress<DownloadProgress>(p => { if (p.Stage == "Saved resumable part") cancel.Cancel(); });
             check(await Fails(() => dl.DownloadAsync(offer, interruptedFolder, progress, cancel.Token)) && dl.PartialFileRetained && Directory.EnumerateFiles(interruptedFolder, "*.resume.json").Any(), "Explicit cancellation retains completed chunks after every writer stops");
         }
+        var droppedFolder = Path.Combine(root, "dropped");
+        using (var dl = new ModelDownloader(new Handler((request, _) => {
+            var range = request.Headers.Range!.Ranges.Single();
+            if (range.From!.Value != 3 * chunk) return Task.FromResult(Range(request));
+            var length = checked((int)(range.To!.Value - range.From.Value + 1));
+            var content = new StreamContent(new DroppingStream(data, (int)range.From.Value, length));
+            content.Headers.ContentLength = length; content.Headers.ContentRange = new ContentRangeHeaderValue(range.From.Value, range.To.Value, offer.Bytes);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = content });
+        })))
+            check(await Fails(() => dl.DownloadAsync(offer, droppedFolder, null, default)) && dl.PartialFileRetained && Directory.EnumerateFiles(droppedFolder, "*.resume.json").Any(),
+                "A dropped connection keeps the completed parts for resuming instead of deleting the partial model");
         using (var dl = new ModelDownloader(new Handler((request, _) => Task.FromResult(Range(request)))))
         {
             bool reused = false;

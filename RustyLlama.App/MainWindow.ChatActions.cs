@@ -29,7 +29,13 @@ public partial class MainWindow
                 if (!chatBusy) { activeChatTask = SubmitChatAsync("", regenerate: true); await activeChatTask; }
                 return true;
             case "continue":
-                if (!chatBusy) { activeChatTask = SubmitChatAsync(ContinuePrompt); await activeChatTask; }
+                // Continue never replaces an edit in progress or sends the composer's pending files.
+                if (!chatBusy && editIndex is null && history.Count > 0 && history[^1].Role == "assistant")
+                {
+                    var held = pendingAttachments.ToList(); pendingAttachments.Clear();
+                    try { activeChatTask = SubmitChatAsync(ContinuePrompt); await activeChatTask; }
+                    finally { if (pendingAttachments.Count == 0 && held.Count > 0) { pendingAttachments.AddRange(held); await SendAttachmentsAsync(); } }
+                }
                 return true;
         }
         return false;
@@ -94,13 +100,19 @@ public partial class MainWindow
     /// <summary>True when the local model was unloaded for being idle and can start again for the next message.</summary>
     private bool CanWakeLocal => idleUnloadedId is { } id && !CloudSelected && !ExternalSelected && !app.Server.GamingMode && !app.Server.IsReady && !app.Server.IsBusy && !localWorkflowOpen
         && app.Settings.Profiles.Any(p => p.Id == id);
-    private async Task<bool> WakeLocalModelAsync()
+    /// <summary>Starts the idle-unloaded model again. Stop (the token) cancels the start and keeps the model asleep.</summary>
+    private async Task<bool> WakeLocalModelAsync(CancellationToken token)
     {
         var profile = app.Settings.Profiles.FirstOrDefault(p => p.Id == idleUnloadedId);
         idleUnloadedId = null;
         if (profile is null) return false;
         await ScriptAsync("setActivity", new { phase = "reading", label = "Starting " + profile.Name, detail = "unloaded while idle", elapsed = "" });
-        try { await app.Server.StartAsync(profile); UpdateState(); return app.Server.IsReady; }
+        using var stop = token.Register(() => _ = Dispatcher.InvokeAsync(async () => {
+            try { await app.Server.StopAsync(); } catch (Exception ex) when (ex is InvalidOperationException or IOException or System.ComponentModel.Win32Exception) { app.Server.Log("Stopping the start failed: " + ex.Message); }
+        }));
+        try { await app.Server.StartAsync(profile); UpdateState(); return app.Server.IsReady && !token.IsCancellationRequested; }
+        catch (Exception ex) when (token.IsCancellationRequested && ex is InvalidOperationException or OperationCanceledException)
+        { idleUnloadedId = profile.Id; UpdateState(); await ScriptAsync("showNotice", "Stopped starting the local model. Your next message starts it again."); return false; }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or OperationCanceledException or System.ComponentModel.Win32Exception or ArgumentException)
         { await ScriptAsync("showNotice", "The local model couldn't start again: " + ex.Message); return false; }
         finally { await ScriptAsync("setActivity", (object?)null!); }

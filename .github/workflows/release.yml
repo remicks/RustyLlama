@@ -27,14 +27,15 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: write
+    # The write token is given only to the step that uploads the draft, never to the build, tests or NuGet restore.
     env:
-      GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.tag || github.sha }}
-      - uses: actions/setup-dotnet@v5
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
           dotnet-version: '10.0.x'
       - name: Check tag matches the app version
@@ -74,6 +75,7 @@ jobs:
       - name: Create draft release for offline signing
         shell: pwsh
         env:
+          GH_TOKEN: ${{ github.token }}
           REPLACE_ASSETS: ${{ inputs.replace_assets || 'false' }}
         run: |
           $assets = @("artifacts/RustyLlama-$env:VERSION-win-x64.zip", "artifacts/RustyLlama-Setup-$env:VERSION-x64.exe", "artifacts/SHA256SUMS.txt")

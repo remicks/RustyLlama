@@ -4,16 +4,18 @@ namespace RustyLlama;
 
 public static class SseReader
 {
-    public static async IAsyncEnumerable<string> ReadAsync(Stream input, [EnumeratorCancellation] CancellationToken token = default)
+    public const long DefaultMaxBytes = 4_194_304;
+    /// <param name="maxBytes">Cap on the whole raw stream. Events carrying per-token timings are ~500 bytes each, so long local replies need more than the default.</param>
+    public static async IAsyncEnumerable<string> ReadAsync(Stream input, [EnumeratorCancellation] CancellationToken token = default, long maxBytes = DefaultMaxBytes)
     {
         var buffer = new byte[4096];
         using var line = new MemoryStream();
         var data = new StringBuilder();
-        int total = 0, count;
+        long total = 0; int count;
         while ((count = await input.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
         {
             total += count;
-            if (total > 4_194_304) throw new IOException("The streaming response exceeded its limit.");
+            if (total > maxBytes) throw new IOException("The streaming response exceeded its limit.");
             for (int i = 0; i < count; i++)
             {
                 if (buffer[i] != (byte)'\n')

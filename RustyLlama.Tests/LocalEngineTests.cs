@@ -18,6 +18,13 @@ internal static class LocalEngineTests
         check(store.Load().Single().Model==profile.Model, "External local connections persist in the selected per-PC store");
         check(store.Save(profile with { Id = Guid.NewGuid().ToString("N") }).Id == profile.Id && store.Load().Count == 1, "Repeated engine setup reuses the existing connection");
         store.Remove(profile.Id);check(store.Load().Count==0,"External connections can be removed without touching an engine process");
+        store.Save(profile);
+        var engineFile = Path.Combine(root, "local-engines.json");
+        File.WriteAllText(engineFile, File.ReadAllText(engineFile).TrimEnd(']') + ",{\"Id\":\"not-a-guid\",\"Model\":\"x\"}]");
+        check(store.Load().Single().Id == profile.Id && File.Exists(engineFile + ".invalid"), "A damaged connection entry is skipped and the file copied aside, instead of blocking every connection");
+        File.WriteAllText(engineFile, "{ not json");
+        check(store.Load().Count == 0 && store.Save(profile).Id == profile.Id && store.Load().Count == 1, "Unreadable connection settings no longer block adding a connection");
+        store.Remove(profile.Id);
         using(var client=new LocalEngineClient(new Handler((r,_)=>Task.FromResult(Json("{\"models\":[{\"name\":\"test:small\",\"size\":123},{\"name\":\"remote-cloud\"},{\"name\":\"alias\",\"remote_host\":\"https://remote\"}]}")))))
             check((await client.ListModelsAsync(profile,default)).Single().Id==profile.Model,"Ollama discovery excludes cloud-routed models and reads installed model sizes");
         using(var client=new LocalEngineClient(new Handler((r,_)=>Task.FromResult(Json("{\"data\":[{\"id\":\"qwen2.5-7b-instruct@q4_k_m\"},{\"id\":\"bad id with spaces\"},{\"id\":\"phi-4\"}]}")))))

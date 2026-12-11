@@ -68,7 +68,6 @@ public partial class MainWindow
     {
         if (chatBusy || messages.Count == 0) return chatBusy ? false : true;
         foreach (var m in messages) history.Add(Stamp(new ChatMessage(m.Role, m.Content)));
-        TrimHistory();
         Reveal(); _ = NavigateAsync("Chat").ContinueWith(_ => Dispatcher.BeginInvoke(async () => await RestoreChatAsync()));
         return true;
     }

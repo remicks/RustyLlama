@@ -73,15 +73,32 @@ public sealed partial class ModelServer : IAsyncDisposable
     {
         State = state; Detail = detail; Log(state + ": " + detail); WriteStatus(); Changed?.Invoke();
     }
+    /// <summary>Publishes connection.json for other tools. Another program reading the file can briefly block the replace, so a failed
+    /// write is retried and then logged; it never aborts the state change (a throw here used to kill a model that had started fine).</summary>
     private void WriteStatus()
     {
-        ProfileStore.WriteAtomic(store.StatusPath, JsonSerializer.Serialize(new {
+        string text;
+        try { text = StatusJson(); }
+        catch (CryptographicException ex) { Log("Status file not updated: " + ex.Message); return; }
+        for (int attempt = 1; ; attempt++)
+        {
+            try { ProfileStore.WriteAtomic(store.StatusPath, text); return; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= 3) { Log("Status file not updated (" + ex.GetType().Name + "): " + ex.Message); return; }
+                Thread.Sleep(40 * attempt);
+            }
+        }
+    }
+    private string StatusJson()
+    {
+        return JsonSerializer.Serialize(new {
             app = "RustyLlama", version = AppVersion.Current.ToString(), state = State, detail = GamingMode ? "Gaming mode is on. Turn it off to start a model." : Detail, compute = Compute, gamingMode = GamingMode,
             endpoint = IsReady ? Endpoint : null,
             protectedApiKey = IsReady ? Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(apiKey), null, DataProtectionScope.CurrentUser)) : null,
             model = ActiveProfile?.Name, processId = process is { HasExited: false } ? process.Id : (int?)null,
             updatedUtc = DateTimeOffset.UtcNow
-        }, ProfileStore.Json));
+        }, ProfileStore.Json);
     }
     /// <param name="keyFile">For llama.cpp: a private file holding <paramref name="key"/>, so the key never appears on the process command line,
     /// where other programs can read it. llamafile has no key-file option and still receives the key as an argument.</param>

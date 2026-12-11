@@ -58,7 +58,7 @@ function inline(parent,text,depth){
 const listItem=/^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 const tableRule=/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
 function cells(line){let t=line.trim();if(t.startsWith('|'))t=t.slice(1);if(t.endsWith('|'))t=t.slice(0,-1);return t.split('|').map(c=>c.trim());}
-function renderMarkdown(target,text){
+function renderMarkdown(target,text,depth=0){
   const lines=text.split(/\r?\n/);let i=0,para=[];
   const flush=()=>{if(!para.length)return;const p=document.createElement('p');inline(p,para.join('\n'));target.append(p);para=[];};
   while(i<lines.length){
@@ -69,7 +69,8 @@ function renderMarkdown(target,text){
     if(/^\s{0,3}>/.test(line)){
       flush();const quote=document.createElement('blockquote');const body=[];
       while(i<lines.length&&/^\s{0,3}>/.test(lines[i])){body.push(lines[i].replace(/^\s{0,3}>\s?/,''));i++;}
-      renderMarkdown(quote,body.join('\n'));target.append(quote);continue;
+      // Nesting is capped like lists and inline styles, so a reply full of '>' can't overflow the stack.
+      if(depth<4)renderMarkdown(quote,body.join('\n'),depth+1);else inline(quote,body.join('\n'));target.append(quote);continue;
     }
     if(line.includes('|')&&i+1<lines.length&&tableRule.test(lines[i+1])){
       flush();const wrap=document.createElement('div');wrap.className='table-wrap';const table=document.createElement('table');

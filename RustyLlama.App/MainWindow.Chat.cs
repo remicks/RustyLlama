@@ -119,6 +119,11 @@ public partial class MainWindow
             if (command == "send" && !chatBusy) { activeChatTask = SubmitChatAsync(text.Trim()); await activeChatTask; }
         }
         catch (JsonException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            app.Server.Log("Chat action failed: " + ex.GetType().Name);
+            await ScriptAsync("showNotice", "That didn't work: " + ex.Message); await ScriptAsync("setBusy", chatBusy);
+        }
     }
 
     // ---- Attachments -----------------------------------------------------------------------------
@@ -159,8 +164,9 @@ public partial class MainWindow
         if (CanWakeLocal)
         {
             chatBusy = true;
-            try { if (!await WakeLocalModelAsync()) { await ScriptAsync("setBusy", false); return; } }
-            finally { chatBusy = false; }
+            using var waking = new CancellationTokenSource(); generation = waking;
+            try { if (!await WakeLocalModelAsync(waking.Token)) { await ScriptAsync("setBusy", false); return; } }
+            finally { chatBusy = false; if (ReferenceEquals(generation, waking)) generation = null; }
         }
         var backend = CurrentBackend(out var problem);
         if (backend is null) { await ScriptAsync("showNotice", problem); await ScriptAsync("setBusy", false); return; }
@@ -190,7 +196,6 @@ public partial class MainWindow
             history.Add(Stamp(new ChatMessage("user", text), files));
         }
         if (editIndex is not null) { editIndex = null; await ScriptAsync("setEditing", -1); }
-        TrimHistory();
         await RestoreChatAsync();
         var started = DateTime.UtcNow; cloudStatus = null;
         var status = new Progress<string>(phase => { if (!finished && session == chatSession) { cloudStatus = phase; if (IsVisible) _ = ScriptAsync("setActivity", DescribeActivity(started, backend)); } });
@@ -212,19 +217,25 @@ public partial class MainWindow
             var options = new ChatOptions(WebSearch: app.Settings.WebSearchEnabled && backend.SupportsWebSearch, Status: status,
                 MaxTokens: replySettings.MaxTokens > 0 ? (backend.IsCloud ? replySettings.MaxTokens : output) : null, Temperature: backend.IsCloud ? null : replySettings.Temperature);
             var reply = await backend.StreamAsync(system, turns, options, progress, requestCancellation.Token);
-            if (session == chatSession) { var answer = Stamp(new ChatMessage("assistant", reply.Text), model: backend.Label, usage: reply.Usage); Meta(answer).Truncated = reply.Truncated; history.Add(answer); }
-            var omissions = plan.OmittedCount > 0 ? $"{plan.OmittedCount} older loaded messages were omitted from this request; chat history is unchanged. See Context preview." : null;
+            if (session == chatSession)
+            {
+                var answer = Stamp(new ChatMessage("assistant", reply.Text.Length > 0 ? reply.Text : "(No reply text.)"), model: backend.Label, usage: reply.Usage);
+                Meta(answer).Truncated = reply.Truncated; history.Add(answer);
+            }
+            var omissions = plan.OmittedCount > 0 ? $"{plan.OmittedCount} older messages were left out of this request to fit the context; they are still saved in this chat. See Context preview." : null;
+            if (plan.OmittedMediaCount > 0) omissions = (omissions is null ? "" : omissions + " ") + $"{plan.OmittedMediaCount} earlier image/PDF attachments were not re-sent, to keep the request within the provider's size limit.";
             if (prepared.Prompt.References.Any(f => f.ExcludedReason is not null || f.Truncated)) omissions = (omissions is null ? "" : omissions + " ") + "Some project references were shortened or excluded; see Context preview.";
             notice = string.Join(" ", new[] { reply.Note, omissions }.Where(n => !string.IsNullOrWhiteSpace(n)));
         }
-        catch (OperationCanceledException) { notice = "Generation stopped. Any received text has been kept."; KeepPartial(); }
+        catch (OperationCanceledException) when (requestCancellation.IsCancellationRequested) { notice = "Generation stopped. Any received text has been kept."; KeepPartial(); }
+        catch (OperationCanceledException) { notice = "The model took too long to answer. Any received text has been kept."; KeepPartial(); }
         catch (Exception ex) { notice = ex.Message; KeepPartial(); }
         finally
         {
             finished = true; activity.Stop(); await ScriptAsync("setActivity", (object?)null!); requestCancellation.Dispose();
             if (ReferenceEquals(generation, requestCancellation)) generation = null;
             chatBusy = false;
-            if (session == chatSession) { partialResponse = ""; TrimHistory(); SaveConversation(); }
+            if (session == chatSession) { partialResponse = ""; SaveConversation(); }
             await RestoreChatAsync();
             if (notice is not null && session == chatSession) await ScriptAsync("showNotice", notice);
         }
@@ -247,14 +258,6 @@ public partial class MainWindow
         else (phase, label) = ("thinking", "Thinking");
         var detail = partialResponse.Length > 0 && tokens.Rate is double rate ? $"{rate:0} tok/s · {tokens.Tokens} tokens" : partialResponse.Length > 0 && tokens.Tokens > 0 ? $"{tokens.Tokens} tokens" : "";
         return new { phase, label, detail, elapsed = time };
-    }
-    private void TrimHistory()
-    {
-        while (history.Count > 200 || history.Sum(m => m.Content.Length) > 1_000_000)
-        {
-            if (history.Count <= 1) break;
-            history.RemoveRange(0, Math.Min(2, history.Count - 1));
-        }
     }
 
     // ---- Saved conversations ---------------------------------------------------------------------
@@ -304,8 +307,12 @@ public partial class MainWindow
             });
             history.Add(message);
         }
-        if (CloudCatalog.Find(loaded.ModelKey, OpenAIModelsFromSettings()) is not null || loaded.ModelKey == "local" || EngineProfiles.Any(p => p.Key == loaded.ModelKey)) SelectChatModel(loaded.ModelKey);
+        bool switched = false;
+        if (!loaded.ModelKey.Equals(app.Settings.ChatModelKey, StringComparison.OrdinalIgnoreCase) &&
+            (ChatModelPicker.ItemsSource as IEnumerable<ChatModelChoice>)?.Any(c => !c.IsHeader && c.Key != AddCloudKey && c.Key.Equals(loaded.ModelKey, StringComparison.OrdinalIgnoreCase)) == true)
+        { SelectChatModel(loaded.ModelKey); switched = true; }
         activeProjectId = loaded.ProjectId; RefreshChatProjects();
         await SendChatViewAsync(); await RestoreChatAsync(); RefreshHistoryList();
+        if (switched) { UpdateModelPrompt(); await NotifyChatStateAsync(); await ScriptAsync("showNotice", "Switched to " + ChatModelLabel + ", the model this chat used."); }
     }
 }

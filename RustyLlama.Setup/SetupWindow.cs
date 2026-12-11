@@ -184,7 +184,7 @@ internal sealed class SetupWindow : Window
             if (webView.IsChecked == true && webView.IsEnabled && uiTestFolder is null)
             {
                 try { await WebView2Runtime.InstallAsync(temp, new Progress<string>(Log), work.Token); Log("Microsoft WebView2 Runtime is ready."); }
-                catch (Exception ex) when (ex is IOException or HttpRequestException or System.ComponentModel.Win32Exception) { problems.Add("WebView2: " + ex.Message); Log("WebView2 could not be installed: " + ex.Message); }
+                catch (Exception ex) when (ex is IOException or HttpRequestException or System.ComponentModel.Win32Exception or UnauthorizedAccessException or InvalidOperationException) { problems.Add("WebView2: " + ex.Message); Log("WebView2 could not be installed: " + ex.Message); }
             }
             var texts = RuntimeCatalog.Offers.Where(o => o.Kind == "text").ToList();
             var images = RuntimeCatalog.Offers.Where(o => o.Kind == "image").ToList();
@@ -203,9 +203,13 @@ internal sealed class SetupWindow : Window
                         if (offer.Kind == "text") (text, textBackend) = (r.Executable, offer.Backend); else (image, imageBackend) = (r.Executable, offer.Backend);
                         Log(offer.Title + " installed and verified.");
                     }
-                    catch (Exception ex) when (ex is IOException or HttpRequestException or ArgumentException) { problems.Add(offer.Title + ": " + ex.Message); Log(offer.Title + " failed: " + ex.Message); }
+                    // One optional runtime failing never turns an installed app into "could not be installed".
+                    catch (Exception ex) when (ex is IOException or HttpRequestException or ArgumentException or UnauthorizedAccessException or InvalidOperationException or System.Security.Cryptography.CryptographicException)
+                    { problems.Add(offer.Title + ": " + ex.Message); Log(offer.Title + " failed: " + ex.Message); }
                 }
-            if (text is not null || image is not null) new SetupHandoff(text, textBackend, image, imageBackend).Write(dataFolder);
+            if (text is not null || image is not null)
+                try { new SetupHandoff(text, textBackend, image, imageBackend).Write(dataFolder); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { problems.Add("Runtime settings: " + ex.Message); Log("Runtime settings could not be saved: " + ex.Message); }
             bar.Value = 100;
             doneText.Text = "RustyLlama " + AppVersion.Current + " is installed in " + target + "." +
                 (problems.Count == 0 ? "" : "\n\nSome optional parts could not be installed. You can add them later from Settings > Open setup wizard:\n• " + string.Join("\n• ", problems)) +

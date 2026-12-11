@@ -10,6 +10,8 @@ public sealed partial class ModelServer
     /// <summary>When the managed model last finished a request (for unloading it after a quiet period).</summary>
     public DateTime LastUsedUtc { get; private set; } = DateTime.UtcNow;
     public sealed record Reply(string Text, bool Truncated);
+    /// <summary>A reply fails when the runtime sends nothing for this long (not a cap on the whole reply, so long answers on slow PCs finish).</summary>
+    internal static readonly TimeSpan StallTimeout = TimeSpan.FromMinutes(5);
     public async Task<string> ChatAsync(IReadOnlyList<ChatMessage> messages, CancellationToken token) => (await GenerateAsync(messages, null, false, null, null, token).ConfigureAwait(false)).Text;
     public async Task<string> ChatStreamAsync(IReadOnlyList<ChatMessage> messages, IProgress<string>? progress, CancellationToken token) => (await GenerateAsync(messages, progress, true, null, null, token).ConfigureAwait(false)).Text;
     /// <summary>Streams a reply with the user's reply length and temperature, and says whether it stopped at the length limit.</summary>
@@ -44,7 +46,7 @@ public sealed partial class ModelServer
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromMinutes(5));
+            timeout.CancelAfter(StallTimeout);
             using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint + "/v1/chat/completions");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
             var body = new Dictionary<string, object> {
@@ -59,8 +61,9 @@ public sealed partial class ModelServer
             if (streaming && response.Content.Headers.ContentType?.MediaType == "text/event-stream")
             {
                 bool finished = false, done = false; long reportedAt = 0;
-                await foreach (var data in SseReader.ReadAsync(input, timeout.Token).ConfigureAwait(false))
+                await foreach (var data in SseReader.ReadAsync(input, timeout.Token, 64L << 20).ConfigureAwait(false))
                 {
+                    timeout.CancelAfter(StallTimeout);
                     if (data == "[DONE]") { done = true; break; }
                     using var doc = JsonDocument.Parse(data); var root = doc.RootElement;
                     if (root.ValueKind != JsonValueKind.Object || root.TryGetProperty("error", out _)) throw new IOException("The runtime returned an invalid streaming event.");
@@ -91,7 +94,8 @@ public sealed partial class ModelServer
             progress?.Report(output.ToString()); outcome = "Completed";
             return new Reply(output.ToString(), truncated);
         }
-        catch (OperationCanceledException) { outcome = token.IsCancellationRequested ? "Cancelled" : "Timed out"; throw; }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { outcome = "Cancelled"; throw; }
+        catch (OperationCanceledException ex) { outcome = "Timed out"; throw new TimeoutException($"The local model sent nothing for {StallTimeout.TotalMinutes:0} minutes, so the reply was stopped. Any received text has been kept.", ex); }
         finally
         {
             LastUsedUtc = DateTime.UtcNow;

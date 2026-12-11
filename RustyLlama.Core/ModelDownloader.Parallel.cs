@@ -16,7 +16,7 @@ public sealed partial class ModelDownloader
             range.From != from || range.To != to || range.Length != total ||
             response.Content.Headers.ContentLength is long size && size != to - from + 1 ||
             response.Content.Headers.ContentEncoding.Any(e => !e.Equals("identity", StringComparison.OrdinalIgnoreCase)))
-            throw new IOException("The server returned an invalid model byte range. No profile was added.");
+            throw new ModelVerificationException("The server returned an invalid model byte range. No profile was added.");
     }
 
     private async Task DownloadParallelAsync(HttpResponseMessage first, string path, ModelOffer offer, long chunk,
@@ -70,7 +70,7 @@ public sealed partial class ModelDownloader
                     timeout.CancelAfter(TimeSpan.FromSeconds(60));
                     var count = await input.ReadAsync(buffer, timeout.Token).ConfigureAwait(false);
                     if (count == 0) break;
-                    if (countInPart + count > to - from + 1) throw new IOException("The model byte range exceeded its expected size.");
+                    if (countInPart + count > to - from + 1) throw new ModelVerificationException("The model byte range exceeded its expected size.");
                     await RandomAccess.WriteAsync(handle, buffer.AsMemory(0, count), from + countInPart, cancellation.Token).ConfigureAwait(false);
                     digest.AppendData(buffer, 0, count);
                     countInPart += count;
@@ -86,7 +86,7 @@ public sealed partial class ModelDownloader
                         }
                     }
                 }
-                if (countInPart != to - from + 1) throw new IOException("The model byte range was truncated.");
+                if (countInPart != to - from + 1) throw new ModelVerificationException("The model byte range was truncated.");
                 var partHash = Convert.ToHexString(digest.GetHashAndReset());
                 lock (progressLock)
                 {

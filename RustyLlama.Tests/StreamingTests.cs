@@ -46,6 +46,9 @@ internal static class StreamingTests
         bool sizeRejected = false;
         try { await foreach (var _ in SseReader.ReadAsync(oversized)) { } } catch (IOException) { sizeRejected = true; }
         check(sizeRejected, "Streaming response byte limit applies even to comment-only events");
+        oversized.Position = 0; int longEvents = 0;
+        await foreach (var _ in SseReader.ReadAsync(oversized, default, 64L << 20)) longEvents++;
+        check(longEvents == 0 && oversized.Position == oversized.Length, "Long local replies (per-token timings) can raise the stream cap without lifting per-event limits");
     }
     private sealed class FragmentedStream(byte[] data) : MemoryStream(data)
     {

@@ -118,5 +118,11 @@ internal static class UpdateTests
         UpdateInstaller.CleanTrash(app);
         check(failed && File.ReadAllText(Path.Combine(app, "RustyLlama.exe")) == "old exe" && File.ReadAllText(Path.Combine(app, "Chat", "chat.js")) == "old js" &&
             !File.Exists(Path.Combine(app, "Chat", "new.css")) && !UpdateInstaller.HasBackup(app), "A failed install rolls back to the original files");
+
+        // An update interrupted after recording a file but before moving it: rollback must leave the file in place (it is still the original).
+        var backup = Path.Combine(app, UpdateInstaller.BackupFolderName); Directory.CreateDirectory(backup);
+        File.WriteAllText(Path.Combine(backup, "update-journal.json"), System.Text.Json.JsonSerializer.Serialize(new UpdateInstaller.Journal { FromVersion = "0.1.4", ToVersion = "0.1.5", Replaced = ["RustyLlama.exe"] }));
+        UpdateInstaller.RestorePrevious(app); UpdateInstaller.CleanTrash(app);
+        check(File.ReadAllText(Path.Combine(app, "RustyLlama.exe")) == "old exe" && !UpdateInstaller.HasBackup(app), "Rolling back an interrupted update never removes a file whose backup was not made yet");
     }
 }

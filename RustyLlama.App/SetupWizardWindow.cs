@@ -71,6 +71,9 @@ internal sealed class SetupWizardWindow : Window
         var buttons = new DockPanel { Margin = new(0, 18, 0, 0), LastChildFill = false };
         skip.Style = (Style)Application.Current.Resources["QuietButton"]; later.Style = (Style)Application.Current.Resources["QuietButton"];
         next.Style = (Style)Application.Current.Resources["PrimaryButton"]; next.MinWidth = 96;
+        // Enter goes on; Esc closes the wizard like its close button (KeyDown, so an open drop-down keeps its own Esc).
+        next.IsDefault = true;
+        KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) { e.Handled = true; Close(); } };
         DockPanel.SetDock(skip, Dock.Left); DockPanel.SetDock(later, Dock.Left); DockPanel.SetDock(next, Dock.Right); DockPanel.SetDock(back, Dock.Right);
         buttons.Children.Add(skip); buttons.Children.Add(later); buttons.Children.Add(next); buttons.Children.Add(back);
         skip.ToolTip = "Don't show setup again. You can open it from Settings."; later.ToolTip = "Ask again next time RustyLlama opens.";

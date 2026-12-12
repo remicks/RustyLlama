@@ -1,0 +1,7 @@
+<Project>
+ <!-- The UI and smoke test harness (--ui-test, --smoke-test, --payload, snapshot hooks) is compiled only into Debug builds,
+      or a Release build made with -p:UiTests=true. Shipped Release builds don't contain it. -->
+ <PropertyGroup Condition="'$(Configuration)' == 'Debug' Or '$(UiTests)' == 'true'">
+  <DefineConstants>$(DefineConstants);UI_TESTS</DefineConstants>
+ </PropertyGroup>
+</Project>

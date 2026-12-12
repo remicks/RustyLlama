@@ -98,7 +98,7 @@ internal sealed class SetupWizardWindow : Window
     private FrameworkElement Welcome()
     {
         var panel = new StackPanel();
-        var logo = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/RustyLlama;component/Assets/RustyLlama.png")), Width = 150, Height = 150, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 0, 0, 16) };
+        var logo = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/RustyLlama;component/Assets/RustyLlama-ui.png")), Width = 150, Height = 150, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 0, 0, 16) };
         panel.Children.Add(logo);
         panel.Children.Add(Note("About 5 minutes, plus download time. Runtimes are 25–760 MB; models are 2–9 GB."));
         return panel;

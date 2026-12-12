@@ -61,7 +61,7 @@ internal sealed class SetupWindow : Window
         var llama = new TextBlock { Text = "Llama", FontSize = 34, FontWeight = FontWeights.SemiBold, Margin = new(0, -2, 0, 3) }; llama.SetResourceReference(TextBlock.FontFamilyProperty, "HeadingFontFamily");
         var tag = new TextBlock { Text = "Bad Decisions.\nGreat AI management.", FontSize = 10, Margin = new(2, 0, 0, 24) }; tag.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
         brandStack.Children.Add(rusty); brandStack.Children.Add(llama); brandStack.Children.Add(tag);
-        brandStack.Children.Add(new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/RustyLlama.png")), Width = 150, Height = 150, HorizontalAlignment = HorizontalAlignment.Left });
+        brandStack.Children.Add(new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/RustyLlama-ui.png")), Width = 150, Height = 150, HorizontalAlignment = HorizontalAlignment.Left });
         var version = new TextBlock { Text = "Version " + AppVersion.Current + "\nInstalls for this Windows user.\nNo administrator rights needed.", FontSize = 11, LineHeight = 17, Margin = new(2, 22, 0, 0) };
         version.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); brandStack.Children.Add(version);
         brand.Child = brandStack;

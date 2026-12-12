@@ -15,7 +15,7 @@
   <Compile Include="../RustyLlama.App/FontCatalog.cs" Link="Shared/FontCatalog.cs"/>
   <Page Include="../RustyLlama.App/ThemeStyles.xaml" Link="ThemeStyles.xaml"/>
   <Resource Include="../RustyLlama.App/Fonts/Barlow-*.ttf" Link="Fonts/%(Filename)%(Extension)"/>
-  <Resource Include="../RustyLlama.App/Assets/RustyLlama.png" Link="Assets/RustyLlama.png"/>
+  <Resource Include="../RustyLlama.App/Assets/RustyLlama-ui.png" Link="Assets/RustyLlama-ui.png"/>
   <Resource Include="../RustyLlama.App/Assets/RustyLlama.ico" Link="Assets/RustyLlama.ico"/>
   <!-- The portable app ZIP is embedded at release time: dotnet publish -p:AppZip=path\to\RustyLlama-x.y.z-win-x64.zip -->
   <EmbeddedResource Include="$(AppZip)" LogicalName="RustyLlama-app.zip" Condition="'$(AppZip)' != ''"/>

@@ -11,9 +11,12 @@
  <ItemGroup>
   <ProjectReference Include="../RustyLlama.Core/RustyLlama.Core.csproj"/>
   <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26"/>
-  <Resource Include="Fonts/*.ttf"/>
+  <!-- Fonts ship once, as loose files in Chat/fonts (below), which WPF and the chat page both use. Barlow, the default, is also
+       embedded so the window has it even before ThemeManager runs. -->
+  <Resource Include="Fonts/Barlow-*.ttf"/>
   <Resource Include="Assets/RustyLlama.ico"/>
-  <Resource Include="Assets/RustyLlama.png"/>
+  <!-- A 300 px copy for the UI (shown at up to 150 px); the full-size RustyLlama.png is the source for Build-Icon.ps1 and the Discord avatar. -->
+  <Resource Include="Assets/RustyLlama-ui.png"/>
   <Content Include="Fonts/OFL-*.txt" CopyToOutputDirectory="PreserveNewest"/>
   <Content Include="Chat/**" CopyToOutputDirectory="PreserveNewest"/>
   <Content Include="Licenses/*.txt" CopyToOutputDirectory="PreserveNewest"/>

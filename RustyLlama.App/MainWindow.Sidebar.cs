@@ -15,6 +15,10 @@ public partial class MainWindow
         SidebarPagePicker.ItemsSource = SidebarPages.Select(p => p.Label).ToArray();
         SidebarEdgePicker.ItemsSource = new[] { "Right", "Left" };
         SidebarWidthPicker.ItemsSource = SidebarOptions.Widths;
+        ChatToolbar.SizeChanged += (_, _) => FitChatModelPicker();
+        // At the narrowest widths the page picker needs the wordmark's room; the window title still names the app.
+        SidebarBar.SizeChanged += (_, e) => SidebarTitle.Visibility = e.NewSize.Width < 340 ? Visibility.Collapsed : Visibility.Visible;
+        WebSearchToggle.IsVisibleChanged += (_, _) => Dispatcher.BeginInvoke(FitChatModelPicker, System.Windows.Threading.DispatcherPriority.Loaded);
         LoadSidebarSettings();
         try { dock = new SidebarDock(this, status => Dispatcher.BeginInvoke(() => SidebarStatus.Text = status)); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { SidebarStatus.Text = "Sidebar docking is unavailable: " + ex.Message; }
@@ -60,16 +64,51 @@ public partial class MainWindow
     {
         NavColumn.Width = new GridLength(on ? 0 : 210);
         NavPane.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
-        PageHeader.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
         SidebarBar.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         ContentGrid.Margin = on ? new Thickness(12, 10, 12, 12) : new Thickness(26, 22, 26, 22);
         StatusCard.Padding = new Thickness(on ? 12 : 16); StatusCard.Margin = new Thickness(0, 0, 0, on ? 10 : 18);
         Grid.SetRow(ModelButtons, on ? 1 : 0); Grid.SetColumn(ModelButtons, on ? 0 : 1);
         ModelButtons.Margin = new Thickness(0, on ? 10 : 0, 0, 0); ModelButtons.HorizontalAlignment = on ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
         ModelPicker.MinWidth = on ? 0 : 220; ModelPicker.Margin = new Thickness(0, 8, on ? 0 : 20, 5);
+        FitChatModelPicker();
+        // Projects: the list sits above the editor instead of beside it.
+        Grid.SetRow(ProjectListPane, 0); Grid.SetRowSpan(ProjectListPane, on ? 1 : 2); Grid.SetColumnSpan(ProjectListPane, on ? 2 : 1);
+        ProjectListPane.MaxHeight = on ? 220 : double.PositiveInfinity; ProjectList.MinHeight = on ? 80 : 0; ProjectListPane.Margin = on ? new Thickness(0, 0, 0, 12) : new Thickness(0, 0, 16, 0);
+        Grid.SetRow(ProjectEditorScroll, on ? 1 : 0); Grid.SetRowSpan(ProjectEditorScroll, on ? 1 : 2);
+        Grid.SetColumn(ProjectEditorScroll, on ? 0 : 1); Grid.SetColumnSpan(ProjectEditorScroll, on ? 2 : 1);
         // WPF enforces MinWidth through the window's size limits, so it must drop before the dock narrows the window.
         MinWidth = on ? 300 : 880; MinHeight = on ? 360 : 630;
+        ApplyChatLayout();
         SyncSidebarPage();
+    }
+    /// <summary>
+    /// Which chrome sits above the page. The model status card belongs to Chat and Your models. On Chat the user can collapse
+    /// the title, status card and second toolbar row; the status card still shows while the chat isn't open, so Start stays in reach.
+    /// </summary>
+    private void ApplyChatLayout()
+    {
+        var compact = app.Settings.ChatControlsCollapsed && currentPage == "Chat";
+        var chatOpen = ChatPlaceholder.Visibility != Visibility.Visible;
+        PageHeader.Visibility = SidebarActive || compact ? Visibility.Collapsed : Visibility.Visible;
+        StatusCard.Visibility = currentPage is "Chat" or "Models" && !(compact && chatOpen) ? Visibility.Visible : Visibility.Collapsed;
+        ChatToolbarExtras.Visibility = app.Settings.ChatControlsCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        var tip = app.Settings.ChatControlsCollapsed ? "Show model status and tools" : "Hide model status and tools for more chat room";
+        ChatControlsGlyph.Text = app.Settings.ChatControlsCollapsed ? "\uE70D" : "\uE70E";
+        ChatControlsToggle.ToolTip = tip; System.Windows.Automation.AutomationProperties.SetName(ChatControlsToggle, tip);
+    }
+    private void ChatControlsToggleClick(object sender, RoutedEventArgs e)
+    {
+        app.Settings.ChatControlsCollapsed = !app.Settings.ChatControlsCollapsed; app.Save();
+        ApplyChatLayout();
+    }
+    /// <summary>The chat model picker keeps its full width in the window; in the sidebar it takes what the toolbar row has left.</summary>
+    private void FitChatModelPicker()
+    {
+        if (!SidebarActive || ChatToolbar.ActualWidth <= 0) { ChatModelPicker.Width = 250; return; }
+        // Everything else in the picker's row (the "Model" label, the Web toggle) keeps its size.
+        var used = ((Panel)ChatModelPicker.Parent).Children.OfType<FrameworkElement>().Where(c => c != ChatModelPicker && c.Visibility != Visibility.Collapsed)
+            .Sum(c => c.ActualWidth + c.Margin.Left + c.Margin.Right) + ChatModelPicker.Margin.Left + ChatModelPicker.Margin.Right + 2;
+        ChatModelPicker.Width = Math.Clamp(ChatToolbar.ActualWidth - used, 140, 250);
     }
     private void SyncSidebarPage()
     {
@@ -84,7 +123,6 @@ public partial class MainWindow
         if (key != currentPage) await NavigateAsync(key);
     }
     private void DisposeSidebar() { dock?.Dispose(); dock = null; }
-    /// <summary>UI tests only: renders the window (WebView content excluded) to a PNG when RUSTYLLAMA_UI_SNAPSHOTS names a folder.</summary>
     /// <summary>UI tests only: the chat page itself (WebView2 content isn't part of the WPF visual tree).</summary>
     private async Task SaveChatSnapshotAsync(string name)
     {
@@ -93,6 +131,7 @@ public partial class MainWindow
         await using var file = File.Create(Path.Combine(folder, name));
         await core.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png, file);
     }
+    /// <summary>UI tests only: renders the window (WebView content excluded) to a PNG when RUSTYLLAMA_UI_SNAPSHOTS names a folder.</summary>
     private void SaveUiSnapshot(string name, FrameworkElement? element = null)
     {
         var folder = Environment.GetEnvironmentVariable("RUSTYLLAMA_UI_SNAPSHOTS");
@@ -101,7 +140,7 @@ public partial class MainWindow
         var content = element ?? (FrameworkElement)Content;
         var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap((int)content.ActualWidth, (int)content.ActualHeight, 96, 96, PixelFormats.Pbgra32);
         var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen()) { dc.DrawRectangle(Background, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight)); dc.DrawRectangle(new VisualBrush(content), null, new Rect(0, 0, content.ActualWidth, content.ActualHeight)); }
+        using (var dc = visual.RenderOpen()) { dc.DrawRectangle(Background, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight)); dc.DrawRectangle(new VisualBrush(content) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, content.ActualWidth, content.ActualHeight) }, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight)); }
         bitmap.Render(visual);
         var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder(); encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
         using var file = File.Create(Path.Combine(folder, name)); encoder.Save(file);

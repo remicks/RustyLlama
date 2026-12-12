@@ -56,6 +56,8 @@ public sealed class Preferences
     public bool ChatAvatars { get; set; } = true;
     public string ChatDensity { get; set; } = "comfortable";
     public bool SidebarEnabled { get; set; }
+    /// <summary>Chat page: hide the page title, model status card and second toolbar row to give the conversation more room.</summary>
+    public bool ChatControlsCollapsed { get; set; }
     public bool SidebarReserveSpace { get; set; }
     public string SidebarEdge { get; set; } = "Right";
     public string SidebarMonitor { get; set; } = "Current";

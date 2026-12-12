@@ -1,4 +1,4 @@
-<Window x:Class="RustyLlama.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<Window x:Class="RustyLlama.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:RustyLlama"
  Title="RustyLlama" Icon="Assets/RustyLlama.ico" Width="1120" Height="780" MinWidth="880" MinHeight="630" WindowStartupLocation="CenterScreen"
  Background="{DynamicResource WindowBrush}" Foreground="{DynamicResource TextBrush}" FontFamily="{DynamicResource UiFontFamily}" FontSize="14" UseLayoutRounding="True">
  <Grid>
@@ -52,7 +52,7 @@
    </Grid>
    <DockPanel x:Name="SidebarBar" Margin="0,0,0,10" Visibility="Collapsed" LastChildFill="True">
     <Button Content="Full window" Click="LeaveSidebarClick" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="Return to the normal window."/>
-    <TextBlock Text="RustyLlama" FontSize="18" FontWeight="SemiBold" FontFamily="{DynamicResource HeadingFontFamily}" VerticalAlignment="Center" Margin="0,0,10,0" DockPanel.Dock="Left"/>
+    <TextBlock x:Name="SidebarTitle" Text="RustyLlama" FontSize="18" FontWeight="SemiBold" FontFamily="{DynamicResource HeadingFontFamily}" VerticalAlignment="Center" Margin="0,0,10,0" DockPanel.Dock="Left"/>
     <ComboBox x:Name="SidebarPagePicker" SelectionChanged="SidebarPageChanged" VerticalAlignment="Center" ToolTip="Go to a page"/>
    </DockPanel>
    <Border x:Name="StatusCard" Grid.Row="1" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,0,0,18">
@@ -90,12 +90,13 @@
        <Button x:Name="HistoryToggle" Content="Chats" Click="HistoryToggleClick" ToolTip="Show or hide saved chats"/>
        <Button Content="New chat" Click="NewChatClick" Margin="0,0,10,6"/>
        <StackPanel Orientation="Horizontal"><TextBlock Text="Model"/>
-       <ComboBox x:Name="ChatModelPicker" Width="270" AutomationProperties.Name="Chat model" SelectionChanged="ChatModelChanged" ToolTip="Choose which model answers. Models under On this PC stay private; ☁ Cloud models are sent to Anthropic or OpenAI with your API key."/>
+       <ComboBox x:Name="ChatModelPicker" Width="250" AutomationProperties.Name="Chat model" SelectionChanged="ChatModelChanged" ToolTip="Choose which model answers. Models under On this PC stay private; ☁ Cloud models are sent to Anthropic or OpenAI with your API key."/>
        <CheckBox x:Name="WebSearchToggle" Content="Web" AutomationProperties.Name="Web search" VerticalAlignment="Center" Margin="0,0,10,6" Click="WebSearchToggleClick" ToolTip="Let the cloud model search the web for this chat. Searches are billed by Anthropic or OpenAI per search, on top of tokens. Not available for the local model."/></StackPanel>
        <StackPanel Orientation="Horizontal"><TextBlock Text="Project"/>
-       <ComboBox x:Name="ChatProjectPicker" AutomationProperties.Name="Project" Width="170" SelectionChanged="ChatProjectChanged" ToolTip="Use a project's instructions and reference files in this chat"/></StackPanel>
+       <ComboBox x:Name="ChatProjectPicker" AutomationProperties.Name="Project" Width="150" SelectionChanged="ChatProjectChanged" ToolTip="Use a project's instructions and reference files in this chat"/></StackPanel>
+       <Button x:Name="ChatControlsToggle" Click="ChatControlsToggleClick" Width="38" Padding="0"><TextBlock x:Name="ChatControlsGlyph" Style="{StaticResource NavIcon}" Margin="0" Width="Auto" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Text="&#xE70E;"/></Button>
       </WrapPanel>
-      <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
+      <WrapPanel x:Name="ChatToolbarExtras" Orientation="Horizontal" Margin="0,0,0,6">
        <TextBlock Text="Task" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" Margin="4,0,8,0"/>
        <ComboBox x:Name="TaskPresetPicker" AutomationProperties.Name="Task" Width="160" Height="38" Margin="0,0,8,0" SelectionChanged="TaskPresetChanged" ToolTip="Applies instructions to new messages without switching models or changing host GPU settings"/>
        <Button Content="Image workflow" Height="38" Margin="0" Click="ImagesClick" ToolTip="Open image generation; text presets do not turn a text model into an image model"/>
@@ -148,7 +149,7 @@
       </Grid>
       <CheckBox x:Name="OverlaySwitch" Content="Exclude injected Vulkan overlays for this model" Style="{StaticResource SettingSwitch}" Margin="0,0,0,18"/>
       <TextBlock Text="Only select runtime executables you trust. Switching models stops the current model first. Saving a profile does not launch it." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,18"/>
-      <StackPanel Orientation="Horizontal"><Button Content="_Save profile" Style="{StaticResource PrimaryButton}" Click="SaveProfileClick"/><Button Content="Delete profile" Click="DeleteProfileClick"/></StackPanel>
+      <WrapPanel local:Layout.RowGap="8"><Button Content="_Save profile" Style="{StaticResource PrimaryButton}" Click="SaveProfileClick"/><Button Content="Delete profile" Click="DeleteProfileClick"/></WrapPanel>
       <TextBlock x:Name="ProfileStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"/>
       <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,24,0,0">
        <DockPanel>
@@ -172,7 +173,7 @@
       <CheckBox x:Name="ChatTimestampsSwitch" Content="Show message times" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <CheckBox x:Name="ChatAvatarsSwitch" Content="Show avatars" Style="{StaticResource SettingSwitch}" Margin="0,0,0,16"/>
       <TextBlock Text="Changes preview instantly across the app and chat." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,4,0,8"/>
-      <StackPanel Orientation="Horizontal" Margin="0,0,0,6"><Button Content="Save appearance" Click="ApplyAppearanceClick" Style="{StaticResource PrimaryButton}"/><Button Content="Discard" Click="DiscardAppearanceClick"/></StackPanel>
+      <WrapPanel local:Layout.RowGap="8" Margin="0,0,0,6"><Button Content="Save appearance" Click="ApplyAppearanceClick" Style="{StaticResource PrimaryButton}"/><Button Content="Discard" Click="DiscardAppearanceClick"/></WrapPanel>
       <TextBlock x:Name="AppearanceStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,0,0,28"/>
      </StackPanel>
     </ScrollViewer>
@@ -184,7 +185,7 @@
       <TextBlock Text="The setup wizard downloads and verifies the official llama.cpp and stable-diffusion.cpp runtimes for you and helps pick a first model. You can also select your own llama-server.exe here. Image generation uses its own sd-cli.exe selected on Images." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
       <TextBlock Text="Text runtime (llama-server.exe)"/>
       <DockPanel Margin="0,6,0,8"><Button Content="Browse" Click="BrowseTextRuntimeClick" DockPanel.Dock="Right" Margin="8,0,0,0"/><TextBox x:Name="TextRuntimeBox"/></DockPanel>
-      <StackPanel Orientation="Horizontal" Margin="0,0,0,18"><Button Content="Open setup wizard" Click="OpenSetupWizardClick" Style="{StaticResource PrimaryButton}" ToolTip="Install runtimes, pick a first model and change the basics."/><Button Content="Copy llama.cpp releases link" Click="CopyTextRuntimeLinkClick"/></StackPanel>
+      <WrapPanel local:Layout.RowGap="8" Margin="0,0,0,18"><Button Content="Open setup wizard" Click="OpenSetupWizardClick" Style="{StaticResource PrimaryButton}" ToolTip="Install runtimes, pick a first model and change the basics."/><Button Content="Copy llama.cpp releases link" Click="CopyTextRuntimeLinkClick"/></WrapPanel>
       <TextBlock Text="Model download folder"/>
       <DockPanel Margin="0,6,0,24"><Button Content="Browse" Click="BrowseDownloadFolderClick" DockPanel.Dock="Right" Margin="8,0,0,0"/><TextBox x:Name="DownloadFolderBox"/></DockPanel>
       <TextBlock Text="Startup and tray" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
@@ -248,17 +249,17 @@
      </ScrollViewer>
      <Border x:Name="SettingsSaveFooter" Grid.Row="1" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="0,1,0,0" Background="{DynamicResource SurfaceBrush}" Padding="0,12,0,0" Margin="0,10,0,0">
       <StackPanel>
-       <StackPanel Orientation="Horizontal"><Button x:Name="SaveSettingsButton" Content="_Save settings" Click="SaveSettingsClick" Style="{StaticResource PrimaryButton}"/><Button Content="Discard changes" Click="DiscardSettingsClick"/></StackPanel>
+       <WrapPanel local:Layout.RowGap="8"><Button x:Name="SaveSettingsButton" Content="_Save settings" Click="SaveSettingsClick" Style="{StaticResource PrimaryButton}"/><Button Content="Discard changes" Click="DiscardSettingsClick"/></WrapPanel>
        <TextBlock x:Name="SettingsSaveStatus" Text="One Save covers every section on this page." Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"/>
       </StackPanel>
      </Border>
     </Grid>
     <Grid x:Name="DownloadsPage" Visibility="Collapsed">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-     <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+     <WrapPanel local:Layout.RowGap="8" Margin="0,0,0,16">
       <Button x:Name="LocalModelsTab" Click="LocalModelsTabClick" AutomationProperties.Name="Download a local model" ToolTip="Download a verified model that runs on this PC"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE977;" Margin="0,0,8,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/><TextBlock Text="Download a local model"/></StackPanel></Button>
       <Button x:Name="CloudModelsTab" Click="CloudModelsTabClick" AutomationProperties.Name="Connect a cloud model" ToolTip="Use Claude or OpenAI models with your own API key"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE753;" Margin="0,0,8,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/><TextBlock Text="Connect a cloud model"/></StackPanel></Button>
-     </StackPanel>
+     </WrapPanel>
      <ScrollViewer x:Name="LocalModelsPanel" Grid.Row="1" VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="0,0,12,16">
         <WrapPanel Margin="0,0,0,16"><Button Content="Guided local setup…" Click="GuidedLocalSetupClick" ToolTip="Add a GGUF from Hugging Face, an Ollama model or an LM Studio server, and test it first."/><Button Content="Model storage…" Click="ModelStorageClick"/></WrapPanel>
@@ -277,10 +278,10 @@
         </Border>
         <TextBlock Text="Downloads use pinned source revisions, format checks, size and SHA-256 verification. Community conversions identify their distributor; read the upstream model card and license. No executables are downloaded and no model starts automatically." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
         <CheckBox x:Name="CatalogLicense" Content="I have reviewed this model's card and license" Margin="0,0,0,14"/>
-        <StackPanel Orientation="Horizontal">
+        <WrapPanel local:Layout.RowGap="8">
          <Button x:Name="DownloadButton" Content="Download and add profile" Click="DownloadModelClick" Style="{StaticResource PrimaryButton}"/>
          <Button x:Name="CancelDownloadButton" Content="Cancel download" Click="CancelDownloadClick" IsEnabled="False"/>
-        </StackPanel>
+        </WrapPanel>
         <ProgressBar x:Name="DownloadBar" Minimum="0" Maximum="100" Margin="0,20,0,10"/>
         <TextBlock x:Name="DownloadStatus" Text="Choose a model to get started." Foreground="{DynamicResource MutedBrush}"/>
       </StackPanel>
@@ -313,12 +314,13 @@
     </Grid>
     <Grid x:Name="ProjectsPage" Visibility="Collapsed">
      <Grid.ColumnDefinitions><ColumnDefinition Width="240"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-     <DockPanel Margin="0,0,16,0">
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <DockPanel x:Name="ProjectListPane" Grid.RowSpan="2" Margin="0,0,16,0">
       <TextBlock Text="Your projects" Style="{StaticResource HeadingText}" DockPanel.Dock="Top" Margin="0,0,0,8"/>
-      <StackPanel Orientation="Horizontal" DockPanel.Dock="Bottom" Margin="0,8,0,0"><Button Content="New project" Click="NewProjectClick" Style="{StaticResource PrimaryButton}"/><Button Content="Delete" Click="DeleteProjectClick"/></StackPanel>
+      <WrapPanel local:Layout.RowGap="8" DockPanel.Dock="Bottom" Margin="0,8,0,0"><Button Content="New project" Click="NewProjectClick" Style="{StaticResource PrimaryButton}"/><Button Content="Delete" Click="DeleteProjectClick"/></WrapPanel>
       <ListBox x:Name="ProjectList" SelectionChanged="ProjectSelectionChanged" DisplayMemberPath="Name" Background="Transparent" BorderThickness="0"/>
      </DockPanel>
-     <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+     <ScrollViewer x:Name="ProjectEditorScroll" Grid.Column="1" Grid.RowSpan="2" VerticalScrollBarVisibility="Auto">
       <StackPanel x:Name="ProjectEditor" Margin="0,0,12,12" IsEnabled="False">
        <TextBlock Text="A project gives its chats shared instructions and reference files. Pick the project in the chat toolbar. Local models get the first 6,000 characters of reference files; cloud models get much more." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
        <TextBlock Text="Name"/><TextBox x:Name="ProjectNameBox" MaxLength="80" Margin="0,6,0,12"/>
@@ -326,8 +328,8 @@
        <TextBox x:Name="ProjectInstructionsBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="140" MaxLength="20000" VerticalScrollBarVisibility="Auto" Margin="0,6,0,12"/>
        <TextBlock Text="Reference files (text and code)"/>
        <ListBox x:Name="ProjectFilesList" MinHeight="80" MaxHeight="200" Margin="0,6,0,6"/>
-       <StackPanel Orientation="Horizontal" Margin="0,0,0,14"><Button Content="Add files…" Click="AddProjectFilesClick"/><Button Content="Remove file" Click="RemoveProjectFileClick"/></StackPanel>
-       <StackPanel Orientation="Horizontal"><Button Content="Save project" Click="SaveProjectClick" Style="{StaticResource PrimaryButton}"/><Button Content="New chat in this project" Click="ChatInProjectClick"/></StackPanel>
+       <WrapPanel local:Layout.RowGap="8" Margin="0,0,0,14"><Button Content="Add files…" Click="AddProjectFilesClick"/><Button Content="Remove file" Click="RemoveProjectFileClick"/></WrapPanel>
+       <WrapPanel local:Layout.RowGap="8"><Button Content="Save project" Click="SaveProjectClick" Style="{StaticResource PrimaryButton}"/><Button Content="New chat in this project" Click="ChatInProjectClick"/></WrapPanel>
        <TextBlock x:Name="ProjectStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,10,0,0"/>
       </StackPanel>
      </ScrollViewer>
@@ -339,7 +341,7 @@
       <TextBlock Text="Add something to remember"/>
       <DockPanel Margin="0,6,0,12"><Button Content="Remember" Click="AddMemoryClick" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource PrimaryButton}"/><TextBox x:Name="NewMemoryBox" MaxLength="500"/></DockPanel>
       <ListBox x:Name="MemoryList" DisplayMemberPath="Text" MinHeight="120" MaxHeight="360" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
-      <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><Button Content="Forget selected" Click="ForgetMemoryClick"/><Button Content="Forget everything" Click="ForgetAllMemoryClick" Style="{StaticResource QuietButton}"/></StackPanel>
+      <WrapPanel local:Layout.RowGap="8" Margin="0,8,0,0"><Button Content="Forget selected" Click="ForgetMemoryClick"/><Button Content="Forget everything" Click="ForgetAllMemoryClick" Style="{StaticResource QuietButton}"/></WrapPanel>
       <TextBlock Text="Tip: the Remember button under any chat message copies it here so you can edit it before saving." Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,12,0,0"/>
       <TextBlock x:Name="MemoryStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"/>
      </StackPanel>
@@ -351,12 +353,12 @@
        <StackPanel>
         <TextBlock Text="No image runtime installed yet" FontWeight="SemiBold"/>
         <TextBlock x:Name="ImageRuntimeBannerText" Text="Install the official stable-diffusion.cpp build for your graphics card. It is checked against a pinned SHA-256 hash before use." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,10"/>
-        <StackPanel Orientation="Horizontal"><Button x:Name="InstallImageRuntimeButton" Content="Install image runtime" Click="InstallImageRuntimeClick" Style="{StaticResource PrimaryButton}"/><Button Content="Copy official releases link" Click="CopyImageRuntimeLinkClick"/></StackPanel>
+        <WrapPanel local:Layout.RowGap="8"><Button x:Name="InstallImageRuntimeButton" Content="Install image runtime" Click="InstallImageRuntimeClick" Style="{StaticResource PrimaryButton}"/><Button Content="Copy official releases link" Click="CopyImageRuntimeLinkClick"/></WrapPanel>
         <ProgressBar x:Name="ImageRuntimeProgress" Height="6" Maximum="100" Margin="0,10,0,0" Visibility="Collapsed"/>
        </StackPanel>
       </Border>
       <TextBlock Text="Image runtime (sd-cli.exe)" Margin="0,0,0,4"/>
-      <DockPanel><Button Content="Browse" DockPanel.Dock="Right" Click="BrowseImageRuntimeClick"/><Button x:Name="ReinstallImageRuntimeButton" Content="Reinstall" DockPanel.Dock="Right" Click="InstallImageRuntimeClick" ToolTip="Download and verify the official runtime for the chosen compute (Vulkan or CPU)."/><TextBox x:Name="ImageRuntimeBox" TextChanged="ImageRuntimeChanged"/></DockPanel>
+      <DockPanel><Button Content="Browse" DockPanel.Dock="Right" Margin="8,0,0,0" Click="BrowseImageRuntimeClick"/><Button x:Name="ReinstallImageRuntimeButton" Content="Reinstall" DockPanel.Dock="Right" Margin="8,0,0,0" Click="InstallImageRuntimeClick" ToolTip="Download and verify the official runtime for the chosen compute (Vulkan or CPU)."/><TextBox x:Name="ImageRuntimeBox" TextChanged="ImageRuntimeChanged"/></DockPanel>
       <TextBlock Text="Image family" Margin="0,12,0,4"/><ComboBox x:Name="ImageFamilyPicker"/>
       <TextBlock Text="Image checkpoint / diffusion weights"/><DockPanel><Button Content="Browse" DockPanel.Dock="Right" Click="BrowseImageModelClick"/><TextBox x:Name="ImageModelBox"/></DockPanel>
       <TextBlock Text="FLUX.2 Klein only: Qwen3 4B text encoder" Margin="0,12,0,4"/><DockPanel><Button Content="Browse" DockPanel.Dock="Right" Click="BrowseImageEncoderClick"/><TextBox x:Name="ImageEncoderBox"/></DockPanel>
@@ -371,7 +373,7 @@
        <StackPanel Grid.Column="2" Margin="0,0,8,0"><TextBlock Text="Steps"/><TextBox x:Name="ImageStepsBox" Text="20"/></StackPanel>
        <StackPanel Grid.Column="3"><TextBlock Text="Seed (-1 random)"/><TextBox x:Name="ImageSeedBox" Text="-1"/></StackPanel>
       </Grid>
-      <StackPanel Orientation="Horizontal"><Button x:Name="GenerateImageButton" Content="Generate image" Click="GenerateImageClick" Style="{StaticResource PrimaryButton}"/><Button x:Name="CancelImageButton" Content="Cancel" Click="CancelImageClick" IsEnabled="False"/><Button x:Name="SaveImageButton" Content="Save PNG" Click="SaveGeneratedImageClick" IsEnabled="False"/></StackPanel>
+      <WrapPanel local:Layout.RowGap="8"><Button x:Name="GenerateImageButton" Content="Generate image" Click="GenerateImageClick" Style="{StaticResource PrimaryButton}"/><Button x:Name="CancelImageButton" Content="Cancel" Click="CancelImageClick" IsEnabled="False"/><Button x:Name="SaveImageButton" Content="Save PNG" Click="SaveGeneratedImageClick" IsEnabled="False"/></WrapPanel>
       <TextBlock x:Name="ImageStatus" Text="Choose a model and runtime to begin. Klein needs all three catalog components and normally 4 steps." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,12,0,12"/>
       <Image x:Name="ImagePreview" MaxHeight="600" Stretch="Uniform"/>
       <TextBlock Text="Session gallery (generated PNGs stay in your private app data; Save PNG copies an image elsewhere)" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,14,0,6"/>
@@ -381,9 +383,9 @@
     <ScrollViewer x:Name="UpdatesPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
      <StackPanel Margin="0,0,12,12">
       <TextBlock Text="Updates come from the public RustyLlama releases on GitHub, including previews. Checks send only a standard request with the app version; no prompts, hardware details or personal information. Turn daily checks on or off in Settings." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,10,0,18"/>
-      <StackPanel Orientation="Horizontal"><Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="CheckUpdatesClick"/><Button Content="Copy release link" Click="CopyReleasesLinkClick"/></StackPanel>
+      <WrapPanel local:Layout.RowGap="8"><Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="CheckUpdatesClick"/><Button Content="Copy release link" Click="CopyReleasesLinkClick"/></WrapPanel>
       <TextBlock x:Name="UpdateStatus" Text="Current version: —" TextWrapping="Wrap" Margin="0,16,0,16"/>
-      <StackPanel Orientation="Horizontal"><Button x:Name="StageUpdateButton" Content="Install update" Click="StageUpdateClick" IsEnabled="False" Style="{StaticResource PrimaryButton}"/><Button x:Name="CancelUpdateButton" Content="Cancel" Click="CancelUpdateClick" IsEnabled="False" Visibility="Collapsed"/><Button x:Name="RollbackUpdateButton" Content="Restore previous version" Click="RollbackUpdateClick" Visibility="Collapsed"/></StackPanel>
+      <WrapPanel local:Layout.RowGap="8"><Button x:Name="StageUpdateButton" Content="Install update" Click="StageUpdateClick" IsEnabled="False" Style="{StaticResource PrimaryButton}"/><Button x:Name="CancelUpdateButton" Content="Cancel" Click="CancelUpdateClick" IsEnabled="False" Visibility="Collapsed"/><Button x:Name="RollbackUpdateButton" Content="Restore previous version" Click="RollbackUpdateClick" Visibility="Collapsed"/></WrapPanel>
       <TextBlock Text="Installing first checks the release's signature, then downloads the portable ZIP, checks it against the signed SHA-256 checksum and for unsafe archive paths, stops the model, replaces only RustyLlama's own program files and restarts. Settings, chats, models and runtimes are untouched. The replaced files are kept in the _previous-version folder so you can restore them. Releases without a valid signature are never installed." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,18,0,0"/>
      </StackPanel>
     </ScrollViewer>

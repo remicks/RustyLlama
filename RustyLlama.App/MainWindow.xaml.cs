@@ -86,7 +86,7 @@ public partial class MainWindow : Window
         if (cancelRequest) generation?.Cancel();
         var old = web; web = null;
         WebHost.Children.Clear(); old?.Dispose();
-        ChatPlaceholder.Visibility = Visibility.Visible;
+        ChatPlaceholder.Visibility = Visibility.Visible; ApplyChatLayout();
     }
     private void ServerChanged() => Dispatcher.BeginInvoke(() => { UpdateState(); if (!CloudSelected) RefreshChatModels(); if (IsVisible && currentPage == "Chat" && ChatAvailable) _ = EnsureChatAsync(); });
     private void UpdateState()
@@ -139,8 +139,7 @@ public partial class MainWindow : Window
         if (currentPage == "Settings" && page != "Settings" && !await LeavingSettingsAsync()) return;
         if (currentPage == "Appearance" && page != "Appearance") await LeavingAppearanceAsync();
         currentPage = page;
-        // The model status card belongs to the pages that use it; elsewhere it only pushed the page down.
-        StatusCard.Visibility = page is "Chat" or "Models" ? Visibility.Visible : Visibility.Collapsed;
+        ApplyChatLayout();
         ChatPage.Visibility = page == "Chat" ? Visibility.Visible : Visibility.Collapsed;
         ModelsPage.Visibility = page == "Models" ? Visibility.Visible : Visibility.Collapsed;
         AppearancePage.Visibility = page == "Appearance" ? Visibility.Visible : Visibility.Collapsed;
@@ -284,7 +283,7 @@ public partial class MainWindow : Window
             core.NavigationCompleted += async (_, e) => {
                 if (!ReferenceEquals(web, view)) return;
                 if (!e.IsSuccess) { ChatError.Text = "Chat could not load: " + e.WebErrorStatus; return; }
-                ChatPlaceholder.Visibility = Visibility.Collapsed;
+                ChatPlaceholder.Visibility = Visibility.Collapsed; ApplyChatLayout();
                 await SendThemeAsync(); await SendChatViewAsync(); await RestoreChatAsync(); await NotifyChatStateAsync();
             };
             view.Source = new Uri("https://rustyllama.local/index.html");

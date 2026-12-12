@@ -81,3 +81,50 @@ public partial class MainWindow
         Dialogs.Show(this, text, caption);
     }
 }
+
+public partial class MainWindow
+{
+    /// <summary>
+    /// UI test helper: visible controls that their row cuts off (right edge past the parent's width) or that get less
+    /// width than their text needs. Text boxes, lists and horizontally scrolling areas are allowed to scroll their content.
+    /// </summary>
+    private List<string> ClippedControls()
+    {
+        UpdateLayout();
+        var problems = new List<string>();
+        static string Label(FrameworkElement e)
+        {
+            var text = e switch
+            {
+                ContentControl { Content: string s } => s, TextBlock t => t.Text,
+                _ when e.Name.Length > 0 => e.Name,
+                Panel { Children.Count: > 0 } p when p.Children[0] is FrameworkElement first => $"row starting with {Label(first)}",
+                _ => e.GetType().Name,
+            };
+            for (var up = VisualTreeHelper.GetParent(e) as FrameworkElement; up != null && e is Panel; up = VisualTreeHelper.GetParent(up) as FrameworkElement)
+                if (up.Name.Length > 0) { text += $" in {up.Name}"; break; }
+            return text.Length > 40 ? text[..40] + "…" : text;
+        }
+        void Walk(DependencyObject parent)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            {
+                if (VisualTreeHelper.GetChild(parent, i) is not FrameworkElement child || !child.IsVisible) continue;
+                if (child.TemplatedParent is null && parent is Panel panel && panel.ActualWidth > 0)
+                {
+                    var right = child.TranslatePoint(new Point(child.ActualWidth, 0), panel).X + child.Margin.Right;
+                    if (right > panel.ActualWidth + 1) problems.Add($"{Label(child)} is cut off ({right:0} of {panel.ActualWidth:0})");
+                }
+                if (child.TemplatedParent is null && child is TextBlock { TextTrimming: TextTrimming.None } or System.Windows.Controls.Primitives.ButtonBase
+                    && child.DesiredSize.Width > child.ActualWidth + child.Margin.Left + child.Margin.Right + 1)
+                    problems.Add($"{Label(child)} needs {child.DesiredSize.Width:0}, gets {child.ActualWidth:0}");
+                if (child is ComboBox combo && combo.ActualHeight > 46) problems.Add($"{(combo.Name.Length > 0 ? combo.Name : "drop-down")} wraps its text ({combo.ActualHeight:0}px tall)");
+                if (child is System.Windows.Controls.Primitives.TextBoxBase or PasswordBox or ItemsControl or System.Windows.Interop.HwndHost
+                    || child is ScrollViewer { HorizontalScrollBarVisibility: not ScrollBarVisibility.Disabled }) continue;
+                Walk(child);
+            }
+        }
+        Walk((DependencyObject)Content);
+        return problems.Distinct().ToList();
+    }
+}

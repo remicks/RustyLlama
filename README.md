@@ -76,6 +76,8 @@ In-app and tray hover show sampled token speed/count/activity and the last runti
 
 Pick the model in the chat toolbar. The list is grouped into **On this PC** (your local model) and **☁ Cloud · Claude** / **☁ Cloud · OpenAI**; cloud models send your messages and attached files to that company, and the note under the toolbar says so. While a cloud model is chosen, the status card at the top says which one chat is using, and its Start, Restart and Stop buttons still control only your local model. **Your models** lists the connected cloud models too. Each reply shows which model wrote it, its tokens and an estimated cost where the price is known. Claude Opus and Sonnet requests opt into Anthropic's server-side refusal fallbacks. Keys are encrypted with Windows DPAPI for your account on this PC, kept in this PC's app-data folder (never in a portable copy), shown only as their last four characters, and never logged. The quick chat bar uses the same model as the main chat.
 
+**More room for the conversation.** The chevron button at the end of the chat toolbar hides the page title, the model status card and the second toolbar row (Task, Image workflow, Context preview), and remembers your choice. The privacy note stays, and the status card comes back while the chat isn't open so **Start** stays in reach.
+
 **Attachments.** The 📎 button, dragging files onto the chat, or pasting a screenshot adds up to 10 files per message: images (PNG, JPEG, GIF, WebP) and PDFs for cloud models, and text or code files for every model (the local model receives them inline as text). Files over 20 MB are refused.
 
 **Saved chats.** Chats are saved on this PC (in your RustyLlama data folder, or the portable `Data` folder) with their attachments, and listed under **Chats** in the toolbar with search, reopen and delete. **New chat** starts a fresh one; restarting or switching the local model no longer clears the conversation. Turn saving off or delete everything in **Settings > Cloud models > Saved chats**.
@@ -84,7 +86,7 @@ Pick the model in the chat toolbar. The list is grouped into **On this PC** (you
 
 **Memory (v0.2.1).** The **Memory** page keeps short facts you want every model to know (your setup, your name, how you like answers). They are added to chats only while **Use memory in chats** is on (off by default). The **Remember** button under any chat message copies it to Memory so you can edit it down before saving. Memories stay on this PC, but are sent along with your messages when you use a ☁ model.
 
-**Web search (v0.2.1).** The **🌐 Web** toggle in the chat toolbar lets Claude and OpenAI models search the web while answering (it is unavailable for the local model). The activity line shows *Searching the web*, sources are listed after the answer, and each reply shows how many searches ran. Providers bill searches per search on top of tokens. OpenAI web search uses OpenAI's Responses API.
+**Web search (v0.2.1).** The **Web** toggle in the chat toolbar lets Claude and OpenAI models search the web while answering (it is unavailable for the local model). The activity line shows *Searching the web*, sources are listed after the answer, and each reply shows how many searches ran. Providers bill searches per search on top of tokens. OpenAI web search uses OpenAI's Responses API.
 
 ## Chat tools (v0.3.2)
 

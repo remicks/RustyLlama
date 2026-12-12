@@ -124,3 +124,28 @@ internal static class Accessibility
         }
     }
 }
+
+/// <summary>
+/// Button rows that wrap on narrow windows (sidebar mode). <c>local:Layout.RowGap="8"</c> on a WrapPanel adds that gap
+/// under each item and takes it off the panel's own bottom margin, so a row that fits on one line looks the same as before.
+/// </summary>
+internal static class Layout
+{
+    public static readonly DependencyProperty RowGapProperty =
+        DependencyProperty.RegisterAttached("RowGap", typeof(double), typeof(Layout), new PropertyMetadata(0.0, RowGapChanged));
+    public static double GetRowGap(DependencyObject element) => (double)element.GetValue(RowGapProperty);
+    public static void SetRowGap(DependencyObject element, double value) => element.SetValue(RowGapProperty, value);
+    private static void RowGapChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not Panel panel || e.OldValue is double old && old != 0) return; // set once, from XAML
+        var gap = (double)e.NewValue;
+        panel.Margin = new Thickness(panel.Margin.Left, panel.Margin.Top, panel.Margin.Right, panel.Margin.Bottom - gap);
+        void AddGaps(object? sender, RoutedEventArgs args)
+        {
+            panel.Loaded -= AddGaps; // once: Loaded fires again whenever the panel re-enters the tree
+            foreach (var child in panel.Children.OfType<FrameworkElement>())
+                child.Margin = new Thickness(child.Margin.Left, child.Margin.Top, child.Margin.Right, child.Margin.Bottom + gap);
+        }
+        panel.Loaded += AddGaps;
+    }
+}

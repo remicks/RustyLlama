@@ -45,6 +45,21 @@ public partial class MainWindow
             if (!await Js("(()=>{const b=document.querySelector('.assistant .bubble');return b.querySelector('h3').textContent==='Title'&&b.querySelector('strong').textContent==='bold'&&b.querySelector('em').textContent==='it'&&b.querySelector('code.inline').textContent==='code'&&b.querySelector('.link').textContent==='site (https://example.test)'&&b.querySelectorAll('ul li').length===3&&b.querySelector('ol li').textContent==='first'&&b.querySelectorAll('td').length===2&&b.querySelector('blockquote').textContent==='quoted'&&!!b.querySelector('hr')&&!b.querySelector('a,img,script')&&b.textContent.includes('learn C#')})()"))
                 throw new InvalidOperationException("A formatted reply did not render safely.");
             await SaveChatSnapshotAsync("chat-markdown.png");
+            // Collapsing the chat controls gives the conversation the room the title, status card and tool row took.
+            {
+                double oldWidth = Width, oldHeight = Height;
+                Width = 1120; Height = 780; await Task.Delay(300); UpdateLayout();
+                var expanded = web?.ActualHeight ?? 0;
+                ChatControlsToggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); await Task.Delay(150); UpdateLayout();
+                var collapsed = web?.ActualHeight ?? 0;
+                if (PageHeader.IsVisible || StatusCard.IsVisible || ChatToolbarExtras.IsVisible || !ChatPrivacyText.IsVisible || !app.Store.Load().ChatControlsCollapsed || collapsed < expanded + 250)
+                    throw new InvalidOperationException($"Collapsing the chat controls failed: chat {expanded:0} -> {collapsed:0}px.");
+                await SaveChatSnapshotAsync("chat-collapsed.png"); SaveUiSnapshot("chat-collapsed-window.png");
+                ChatControlsToggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); await Task.Delay(150); UpdateLayout();
+                if (!PageHeader.IsVisible || !StatusCard.IsVisible || !ChatToolbarExtras.IsVisible || app.Store.Load().ChatControlsCollapsed || Math.Abs((web?.ActualHeight ?? 0) - expanded) > 1)
+                    throw new InvalidOperationException("Expanding the chat controls did not restore them.");
+                Width = oldWidth; Height = oldHeight; await Task.Delay(150);
+            }
             await RestoreChatAsync();
             if (!await Js("document.querySelectorAll('.message').length===2 && document.querySelectorAll('.message .actions .action').length===7 && document.querySelector('.message.user time').textContent.length>0"))
                 throw new InvalidOperationException("Messages are missing copy buttons or times.");

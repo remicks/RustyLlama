@@ -339,8 +339,22 @@ public partial class MainWindow
             }
         }
         SidebarPagePicker.SelectedIndex = Array.FindIndex(SidebarPages, p => p.Key == "Settings"); await Task.Delay(20);
-        SaveUiSnapshot("sidebar-settings.png");
         if (currentPage != "Settings") throw new InvalidOperationException("Sidebar page picker did not navigate.");
+        // Every page must fit the sidebar at its narrowest and default widths: no control cut off by its row, no text squeezed.
+        var clipped = new List<string>(); var savedWidth = app.Settings.SidebarWidth;
+        foreach (var width in new[] { SidebarOptions.Widths.Min(), savedWidth })
+        {
+            app.Settings.SidebarWidth = width; dock?.Configure(SidebarOptions.From(app.Settings)); await Task.Delay(300);
+            foreach (var (key, label) in SidebarPages)
+            {
+                await NavigateAsync(key); await Task.Delay(30);
+                clipped.AddRange(ClippedControls().Select(problem => $"{label} at {ActualWidth:0}px: {problem}"));
+                if (key == "Settings" && width == savedWidth) SaveUiSnapshot("sidebar-settings.png");
+                if (key is "Projects" or "Downloads" or "Images" && width != savedWidth) SaveUiSnapshot($"sidebar-{key.ToLowerInvariant()}-narrow.png");
+            }
+        }
+        app.Settings.SidebarWidth = savedWidth; dock?.Configure(SidebarOptions.From(app.Settings)); await Task.Delay(300);
+        if (clipped.Count > 0) throw new InvalidOperationException("Controls don't fit the sidebar: " + string.Join("; ", clipped.Take(12)));
         await NavigateAsync("Chat");
         if (SidebarPagePicker.SelectedIndex != 0) throw new InvalidOperationException("Sidebar page picker did not follow navigation.");
         SetSidebar(false); await Task.Delay(400);

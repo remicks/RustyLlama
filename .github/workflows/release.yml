@@ -63,7 +63,7 @@ jobs:
       - name: Check tag matches the app version
         shell: pwsh
         run: |
-          $version = ([xml](Get-Content RustyLlama.App/RustyLlama.App.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
           if ($env:TAG -eq 'main') { $env:TAG = "v$version"; "TAG=$env:TAG" >> $env:GITHUB_ENV }
           if ("v$version" -ne $env:TAG) { throw "Tag $env:TAG does not match project version $version." }
           "VERSION=$version" >> $env:GITHUB_ENV

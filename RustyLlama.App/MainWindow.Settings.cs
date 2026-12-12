@@ -208,6 +208,7 @@ public partial class MainWindow
         downloader.Dispose();
         updates.Dispose();
     }
+#if UI_TESTS
     internal async Task RunUiTestAsync()
     {
         if (app.Server.State != "Stopped") throw new InvalidOperationException("UI-only test must not load a model.");
@@ -374,4 +375,5 @@ public partial class MainWindow
         await RunChatUiTestsAsync();
         if (app.Server.State != "Stopped") throw new InvalidOperationException("UI test unexpectedly loaded a model.");
     }
+#endif
 }

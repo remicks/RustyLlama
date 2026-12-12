@@ -123,6 +123,7 @@ public partial class MainWindow
         if (key != currentPage) await NavigateAsync(key);
     }
     private void DisposeSidebar() { dock?.Dispose(); dock = null; }
+#if UI_TESTS
     /// <summary>UI tests only: the chat page itself (WebView2 content isn't part of the WPF visual tree).</summary>
     private async Task SaveChatSnapshotAsync(string name)
     {
@@ -145,4 +146,5 @@ public partial class MainWindow
         var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder(); encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
         using var file = File.Create(Path.Combine(folder, name)); encoder.Save(file);
     }
+#endif
 }

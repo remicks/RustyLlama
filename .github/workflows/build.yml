@@ -18,6 +18,11 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build
         run: dotnet build RustyLlama.App/RustyLlama.App.csproj -c Release
+      # The UI/smoke test harness is compiled only with UI_TESTS (Debug builds, see Directory.Build.targets): keep it building.
+      - name: Build UI test harness (Debug)
+        run: dotnet build RustyLlama.App/RustyLlama.App.csproj -c Debug
+      - name: Build installer with UI test harness (Debug)
+        run: dotnet build RustyLlama.Setup/RustyLlama.Setup.csproj -c Debug
       - name: Verify profiles, lifecycle safeguards, and permissions
         run: dotnet run --project RustyLlama.Tests -c Release
       - name: Verify Discord announcement safeguards

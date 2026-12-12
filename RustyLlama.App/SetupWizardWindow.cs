@@ -236,6 +236,7 @@ internal sealed class SetupWizardWindow : Window
         Row("Window", (choices.CloseToTray ? "Close to tray" : "Close exits") + (choices.ShowInTaskbar ? ", taskbar button" : ", tray only"));
         Row("Updates", choices.CheckUpdates ? "Check daily" : "Only when I ask");
     }
+#if UI_TESTS
     /// <summary>UI tests: pick a theme and chat style the way a user would.</summary>
     internal void ChooseForTest(string accent, string chat, bool taskbarButton)
     { theme.SelectedItem = accent; chatStyle.SelectedIndex = Array.FindIndex(MainWindow.ChatStyles, s => s.Key == chat); taskbar.IsChecked = taskbarButton; textRuntime.SelectedIndex = textRuntime.Items.Count - 1; }
@@ -248,6 +249,7 @@ internal sealed class SetupWizardWindow : Window
         var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder(); encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
         using var file = File.Create(path); encoder.Save(file);
     }
+#endif
     internal void GoNext()
     {
         // Next on the Runtimes page installs what's chosen there; "Skip for now" moves on without installing.

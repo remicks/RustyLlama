@@ -23,7 +23,12 @@ public partial class App : Application
         DispatcherUnhandledException += (_, args) => { args.Handled = true; ReportUnexpected(args.Exception, true); };
         TaskScheduler.UnobservedTaskException += (_, args) => { args.SetObserved(); ReportUnexpected(args.Exception, false); };
         AppDomain.CurrentDomain.UnhandledException += (_, args) => { if (args.ExceptionObject is Exception ex) ReportUnexpected(ex, false); };
-        bool uiTest = e.Args.Contains("--ui-test");
+#if UI_TESTS
+        bool uiTest = e.Args.Contains("--ui-test"), smokeTest = e.Args.Contains("--smoke-test");
+#else
+        // Release builds carry no test harness (see Directory.Build.targets), so --ui-test and --smoke-test are ignored.
+        bool uiTest = false, smokeTest = false;
+#endif
         IsUiTest = uiTest;
         var afterUpdate = Array.IndexOf(e.Args, "--after-update");
         if (afterUpdate >= 0 && afterUpdate + 1 < e.Args.Length && int.TryParse(e.Args[afterUpdate + 1], out var previousPid))
@@ -91,8 +96,8 @@ public partial class App : Application
             Server.Changed += TrayTokensChanged;
             SessionEnding += async (_, _) => await ExitAsync(true);
             if (!e.Args.Contains("--tray") && !Settings.StartInTray || uiTest) Window.Reveal();
-            if (Settings.AutoStartModel && !Settings.GamingMode && !uiTest && !e.Args.Contains("--smoke-test")) _ = Window.StartSelectedAsync();
-            if (!uiTest && !e.Args.Contains("--smoke-test"))
+            if (Settings.AutoStartModel && !Settings.GamingMode && !uiTest && !smokeTest) _ = Window.StartSelectedAsync();
+            if (!uiTest && !smokeTest)
             {
                 UpdateInstaller.CleanTrash(AppContext.BaseDirectory);
                 var previousIndex = Array.IndexOf(e.Args, "--previous-version");
@@ -102,23 +107,25 @@ public partial class App : Application
                 if (Settings.OverlayOnStart) ToggleOverlay();
                 if (Settings.SetupWizard is "Pending" or "Later") Dispatcher.BeginInvoke(async () => { Window.Reveal(); await Window.RunSetupWizardAsync(); });
             }
+#if UI_TESTS
             if (uiTest)
                 Dispatcher.BeginInvoke(async () => {
                     try { await Window.RunUiTestAsync(); File.WriteAllText(Path.Combine(Store.Folder, "ui-result.txt"), "PASS: themes, tray/window behavior, rejected drafts, streaming while hidden, safe code blocks, performance history and Gaming mode. Simulated backend only; no model loaded."); }
                     catch (Exception ex) { File.WriteAllText(Path.Combine(Store.Folder, "ui-result.txt"), "FAIL: " + ex); testExitCode = 1; }
                     finally { await ExitAsync(true); }
                 });
-            if (e.Args.Contains("--smoke-test"))
+            if (smokeTest)
                 Dispatcher.BeginInvoke(async () => {
                     try { await Window.RunSmokeTestAsync(); File.WriteAllText(Path.Combine(Store.Folder, "smoke-result.txt"), "PASS: Embedded chat, authenticated generation, theme/font update, hide/reopen, and model stop."); }
                     catch (Exception ex) { File.WriteAllText(Path.Combine(Store.Folder, "smoke-result.txt"), "FAIL: " + ex); testExitCode = 1; }
                     finally { await ExitAsync(true); }
                 });
+#endif
         }
         catch (Exception ex)
         {
             try { File.WriteAllText(Path.Combine(Store?.Folder ?? Path.GetTempPath(), "rustyllama-startup-error.log"), ex.ToString()); } catch { }
-            if (!e.Args.Contains("--smoke-test") && !uiTest) MessageBox.Show(ex.Message, "RustyLlama startup failed");
+            if (!smokeTest && !uiTest) MessageBox.Show(ex.Message, "RustyLlama startup failed");
             Shutdown(1);
         }
     }
@@ -219,7 +226,11 @@ public partial class App : Application
         if (tray is not null && !exiting) tray.Text = Server.GamingMode ? "RustyLlama · Gaming mode · model starts paused" : Window.ExternalSelected ? Window.ExternalTokens.Tooltip : Server.IsReady ? Server.Tokens.Tooltip : "RustyLlama | " + Server.State;
     });
     /// <summary>Non-zero when a --ui-test or --smoke-test run failed, so scripts can't mistake a failure for a pass.</summary>
+#if UI_TESTS
     private int testExitCode;
+#else
+    private const int testExitCode = 0;
+#endif
     internal async Task ExitAsync(bool force = false)
     {
         if (exiting) return;

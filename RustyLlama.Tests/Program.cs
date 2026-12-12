@@ -79,9 +79,14 @@ try
     await FakeServer.TestLifecycleAsync(Path.Combine(root, "fake-lifecycle"), Check);
     if (args.Contains("--integration"))
     {
+        // The maintainer's own GPU setup: a Vulkan llama.cpp build and coder.gguf under Documents\ChatGPT\Llama.
+        var llama = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ChatGPT", "Llama");
+        var runtime = Path.Combine(llama, "llama-cpp-b12855-vulkan");
+        var exe = Directory.Exists(runtime) ? Directory.EnumerateFiles(runtime, "llama-server.exe", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint }).FirstOrDefault() : null;
+        var model = Path.Combine(llama, "coder.gguf");
+        if (exe is null || !File.Exists(model)) throw new Exception("FAIL: --integration needs llama-server.exe under " + runtime + " and " + model);
         var actualStore = new ProfileStore(Path.Combine(root, "integration"));
-        var actual = actualStore.Load().Profiles[0];
-        actual.Port = 18649;
+        var actual = new ModelProfile { Name = "Qwen Coding · 14B", Executable = exe, Model = model, Acceleration = "Vulkan", Device = "Vulkan0", Context = 8192, Port = 18649 };
         await using var server = new ModelServer(actualStore);
         await server.StartAsync(actual);
         Check(server.IsReady && server.Compute.StartsWith("GPU"), "Real Qwen model starts with verified GPU offload");

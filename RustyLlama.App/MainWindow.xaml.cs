@@ -319,6 +319,7 @@ public partial class MainWindow : Window
         try { if (web?.CoreWebView2 is { } core) await core.ExecuteScriptAsync(function + "(" + JsonSerializer.Serialize(value) + ");"); }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
     }
+#if UI_TESTS
     internal async Task RunSmokeTestAsync()
     {
         async Task WaitForAsync(Func<Task<bool>> condition, string name, int seconds = 60)
@@ -351,4 +352,5 @@ public partial class MainWindow : Window
         await app.Server.StopAsync();
         if (app.Server.State != "Stopped") throw new InvalidOperationException("Model did not stop.");
     }
+#endif
 }

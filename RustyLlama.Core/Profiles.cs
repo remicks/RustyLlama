@@ -161,19 +161,9 @@ public sealed class ProfileStore
         if (PortableRoot is { } fresh) return new Preferences { DownloadFolder = PortableLayout.ModelsFolder(fresh), SetupWizard = "Pending" };
         return InitialSetup(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
     }
-    public static Preferences InitialSetup(string documents)
-    {
-        var root = Path.Combine(documents, "ChatGPT", "Llama");
-        var runtime = Path.Combine(root, "llama-cpp-b12855-vulkan");
-        var exe = Directory.Exists(runtime) ? Directory.EnumerateFiles(runtime, "llama-server.exe", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint }).FirstOrDefault() : null;
-        var model = Path.Combine(root, "coder.gguf");
-        if (exe is not null && File.Exists(model))
-        {
-            var profile = new ModelProfile { Name = "Qwen Coding · 14B", Executable = exe, Model = model, Acceleration = "Vulkan", Device = "Vulkan0", Context = 8192 };
-            return new Preferences { Profiles = [profile], SelectedId = profile.Id, TextRuntime = exe, SetupWizard = "Pending" };
-        }
-        return new Preferences { DownloadFolder = Path.Combine(documents, "RustyLlama", "Models"), SetupWizard = "Pending" };
-    }
+    /// <summary>First-run defaults: no profiles yet (the setup wizard and Add models create them), models saved under Documents\RustyLlama\Models.</summary>
+    public static Preferences InitialSetup(string documents) =>
+        new() { DownloadFolder = Path.Combine(documents, "RustyLlama", "Models"), SetupWizard = "Pending" };
     public void Save(Preferences settings)
     {
         WriteAtomic(SettingsPath, Serialize(settings, PortableRoot));

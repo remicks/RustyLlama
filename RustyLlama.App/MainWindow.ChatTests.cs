@@ -1,3 +1,4 @@
+#if UI_TESTS
 using System.Net;
 using System.Net.Sockets;
 namespace RustyLlama;
@@ -286,3 +287,4 @@ public partial class MainWindow
         finally { await app.Server.StopAsync(); ReleaseChat(); }
     }
 }
+#endif

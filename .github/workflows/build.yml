@@ -18,6 +18,12 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build
         run: dotnet build RustyLlama.App/RustyLlama.App.csproj -c Release
+      - name: Report vulnerable NuGet packages
+        shell: pwsh
+        run: |
+          $report = dotnet list RustyLlama.App/RustyLlama.App.csproj package --vulnerable --include-transitive 2>&1 | Out-String
+          Write-Output $report
+          if ($report -match 'has the following vulnerable packages') { Write-Output "::warning title=Vulnerable NuGet packages::A package used by RustyLlama has a known vulnerability; see this step's log." }
       # The UI/smoke test harness is compiled only with UI_TESTS (Debug builds, see Directory.Build.targets): keep it building.
       - name: Build UI test harness (Debug)
         run: dotnet build RustyLlama.App/RustyLlama.App.csproj -c Debug

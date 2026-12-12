@@ -84,6 +84,7 @@ internal static class UpdateTests
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null && script is null; dir = dir.Parent)
             if (File.Exists(Path.Combine(dir.FullName, "Sign-Release.ps1"))) script = File.ReadAllText(Path.Combine(dir.FullName, "Sign-Release.ps1"));
         check(script is not null && script.Contains("$Repo = 'remicks/RustyLlama'") && script.Contains("\"$Repo update signature v1`n$Tag`n\"") && !script.Contains("BEGIN " + "PRIVATE KEY"), "The signing script signs the same text RustyLlama checks and holds no key material");
+        check(script is not null && script.Contains("ExportEncryptedPkcs8PrivateKeyPem") && !script.Contains(".ExportPkcs8PrivateKeyPem("), "The signing script writes its key backup encrypted with a passphrase, never in plain text");
         foreach (var name in new[] { "../escape.exe", "C:/evil.exe", "folder/../../escape.exe", "_previous-version/RustyLlama.exe" })
         {
             var file = Path.Combine(root, "unsafe.zip"); await File.WriteAllBytesAsync(file, Zip(("RustyLlama.exe", "x"), (name, "x")));

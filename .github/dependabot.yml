@@ -5,3 +5,10 @@ updates:
     directory: /
     schedule:
       interval: monthly
+  # NuGet packages (Anthropic, OpenAI, WebView2) of the projects that ship.
+  - package-ecosystem: nuget
+    directories:
+      - /RustyLlama.App
+      - /RustyLlama.Core
+    schedule:
+      interval: monthly

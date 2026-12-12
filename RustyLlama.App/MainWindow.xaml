@@ -13,7 +13,7 @@
      <StackPanel Grid.Column="2">
       <TextBlock Text="RUSTY" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource AccentTextBrush}"/>
       <TextBlock Text="Llama" FontSize="34" FontWeight="SemiBold" FontFamily="{DynamicResource HeadingFontFamily}" Margin="-2,-2,0,3"/>
-      <TextBlock FontSize="10" Foreground="{DynamicResource MutedBrush}"><Run Text="Bad Decisions."/><LineBreak/><Run Text="Great AI management."/></TextBlock>
+      <TextBlock FontSize="11" Foreground="{DynamicResource MutedBrush}"><Run Text="Bad Decisions."/><LineBreak/><Run Text="Great AI management."/></TextBlock>
      </StackPanel>
     </Grid>
     <ScrollViewer x:Name="NavScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"><StackPanel>

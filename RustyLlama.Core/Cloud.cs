@@ -78,8 +78,7 @@ public sealed class CloudKeyStore(string folder)
     {
         Directory.CreateDirectory(folder);
         var data = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(keys), Entropy, DataProtectionScope.CurrentUser);
-        var temp = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        File.WriteAllBytes(temp, data); File.Move(temp, FilePath, true);
+        ProfileStore.WriteAtomic(FilePath, data);
     }
     private static string Name(CloudProvider p) => p == CloudProvider.Anthropic ? "anthropic" : "openai";
     public bool Has(CloudProvider provider) => ReadOrEmpty().ContainsKey(Name(provider));

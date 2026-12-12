@@ -177,10 +177,13 @@ public sealed class ProfileStore
         MapPaths(stored, path => PortableLayout.ToStored(path, root));
         return JsonSerializer.Serialize(stored, Json);
     }
-    public static void WriteAtomic(string path, string text)
+    public static void WriteAtomic(string path, string text) => WriteAtomic(path, temp => File.WriteAllText(temp, text));
+    public static void WriteAtomic(string path, byte[] data) => WriteAtomic(path, temp => File.WriteAllBytes(temp, data));
+    /// <summary>Writes a temporary file next to <paramref name="path"/> and swaps it in; the temporary file never outlives a failure.</summary>
+    private static void WriteAtomic(string path, Action<string> write)
     {
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try { File.WriteAllText(temp, text); File.Move(temp, path, true); }
+        try { write(temp); File.Move(temp, path, true); }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 }

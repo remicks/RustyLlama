@@ -93,7 +93,6 @@ public partial class App : Application
             Server.TelemetryChanged += TrayTokensChanged;
             RefreshTrayIcon();
             TrayTokensChanged();
-            Server.Changed += TrayTokensChanged;
             SessionEnding += async (_, _) => await ExitAsync(true);
             if (!e.Args.Contains("--tray") && !Settings.StartInTray || uiTest) Window.Reveal();
             if (Settings.AutoStartModel && !Settings.GamingMode && !uiTest && !smokeTest) _ = Window.StartSelectedAsync();
@@ -130,6 +129,7 @@ public partial class App : Application
         }
     }
     private int reportingUnexpected;
+    private readonly object errorLog = new();
     /// <summary>Logs an unexpected error (never chat text or keys: only the exception) and, on the UI thread, tells the user once.</summary>
     private void ReportUnexpected(Exception ex, bool notify)
     {
@@ -137,7 +137,8 @@ public partial class App : Application
         {
             var folder = Store?.Folder ?? Path.GetTempPath();
             var path = Path.Combine(folder, "rustyllama-errors.log");
-            if (!File.Exists(path) || new FileInfo(path).Length < 1_000_000) File.AppendAllText(path, DateTimeOffset.Now.ToString("o") + " " + ex + Environment.NewLine);
+            // UI and background threads can fail at once: one writer at a time keeps entries whole and the size check honest.
+            lock (errorLog) { if (!File.Exists(path) || new FileInfo(path).Length < 1_000_000) File.AppendAllText(path, DateTimeOffset.Now.ToString("o") + " " + ex + Environment.NewLine); }
             Server?.Log("Unexpected error: " + ex.GetType().Name + ": " + ex.Message);
         }
         catch (Exception logFailure) when (logFailure is IOException or UnauthorizedAccessException) { }
@@ -188,8 +189,9 @@ public partial class App : Application
         tray.Icon = next;
         var previous = trayImage; trayImage = next; previous?.Dispose();
     }
+    /// <summary>One dispatch per server state change: icon, tooltip and the optional balloon.</summary>
     private void TrayStateChanged() => Dispatcher.BeginInvoke(() => {
-        RefreshTrayIcon();
+        RefreshTrayIcon(); RefreshTrayText();
         if (Settings.TrayNotifications && !Window.IsVisible && Server.State is "Ready" or "Failed")
             tray?.ShowBalloonTip(3000, "RustyLlama · " + Server.State, Server.Detail, Forms.ToolTipIcon.Info);
     });
@@ -221,10 +223,11 @@ public partial class App : Application
         tray.ShowBalloonTip(5000, "RustyLlama " + update.Version + " is available", "Open RustyLlama > Updates to install it.", Forms.ToolTipIcon.Info);
     }
     internal void ExternalTokensChanged() => TrayTokensChanged();
-    private void TrayTokensChanged() => Dispatcher.BeginInvoke(() => {
-        RefreshTrayIcon();
+    private void TrayTokensChanged() => Dispatcher.BeginInvoke(() => { RefreshTrayIcon(); RefreshTrayText(); });
+    private void RefreshTrayText()
+    {
         if (tray is not null && !exiting) tray.Text = Server.GamingMode ? "RustyLlama · Gaming mode · model starts paused" : Window.ExternalSelected ? Window.ExternalTokens.Tooltip : Server.IsReady ? Server.Tokens.Tooltip : "RustyLlama | " + Server.State;
-    });
+    }
     /// <summary>Non-zero when a --ui-test or --smoke-test run failed, so scripts can't mistake a failure for a pass.</summary>
 #if UI_TESTS
     private int testExitCode;
@@ -238,7 +241,7 @@ public partial class App : Application
             MessageBox.Show("Exit RustyLlama and stop its running model?", "RustyLlama", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         exiting = true;
         try { if (trayMenu is not null) trayMenu.IsOpen = false; Window.SaveWindowSize(); await Window.PrepareExitAsync(); Window.ReleaseChat(); await Server.DisposeAsync(); }
-        finally { hotkeys?.Dispose(); hotkeys = null; Overlay?.Close(); ChatBar?.Close(); ThemeManager.Applied -= RefreshTrayIcon; Server.Changed -= TrayStateChanged; Server.Changed -= TrayTokensChanged; Server.TelemetryChanged -= TrayTokensChanged; tray?.Dispose(); trayImage?.Dispose(); Window.AllowClose = true; Window.Close(); Shutdown(testExitCode); }
+        finally { hotkeys?.Dispose(); hotkeys = null; Overlay?.Close(); ChatBar?.Close(); ThemeManager.Applied -= RefreshTrayIcon; Server.Changed -= TrayStateChanged; Server.TelemetryChanged -= TrayTokensChanged; tray?.Dispose(); trayImage?.Dispose(); Window.AllowClose = true; Window.Close(); Shutdown(testExitCode); }
     }
     protected override void OnExit(ExitEventArgs e) { tray?.Dispose(); singleton?.Dispose(); base.OnExit(e); }
 }

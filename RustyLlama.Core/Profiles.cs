@@ -50,6 +50,8 @@ public sealed class Preferences
     public bool ConfirmExit { get; set; } = true;
     public bool TrayNotifications { get; set; }
     public bool CheckUpdatesOnStart { get; set; } = true;
+    /// <summary>Offer preview (GitHub pre-release) versions too. Off by default: previews are opt-in.</summary>
+    public bool IncludePreviewReleases { get; set; }
     public bool ShowInTaskbar { get; set; } = true;
     public string ChatStyle { get; set; } = "bubbles";
     public bool ChatTimestamps { get; set; } = true;

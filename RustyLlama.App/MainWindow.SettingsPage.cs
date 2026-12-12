@@ -16,7 +16,7 @@ public partial class MainWindow
         var parts = new List<string>
         {
             On(StartupSwitch), On(StartInTraySwitch), On(MinimizeSwitch), On(TaskbarSwitch), On(CloseSwitch), On(AutoModelSwitch), On(ConfirmExitSwitch),
-            On(NotificationsSwitch), On(WindowSizeSwitch), On(UpdateCheckSwitch), On(SaveHistorySwitch), IdleUnloadPicker.SelectedIndex.ToString(),
+            On(NotificationsSwitch), On(WindowSizeSwitch), On(UpdateCheckSwitch), On(PreviewUpdatesSwitch), On(SaveHistorySwitch), IdleUnloadPicker.SelectedIndex.ToString(),
             TextRuntimeBox.Text.Trim(), DownloadFolderBox.Text.Trim(),
             SidebarEdgePicker.SelectedItem?.ToString() ?? "", SidebarWidthPicker.SelectedItem?.ToString() ?? "", (SidebarMonitorPicker.SelectedItem as MonitorChoice)?.Key ?? "", On(SidebarReserveSwitch),
             (ReplyModelPicker.SelectedItem as ChatModelChoice)?.Key ?? "", ReplyLengthPicker.SelectedIndex.ToString(), ReplyTemperaturePicker.SelectedIndex.ToString(),

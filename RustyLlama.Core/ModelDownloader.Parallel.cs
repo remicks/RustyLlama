@@ -66,9 +66,7 @@ public sealed partial class ModelDownloader
                 long countInPart = 0;
                 while (true)
                 {
-                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
-                    timeout.CancelAfter(TimeSpan.FromSeconds(60));
-                    var count = await input.ReadAsync(buffer, timeout.Token).ConfigureAwait(false);
+                    var count = await SafeDownload.ReadAsync(input, buffer, cancellation.Token).ConfigureAwait(false);
                     if (count == 0) break;
                     if (countInPart + count > to - from + 1) throw new ModelVerificationException("The model byte range exceeded its expected size.");
                     await RandomAccess.WriteAsync(handle, buffer.AsMemory(0, count), from + countInPart, cancellation.Token).ConfigureAwait(false);

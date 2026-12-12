@@ -22,7 +22,7 @@ public sealed partial class ModelDownloader : IDisposable
     public ModelDownloader(HttpMessageHandler? handler = null) =>
         http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
     public static bool TrustedAddress(Uri uri) =>
-        uri.IsAbsoluteUri && uri.Scheme == "https" && uri.IsDefaultPort && string.IsNullOrEmpty(uri.UserInfo) &&
+        SafeDownload.IsPlainHttps(uri) &&
         (uri.Host.Equals("huggingface.co", StringComparison.OrdinalIgnoreCase) ||
          uri.Host.EndsWith(".huggingface.co", StringComparison.OrdinalIgnoreCase) ||
          uri.Host.EndsWith(".hf.co", StringComparison.OrdinalIgnoreCase));
@@ -49,27 +49,15 @@ public sealed partial class ModelDownloader : IDisposable
     }
     private async Task<HttpResponseMessage> OpenAsync(Uri uri, CancellationToken token, long? from = null, long? to = null)
     {
-        for (int redirects = 0; redirects <= 5; redirects++)
+        var response = await SafeDownload.OpenAsync(http, uri, TrustedAddress, () => new InvalidOperationException("The download redirected outside the trusted HTTPS model hosts."), "model", token, address =>
         {
-            if (!TrustedAddress(uri)) throw new InvalidOperationException("The download redirected outside the trusted HTTPS model hosts.");
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            var request = new HttpRequestMessage(HttpMethod.Get, address);
             request.Headers.AcceptEncoding.ParseAdd("identity");
             if (from is not null) request.Headers.Range = new RangeHeaderValue(from, to);
-            var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
-            if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308)
-            {
-                var location = response.Headers.Location;
-                response.Dispose();
-                if (location is null) throw new IOException("Missing model download redirect.");
-                uri = location.IsAbsoluteUri ? location : new Uri(uri, location);
-                continue;
-            }
-            if (response.StatusCode != HttpStatusCode.OK && !(from is not null && response.StatusCode == HttpStatusCode.PartialContent)) { var code = (int)response.StatusCode; response.Dispose(); throw new IOException($"Model download returned HTTP {code}. No profile was added."); }
-            return response;
-        }
-        throw new IOException("Too many model download redirects.");
+            return request;
+        }).ConfigureAwait(false);
+        if (response.StatusCode != HttpStatusCode.OK && !(from is not null && response.StatusCode == HttpStatusCode.PartialContent)) { var code = (int)response.StatusCode; response.Dispose(); throw new IOException($"Model download returned HTTP {code}. No profile was added."); }
+        return response;
     }
     public static async Task VerifyFileAsync(string path, ModelOffer offer, CancellationToken token)
     {
@@ -137,9 +125,7 @@ public sealed partial class ModelDownloader : IDisposable
                     var clock = Stopwatch.StartNew();
                     while (true)
                     {
-                        using var readTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-                        readTimeout.CancelAfter(TimeSpan.FromSeconds(60));
-                        int count = await input.ReadAsync(buffer, readTimeout.Token).ConfigureAwait(false);
+                        int count = await SafeDownload.ReadAsync(input, buffer, token).ConfigureAwait(false);
                         if (count == 0) break;
                         if (magicBytes < 8) { int copy = Math.Min(8 - magicBytes, count); Array.Copy(buffer, 0, magic, magicBytes, copy); magicBytes += copy; }
                         received += count;

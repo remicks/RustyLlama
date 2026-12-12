@@ -103,8 +103,8 @@ function renderMarkdown(target,text,depth=0){
   }
   flush();
 }
-function renderContent(bubble,text){
-  bubble.replaceChildren();
+function renderContent(bubble,text){bubble.replaceChildren();appendContent(bubble,text);}
+function appendContent(bubble,text){
   const fence=/^```([^\r\n`]*)\r?\n/gm;let cursor=0,match;
   while((match=fence.exec(text))!==null){
     renderMarkdown(bubble,text.slice(cursor,match.index));
@@ -163,7 +163,32 @@ function restoreMessages(items){
 }
 // Follow new text only while the reader is at the bottom, so scrolling up to read isn't pulled back down.
 function nearBottom(){return messages.scrollHeight-messages.scrollTop-messages.clientHeight<80;}
-function updateAssistant(text){const follow=nearBottom();if(!liveRow)liveRow=addMessage('assistant','');liveRow.rawText=text;renderContent(liveRow.querySelector('.bubble'),text);if(follow)messages.scrollTop=messages.scrollHeight;}
+// Where the finished part of a streaming reply ends: the last blank line outside a code fence. Markdown before it renders
+// the same on its own (blank lines end paragraphs, lists, quotes and tables), so it is drawn once and never again.
+function settledEnd(text,from){
+  let end=from,inFence=false,pos=from;
+  while(true){
+    const nl=text.indexOf('\n',pos);if(nl<0)break; // the last line may still be growing
+    const line=text.slice(pos,nl).replace(/\r$/,'');
+    if(inFence){if(/^```\s*$/.test(line))inFence=false;}
+    else if(/^```[^`]*$/.test(line))inFence=true;
+    else if(!line.trim())end=pos;
+    pos=nl+1;
+  }
+  return end;
+}
+// Streaming: only the unfinished tail of the reply is redrawn on each update, so long replies don't re-render from the top.
+function updateAssistant(text){
+  const follow=nearBottom();
+  if(!liveRow){liveRow=addMessage('assistant','');liveRow.settled='';liveRow.settledNodes=0;}
+  const bubble=liveRow.querySelector('.bubble');liveRow.rawText=text;
+  if(!text.startsWith(liveRow.settled)){bubble.replaceChildren();liveRow.settled='';liveRow.settledNodes=0;}
+  while(bubble.childNodes.length>liveRow.settledNodes)bubble.lastChild.remove();
+  const end=settledEnd(text,liveRow.settled.length);
+  if(end>liveRow.settled.length){appendContent(bubble,text.slice(liveRow.settled.length,end));liveRow.settled=text.slice(0,end);liveRow.settledNodes=bubble.childNodes.length;}
+  appendContent(bubble,text.slice(end));
+  if(follow)messages.scrollTop=messages.scrollHeight;
+}
 let editing=-1;
 function setEditing(index){
   editing=Number.isInteger(index)?index:-1;document.body.classList.toggle('editing-mode',editing>=0);

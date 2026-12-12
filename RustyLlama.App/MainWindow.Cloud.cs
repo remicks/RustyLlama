@@ -119,18 +119,29 @@ public partial class MainWindow
         HistoryToggle.Tag = show ? "Selected" : null;
         if (show) RefreshHistoryList();
     }
-    internal void RefreshHistoryList()
+    private int historyRefresh;
+    internal void RefreshHistoryList() => _ = RefreshHistoryListAsync(0);
+    /// <summary>Lists or searches saved chats off the UI thread. Typing waits for a short pause, and only the newest request updates the list.</summary>
+    private async Task RefreshHistoryListAsync(int pauseMs)
     {
         if (HistoryPane.Visibility != Visibility.Visible) return;
+        var request = ++historyRefresh;
+        if (pauseMs > 0) await Task.Delay(pauseMs);
+        if (request != historyRefresh) return;
+        var store = Conversations; var query = HistorySearch.Text.Trim();
+        IReadOnlyList<ConversationSummary> found;
+        try { found = await Task.Run(() => store.Search(query)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { app.Server.Log("Saved chats could not be listed: " + ex.Message); return; }
+        if (request != historyRefresh || HistoryPane.Visibility != Visibility.Visible) return;
         loadingHistory = true;
         try
         {
-            HistoryList.ItemsSource = Conversations.Search(HistorySearch.Text.Trim());
-            HistoryList.SelectedItem = HistoryList.Items.OfType<ConversationSummary>().FirstOrDefault(c => c.Id == conversation?.Id);
+            HistoryList.ItemsSource = found;
+            HistoryList.SelectedItem = found.FirstOrDefault(c => c.Id == conversation?.Id);
         }
         finally { loadingHistory = false; }
     }
-    private void HistorySearchChanged(object sender, TextChangedEventArgs e) => RefreshHistoryList();
+    private void HistorySearchChanged(object sender, TextChangedEventArgs e) => _ = RefreshHistoryListAsync(250);
     private async void HistorySelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (loadingHistory || HistoryList.SelectedItem is not ConversationSummary picked || picked.Id == conversation?.Id) return;

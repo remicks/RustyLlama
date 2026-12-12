@@ -103,6 +103,8 @@ public sealed record ChatAttachment(string Name, string MediaType, byte[] Data)
     public bool IsImage => ImageTypes.Contains(MediaType);
     public bool IsPdf => MediaType == "application/pdf";
     public bool IsText => !IsImage && !IsPdf;
+    /// <summary>"image", "pdf" or "text": how the chat page shows a file of this media type.</summary>
+    public static string KindOf(string mediaType) => ImageTypes.Contains(mediaType) ? "image" : mediaType == "application/pdf" ? "pdf" : "text";
     public const long MaxBytes = 20_000_000;
     public string Text => Encoding.UTF8.GetString(Data);
     private static readonly Dictionary<string, string> Types = new(StringComparer.OrdinalIgnoreCase)

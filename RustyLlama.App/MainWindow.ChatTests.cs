@@ -169,8 +169,8 @@ public partial class MainWindow
             int savedCount = history.Count; var savedId = saved[0].Id;
             await NewChatAsync();
             if (history.Count != 0) throw new InvalidOperationException("New chat did not start empty.");
-            ShowHistory(true); await Task.Delay(50);
-            if (HistoryList.Items.Count != 1) throw new InvalidOperationException("Saved chats list is empty.");
+            ShowHistory(true);
+            await Wait(() => Task.FromResult(HistoryList.Items.Count == 1), "saved chats list shows the chat");
             await OpenConversationAsync(savedId);
             if (history.Count != savedCount || Meta(history.First(m => m.Content == "summarise the file")).Attachments.SingleOrDefault()?.Text != "remember the milk") throw new InvalidOperationException("Reopening the saved chat lost messages or files.");
             SaveUiSnapshot("chat-v020.png");

@@ -12,7 +12,15 @@ public partial class MainWindow
     private sealed class ChatMeta
     {
         public DateTime Time = DateTime.Now;
-        public List<ChatAttachment> Attachments = [];
+        private List<ChatAttachment>? attachments;
+        /// <summary>Reads a reopened chat's files from disk. Set instead of loading them all when the chat opens; runs on first use.</summary>
+        public Func<List<ChatAttachment>>? LoadAttachments;
+        /// <summary>The files' bytes, needed only to send them again (or preview what would be sent). Loaded on first use.</summary>
+        public List<ChatAttachment> Attachments { get => attachments ??= LoadAttachments?.Invoke() ?? []; set => attachments = value; }
+        /// <summary>Name and kind of each file for the chat page, without reading any file.</summary>
+        public IEnumerable<(string Name, string Kind)> FileChips => attachments is null && Stored is { } stored
+            ? stored.Select(a => (a.Name, ChatAttachment.KindOf(a.MediaType)))
+            : Attachments.Select(a => (a.Name, a.IsImage ? "image" : a.IsPdf ? "pdf" : "text"));
         public List<StoredAttachment>? Stored;
         public string? Model;
         public ChatUsage? Usage;
@@ -203,7 +211,9 @@ public partial class MainWindow
         var progress = new Progress<string>(value => {
             if (finished || session != chatSession) return;
             partialResponse = value;
-            if (!IsVisible || shown.ElapsedMilliseconds - shownAt < 60 && shownAt > 0) return; // the final text is always restored when the reply ends
+            // Long replies update a little less often (60 ms, growing to 400 ms); the page redraws only their unfinished end.
+            // The final text is always restored when the reply ends.
+            if (!IsVisible || shown.ElapsedMilliseconds - shownAt < Math.Min(400, 60 + value.Length / 100) && shownAt > 0) return;
             shownAt = Math.Max(1, shown.ElapsedMilliseconds);
             _ = ScriptAsync("updateAssistant", value); _ = ScriptAsync("setActivity", DescribeActivity(started, backend));
         });
@@ -302,7 +312,8 @@ public partial class MainWindow
             chatMeta.AddOrUpdate(message, new ChatMeta
             {
                 Time = m.Time, Model = m.Model, Stored = m.Attachments,
-                Attachments = m.Attachments.Select(a => store.LoadAttachment(loaded.Id, a)).OfType<ChatAttachment>().ToList(),
+                // Files are read only if this message is sent again, not every attachment of the chat on opening it.
+                LoadAttachments = m.Attachments.Count == 0 ? null : () => m.Attachments.Select(a => store.LoadAttachment(loaded.Id, a)).OfType<ChatAttachment>().ToList(),
                 Usage = m.InputTokens is { } i && m.OutputTokens is { } o ? new ChatUsage(i, o, m.Cost) : null,
             });
             history.Add(message);

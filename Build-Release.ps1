@@ -1,10 +1,13 @@
 param([switch]$FrameworkDependent)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-# The version comes from the app project, so a release bump only edits the csproj files and app.manifest.
-$version = ([xml](Get-Content .\RustyLlama.App\RustyLlama.App.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
-$setupVersion = ([xml](Get-Content .\RustyLlama.Setup\RustyLlama.Setup.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
-if ($version -ne $setupVersion) { throw "App version $version and setup version $setupVersion differ." }
+# The version is set once, in Directory.Build.props; a release bump edits it and the two app.manifest files.
+$version = ([xml](Get-Content .\Directory.Build.props)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Directory.Build.props has no x.y.z version (found '$version')." }
+foreach ($manifest in @('.\RustyLlama.App\app.manifest', '.\RustyLlama.Setup\app.manifest')) {
+    $manifestVersion = ([xml](Get-Content $manifest)).assembly.assemblyIdentity.version
+    if ($manifestVersion -ne "$version.0") { throw "$manifest has version $manifestVersion; expected $version.0 to match Directory.Build.props." }
+}
 $out = Join-Path $PSScriptRoot "artifacts\RustyLlama-$version-win-x64"
 $selfContained = (-not $FrameworkDependent.IsPresent).ToString().ToLowerInvariant()
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }

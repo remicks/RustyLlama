@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Microsoft.Win32;
 using RustyLlama;
 internal static class InstallTests
@@ -30,6 +32,15 @@ internal static class InstallTests
                   "Start menu and desktop shortcuts point at the installed app");
             check(Installation.ReadProgramFiles(folder) is { } listed && listed.Contains("RustyLlama.exe") && listed.Contains(Path.Combine("Chat", "chat.js")),
                   "Setup records the program files it installs");
+            var profileDrive = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))!;
+            check(Installation.InsideUserProfile(Installation.DefaultFolder) && !Installation.InsideUserProfile(Path.Combine(profileDrive, "RustyLlama")),
+                  "Install folders outside the user profile are recognised");
+            var restricted = Path.Combine(root, "restricted"); Directory.CreateDirectory(restricted);
+            Installation.RestrictToCurrentUser(restricted);
+            var acl = new DirectoryInfo(restricted).GetAccessControl();
+            var allowed = new[] { WindowsIdentity.GetCurrent().User!.Value, "S-1-5-18", "S-1-5-32-544" };
+            check(acl.AreAccessRulesProtected && acl.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().All(r => allowed.Contains(r.IdentityReference.Value)),
+                  "A custom install folder is limited to this user, SYSTEM and Administrators");
             var crowded = Path.Combine(root, "crowded"); Directory.CreateDirectory(crowded); File.WriteAllText(Path.Combine(crowded, "family-photos.txt"), "mine");
             bool crowdedRefused = false; try { Installation.InstallFiles(zip, crowded, Path.Combine(root, "work")); } catch (InvalidOperationException) { crowdedRefused = true; }
             check(crowdedRefused && !File.Exists(Path.Combine(crowded, "RustyLlama.exe")) && !Installation.IsEmptyOrExistingInstall(crowded) && Installation.IsEmptyOrExistingInstall(folder),

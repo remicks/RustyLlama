@@ -33,7 +33,7 @@ internal sealed class ChatBarWindow : Window
         var frame = new Border { CornerRadius = new(14), Padding = new(16, 12, 14, 14), BorderThickness = new(1), Margin = new(18), Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Opacity = 0.45 } };
         frame.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush"); frame.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
         // Brand header: llama icon, "Rusty" in the accent colour, "Llama", then a muted "quick chat" label.
-        var logo = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/RustyLlama;component/Assets/RustyLlama.png")), Width = 26, Height = 26, Margin = new(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        var logo = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/RustyLlama;component/Assets/RustyLlama-ui.png")), Width = 26, Height = 26, Margin = new(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
         var brand = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 15 };
         var rusty = new System.Windows.Documents.Run("Rusty") { FontWeight = FontWeights.Bold }; rusty.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "AccentTextBrush");
         var llama = new System.Windows.Documents.Run("Llama") { FontWeight = FontWeights.SemiBold };

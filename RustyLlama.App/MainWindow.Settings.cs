@@ -32,6 +32,7 @@ public partial class MainWindow
         ConfirmExitSwitch.IsChecked = p.ConfirmExit;
         NotificationsSwitch.IsChecked = p.TrayNotifications;
         UpdateCheckSwitch.IsChecked = p.CheckUpdatesOnStart;
+        PreviewUpdatesSwitch.IsChecked = p.IncludePreviewReleases;
         TaskbarSwitch.IsChecked = p.ShowInTaskbar; ShowInTaskbar = p.ShowInTaskbar;
         WindowSizeSwitch.IsChecked = p.RememberWindowSize;
         DownloadFolderBox.Text = p.DownloadFolder;
@@ -94,6 +95,7 @@ public partial class MainWindow
             p.ConfirmExit = ConfirmExitSwitch.IsChecked == true;
             p.TrayNotifications = NotificationsSwitch.IsChecked == true;
             p.CheckUpdatesOnStart = UpdateCheckSwitch.IsChecked == true;
+            p.IncludePreviewReleases = PreviewUpdatesSwitch.IsChecked == true;
             p.ShowInTaskbar = TaskbarSwitch.IsChecked == true; ShowInTaskbar = p.ShowInTaskbar;
             p.RememberWindowSize = WindowSizeSwitch.IsChecked == true;
             p.UnloadIdleMinutes = IdleChoices[Math.Max(0, IdleUnloadPicker.SelectedIndex)];
@@ -206,6 +208,7 @@ public partial class MainWindow
         downloader.Dispose();
         updates.Dispose();
     }
+#if UI_TESTS
     internal async Task RunUiTestAsync()
     {
         if (app.Server.State != "Stopped") throw new InvalidOperationException("UI-only test must not load a model.");
@@ -372,4 +375,5 @@ public partial class MainWindow
         await RunChatUiTestsAsync();
         if (app.Server.State != "Stopped") throw new InvalidOperationException("UI test unexpectedly loaded a model.");
     }
+#endif
 }

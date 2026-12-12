@@ -44,10 +44,14 @@ internal static class UpdateTests
         var later = new Version(next.Major, next.Minor, next.Build + 1);
         using (var updates = Api("[" + Release("v" + next, false) + "," + Release("v" + later, true) + "," + Release("v9.9.9", false, draft: true) + "," + Release("nightly", false) + "]"))
         {
-            var found = await updates.CheckAsync(default);
-            check(found is { Prerelease: true } && found.Version == later && found.Package.AbsolutePath.EndsWith($"RustyLlama-{later}-win-x64.zip"), "Newest release is offered, including previews, while drafts and odd tags are ignored");
+            var stable = await updates.CheckAsync(default);
+            check(stable is { Prerelease: false } && stable.Version == next, "Previews are not offered unless the user includes them; drafts and odd tags are ignored");
+            var found = await updates.CheckAsync(default, includePreviews: true);
+            check(found is { Prerelease: true } && found.Version == later && found.Package.AbsolutePath.EndsWith($"RustyLlama-{later}-win-x64.zip"), "With previews included, the newest release is offered, including previews");
             check(found?.Signature?.AbsolutePath.EndsWith("SHA256SUMS.txt.sig") == true, "A signed release offers its signature for checking");
         }
+        using (var updates = Api("[{\"tag_name\":\"v" + next + "\",\"draft\":false,\"prerelease\":false},{\"tag_name\":\"v" + later + "\",\"draft\":false,\"prerelease\":false,\"assets\":\"odd\"}]"))
+        { bool reported = false; try { await updates.CheckAsync(default); } catch (IOException ex) { reported = ex.Message.Contains("missing"); } check(reported, "Unusual release metadata is reported as a missing package, not an unexpected error"); }
         using (var updates = Api("[" + Release("v" + next, false, signed: false) + "]"))
             check(await updates.CheckAsync(default) is { Signature: null }, "An unsigned release is still reported, without a signature");
         using (var updates = Api("[" + Release("v" + UpdateService.Current, false) + ",{\"tag_name\":\"v0.0.1\",\"draft\":false,\"prerelease\":false,\"assets\":[]}]"))
@@ -80,6 +84,7 @@ internal static class UpdateTests
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null && script is null; dir = dir.Parent)
             if (File.Exists(Path.Combine(dir.FullName, "Sign-Release.ps1"))) script = File.ReadAllText(Path.Combine(dir.FullName, "Sign-Release.ps1"));
         check(script is not null && script.Contains("$Repo = 'remicks/RustyLlama'") && script.Contains("\"$Repo update signature v1`n$Tag`n\"") && !script.Contains("BEGIN " + "PRIVATE KEY"), "The signing script signs the same text RustyLlama checks and holds no key material");
+        check(script is not null && script.Contains("ExportEncryptedPkcs8PrivateKeyPem") && !script.Contains(".ExportPkcs8PrivateKeyPem("), "The signing script writes its key backup encrypted with a passphrase, never in plain text");
         foreach (var name in new[] { "../escape.exe", "C:/evil.exe", "folder/../../escape.exe", "_previous-version/RustyLlama.exe" })
         {
             var file = Path.Combine(root, "unsafe.zip"); await File.WriteAllBytesAsync(file, Zip(("RustyLlama.exe", "x"), (name, "x")));

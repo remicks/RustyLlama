@@ -1,0 +1,7 @@
+<Project>
+ <!-- The one place the release version is set: the app, Core (which reports it to the updater) and setup all build with it.
+      Both app.manifest files carry the same version with a fourth ".0"; Build-Release.ps1 refuses to build if they differ. -->
+ <PropertyGroup>
+  <Version>0.3.8</Version>
+ </PropertyGroup>
+</Project>

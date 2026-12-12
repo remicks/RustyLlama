@@ -21,6 +21,10 @@ internal static class ImageTests
         Directory.CreateDirectory(root);
         var empty = ProfileStore.InitialSetup(Path.Combine(root, "new-user-documents"));
         check(empty.Profiles.Count == 0 && empty.TextRuntime.Length == 0 && empty.DownloadFolder.EndsWith(Path.Combine("RustyLlama", "Models")), "New users start without developer paths or broken model profiles");
+        var devDocuments = Path.Combine(root, "dev-documents"); var devRuntime = Path.Combine(devDocuments, "ChatGPT", "Llama", "llama-cpp-b12855-vulkan", "bin");
+        Directory.CreateDirectory(devRuntime); File.WriteAllText(Path.Combine(devRuntime, "llama-server.exe"), "fixture"); File.WriteAllText(Path.Combine(devDocuments, "ChatGPT", "Llama", "coder.gguf"), "fixture");
+        var dev = ProfileStore.InitialSetup(devDocuments);
+        check(dev.Profiles.Count == 0 && dev.TextRuntime.Length == 0, "First run never builds a profile from the maintainer's own model folders");
         var model = Path.Combine(root, "image model.gguf"); File.WriteAllText(model, "fixture");
         var exe = Path.Combine(AppContext.BaseDirectory, "RustyLlama.Tests.exe");
         var profile = new ImageProfile { Executable = exe, Model = model, Backend = "CPU" };

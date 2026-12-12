@@ -56,7 +56,9 @@ public partial class MainWindow
     private async Task RunUpdateActionAsync(bool install)
     {
         CheckUpdatesButton.IsEnabled = false; StageUpdateButton.IsEnabled = false; CancelUpdateButton.IsEnabled = true; CancelUpdateButton.Visibility = Visibility.Visible;
-        updateCancellation = new CancellationTokenSource(install ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(30));
+        // Installing has no overall time limit (a large update on a slow link keeps going while data arrives; each read has an
+        // idle limit), and Cancel stops it. A check gives up after 30 seconds.
+        updateCancellation = install ? new CancellationTokenSource() : new CancellationTokenSource(TimeSpan.FromSeconds(30));
         bool restarting = false;
         try
         {
@@ -79,7 +81,7 @@ public partial class MainWindow
             else
             {
                 UpdateStatus.Text = "Checking GitHub releases…";
-                availableUpdate = await updates.CheckAsync(updateCancellation.Token);
+                availableUpdate = await updates.CheckAsync(updateCancellation.Token, app.Settings.IncludePreviewReleases);
                 app.Settings.LastUpdateCheck = DateTime.UtcNow; app.Save();
                 UpdateStatus.Text = DescribeAvailable();
             }
@@ -128,7 +130,7 @@ public partial class MainWindow
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         try
         {
-            availableUpdate = await updates.CheckAsync(timeout.Token);
+            availableUpdate = await updates.CheckAsync(timeout.Token, app.Settings.IncludePreviewReleases);
             app.Settings.LastUpdateCheck = DateTime.UtcNow; app.Save();
             UpdateStatus.Text = DescribeAvailable(); StageUpdateButton.IsEnabled = availableUpdate?.Signature is not null;
             if (availableUpdate is not null) app.NotifyUpdateAvailable(availableUpdate);

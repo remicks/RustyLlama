@@ -1,9 +1,25 @@
-# RustyLlama v0.3.8
+# RustyLlama v0.3.9
 
-A maintenance release for how releases are built. The app itself is the same as v0.3.7.
+Stability, speed and release-safety fixes from a full code review.
 
-**Release workflow**
-- **No more failed run after publishing.** Publishing a signed draft creates its version tag, and that tag started the release workflow again, which then failed because the release was already published. A short check now skips that run.
-- **GitHub Actions updated:** checkout 7.0.1, setup-dotnet 6.1.0 and upload-artifact 7.0.2. Each is still pinned to the exact commit of its release tag, and none of their breaking changes affect these workflows.
+**Installer**
+- **No more silent crashes.** Setup shows a message for any error instead of closing, and an optional part that fails can't stop the install.
+- **Timeouts are reported as timeouts.** A slow runtime download no longer says "Setup was cancelled".
+- **Fits small and high-scale screens.** The setup window fits the screen, can be resized and scrolls. Enter means Next and Esc means Cancel.
+- **Custom install folders are protected.** A folder outside your user profile is limited to you, SYSTEM and Administrators.
+- **Follows Windows' light or dark setting.**
 
-Validation: all 273 automated checks pass, or 280 with the real GPU test. The app, portable and installer UI tests pass, and the real settings files and startup entry are unchanged.
+**Chat**
+- **Faster history search.** Search runs in the background on a cached index, so typing doesn't freeze the window as your history grows.
+- **Smoother streaming.** Long replies redraw only their newest part.
+- **Saved chats open faster.** Attached files load only when you need them.
+
+**Updates**
+- **Preview releases are now opt-in.** Turn on Settings > Include preview releases to get them. Regular releases arrive as before.
+
+**Smaller and safer releases**
+- **About 7-8 MB smaller.** Release builds drop the UI test harness, ship each font once and use a smaller logo.
+- **Safer release pipeline.** Only a short publish step can write to GitHub, and published releases can never have their files replaced.
+- **Encrypted signing-key backups.** The release signing key's backup is now protected with a passphrase.
+
+Validation: see the release run. The app, portable and installer checks must all pass before this release is signed.

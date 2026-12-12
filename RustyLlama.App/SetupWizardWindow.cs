@@ -71,6 +71,9 @@ internal sealed class SetupWizardWindow : Window
         var buttons = new DockPanel { Margin = new(0, 18, 0, 0), LastChildFill = false };
         skip.Style = (Style)Application.Current.Resources["QuietButton"]; later.Style = (Style)Application.Current.Resources["QuietButton"];
         next.Style = (Style)Application.Current.Resources["PrimaryButton"]; next.MinWidth = 96;
+        // Enter goes on; Esc closes the wizard like its close button (KeyDown, so an open drop-down keeps its own Esc).
+        next.IsDefault = true;
+        KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) { e.Handled = true; Close(); } };
         DockPanel.SetDock(skip, Dock.Left); DockPanel.SetDock(later, Dock.Left); DockPanel.SetDock(next, Dock.Right); DockPanel.SetDock(back, Dock.Right);
         buttons.Children.Add(skip); buttons.Children.Add(later); buttons.Children.Add(next); buttons.Children.Add(back);
         skip.ToolTip = "Don't show setup again. You can open it from Settings."; later.ToolTip = "Ask again next time RustyLlama opens.";
@@ -95,7 +98,7 @@ internal sealed class SetupWizardWindow : Window
     private FrameworkElement Welcome()
     {
         var panel = new StackPanel();
-        var logo = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/RustyLlama;component/Assets/RustyLlama.png")), Width = 150, Height = 150, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 0, 0, 16) };
+        var logo = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/RustyLlama;component/Assets/RustyLlama-ui.png")), Width = 150, Height = 150, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 0, 0, 16) };
         panel.Children.Add(logo);
         panel.Children.Add(Note("About 5 minutes, plus download time. Runtimes are 25–760 MB; models are 2–9 GB."));
         return panel;
@@ -233,6 +236,7 @@ internal sealed class SetupWizardWindow : Window
         Row("Window", (choices.CloseToTray ? "Close to tray" : "Close exits") + (choices.ShowInTaskbar ? ", taskbar button" : ", tray only"));
         Row("Updates", choices.CheckUpdates ? "Check daily" : "Only when I ask");
     }
+#if UI_TESTS
     /// <summary>UI tests: pick a theme and chat style the way a user would.</summary>
     internal void ChooseForTest(string accent, string chat, bool taskbarButton)
     { theme.SelectedItem = accent; chatStyle.SelectedIndex = Array.FindIndex(MainWindow.ChatStyles, s => s.Key == chat); taskbar.IsChecked = taskbarButton; textRuntime.SelectedIndex = textRuntime.Items.Count - 1; }
@@ -245,6 +249,7 @@ internal sealed class SetupWizardWindow : Window
         var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder(); encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
         using var file = File.Create(path); encoder.Save(file);
     }
+#endif
     internal void GoNext()
     {
         // Next on the Runtimes page installs what's chosen there; "Skip for now" moves on without installing.

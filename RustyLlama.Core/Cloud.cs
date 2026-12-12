@@ -78,8 +78,7 @@ public sealed class CloudKeyStore(string folder)
     {
         Directory.CreateDirectory(folder);
         var data = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(keys), Entropy, DataProtectionScope.CurrentUser);
-        var temp = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        File.WriteAllBytes(temp, data); File.Move(temp, FilePath, true);
+        ProfileStore.WriteAtomic(FilePath, data);
     }
     private static string Name(CloudProvider p) => p == CloudProvider.Anthropic ? "anthropic" : "openai";
     public bool Has(CloudProvider provider) => ReadOrEmpty().ContainsKey(Name(provider));
@@ -103,6 +102,8 @@ public sealed record ChatAttachment(string Name, string MediaType, byte[] Data)
     public bool IsImage => ImageTypes.Contains(MediaType);
     public bool IsPdf => MediaType == "application/pdf";
     public bool IsText => !IsImage && !IsPdf;
+    /// <summary>"image", "pdf" or "text": how the chat page shows a file of this media type.</summary>
+    public static string KindOf(string mediaType) => ImageTypes.Contains(mediaType) ? "image" : mediaType == "application/pdf" ? "pdf" : "text";
     public const long MaxBytes = 20_000_000;
     public string Text => Encoding.UTF8.GetString(Data);
     private static readonly Dictionary<string, string> Types = new(StringComparer.OrdinalIgnoreCase)

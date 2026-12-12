@@ -306,7 +306,7 @@ public partial class MainWindow : Window
             var meta = Meta(m);
             string? usage = meta.Usage is { } u ? $"{u.InputTokens + u.OutputTokens:N0} tokens" + (u.Cost is { } c ? $" · ${c:0.0000}" : "") + (u.WebSearches > 0 ? $" · {u.WebSearches} web search{(u.WebSearches == 1 ? "" : "es")}" : "") : null;
             return new { role = m.Role, content = m.Content, time = meta.Time.ToString("o"), model = meta.Model, usage, truncated = meta.Truncated,
-                files = meta.Attachments.Select(a => new { name = a.Name, kind = a.IsImage ? "image" : a.IsPdf ? "pdf" : "text" }).ToArray() };
+                files = meta.FileChips.Select(f => new { name = f.Name, kind = f.Kind }).ToArray() };
         }).ToArray());
         await ScriptAsync("setEditing", editIndex ?? -1);
         if (partialResponse.Length > 0) await ScriptAsync("updateAssistant", partialResponse);
@@ -319,6 +319,7 @@ public partial class MainWindow : Window
         try { if (web?.CoreWebView2 is { } core) await core.ExecuteScriptAsync(function + "(" + JsonSerializer.Serialize(value) + ");"); }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { }
     }
+#if UI_TESTS
     internal async Task RunSmokeTestAsync()
     {
         async Task WaitForAsync(Func<Task<bool>> condition, string name, int seconds = 60)
@@ -351,4 +352,5 @@ public partial class MainWindow : Window
         await app.Server.StopAsync();
         if (app.Server.State != "Stopped") throw new InvalidOperationException("Model did not stop.");
     }
+#endif
 }

@@ -72,16 +72,17 @@ internal sealed class LocalSetupWindow : DialogWindow
             var path = await downloader.DownloadAsync(offer, app.Settings.DownloadFolder, new Progress<DownloadProgress>(p => status.Text = p.ToString()), token);
             await InspectAsync(path, token);
         });
+        var gpus = RuntimeCatalog.DetectGpus(); // one registry scan for the runtime offer and the compute default
         Label(native, "2. Choose a runtime and memory-conscious settings");
         runtime.Text = app.Settings.Profiles.FirstOrDefault(p => p.Runtime == "llama.cpp" && File.Exists(p.Executable))?.Executable ?? app.Settings.TextRuntime;
         Labeled(native, "llama.cpp runtime (llama-server.exe)", runtime);
         Action(native, "Browse…", _ => { var picker = new OpenFileDialog { Filter = "llama.cpp runtime|llama-server.exe", CheckFileExists = true }; if (picker.ShowDialog(this) == true) runtime.Text = picker.FileName; return Task.CompletedTask; });
         Action(native, "Install verified text runtime", async token => {
-            var offer = RuntimeCatalog.Get(RuntimeCatalog.RecommendedText(RuntimeCatalog.DetectGpus()));
+            var offer = RuntimeCatalog.Get(RuntimeCatalog.RecommendedText(gpus));
             using var installer = new RuntimeInstaller(); var installed = await installer.InstallAsync(offer, RuntimeInstaller.DefaultRoot, new Progress<DownloadProgress>(p => status.Text = p.ToString()), token);
             runtime.Text = installed.Executable; status.Text = "Verified runtime installed. Choose GPU/context and run the test.";
         });
-        compute.ItemsSource = new[] { "Vulkan", "CPU", "Auto" }; compute.SelectedItem = RuntimeCatalog.DetectGpus().Any() ? "Vulkan" : "CPU";
+        compute.ItemsSource = new[] { "Vulkan", "CPU", "Auto" }; compute.SelectedItem = gpus.Any() ? "Vulkan" : "CPU";
         Labeled(native, "Compute", compute); context.ItemsSource = new[] { 1024, 2048, 4096, 8192, 16384 }; context.SelectedItem = 4096; Labeled(native, "Context (tokens)", context);
         Label(native, "3. Test with your chosen runtime before adding the profile");
         Primary(Action(native, "Test and add model", async token => {

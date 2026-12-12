@@ -72,6 +72,13 @@ internal static class CloudTests
         check(c.Title.Length <= 60 && c.Title.EndsWith("…") && back.Messages.Count == 2 && back.Messages[1].Cost == 0.0001m && chats.LoadAttachment(c.Id, back.Messages[0].Attachments[0])?.Data.Length == 4,
               "Chats are saved with their attachments, models and costs");
         check(chats.Search("three pointers").Count == 1 && chats.Search("nothing like this").Count == 0 && chats.List().Single().Messages == 2, "Saved chats can be listed and searched");
+        c.Messages.Add(new StoredMessage { Role = "user", Content = "and a doubly linked one?" }); chats.Save(c);
+        var sameFile = Path.Combine(root, "Chats", c.Id + ".json");
+        var edited = File.ReadAllText(sameFile).Replace("Use three pointers.", "Use two pointers instead.");
+        File.WriteAllText(sameFile, edited); File.SetLastWriteTimeUtc(sameFile, DateTime.UtcNow.AddMinutes(1));
+        check(new ConversationStore(Path.Combine(root, "Chats")).List().Single().Messages == 3 && chats.Search("doubly linked").Count == 1 &&
+              chats.Search("two pointers instead").Count == 1 && chats.Search("three pointers").Count == 0,
+              "Chat search sees new messages and files changed on disk (the remembered index never goes stale)");
         bool badId = false; try { chats.Load("../../escape"); } catch (ArgumentException) { badId = true; }
         chats.Delete(c.Id);
         check(badId && chats.List().Count == 0 && !Directory.Exists(Path.Combine(root, "Chats", c.Id)), "Deleting a chat removes its files; ids cannot point outside the folder");

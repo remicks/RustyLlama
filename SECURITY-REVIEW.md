@@ -58,7 +58,7 @@ Release validation completed locally: 209 automated checks passed with registry 
 ## v0.3.1 review fixes
 
 - Setup refuses non-empty folders that do not already hold RustyLlama. Installs record their program files in `.rustyllama-files.json`; updates add to it, and uninstall removes only those files plus update backups. Installs from before 0.3.1 have no list: their uninstall keeps `Data`, `Models`, `Runtimes` and model weights, and removes the rest. Uninstall removes files before the registry entry and shortcuts, and moves in-use files only within the install folder's drive.
-- A release run for a version that is already published fails unless a manual run sets `replace_assets`.
+- A release run for a version that is already published fails. (Later the `replace_assets` override was removed: a published release's files are never replaced, and re-uploading to a draft removes any old `SHA256SUMS.txt.sig` so it must be signed again. Only the short publish job holds a write token; the build and tests run read-only.)
 - The chat page states the real destination (this PC, a connected local server, Anthropic or OpenAI) and whether history is saved.
 - The cloud key store overwrites its file only after reading it: a transient read failure aborts the change, and an undecryptable file is kept aside as `.unreadable`.
 - Unexpected UI-thread exceptions are logged to `rustyllama-errors.log` (exception text only) and shown, instead of closing the app. A model that takes over 10 seconds to exit no longer stops the stop; the job object ends it.

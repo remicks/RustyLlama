@@ -38,7 +38,6 @@ internal sealed class SidebarDock : IDisposable
     internal bool Reserved => registered;
     internal int PositionCount { get; private set; }
     internal ScreenArea WindowArea => GetWindowRect(hwnd, out var rect) ? rect.Area : throw new Win32Exception();
-    internal static IReadOnlyList<(string Device, ScreenArea Bounds, ScreenArea Work)> Screens() => Monitors().Select(m => (m.Device, m.Bounds.Area, m.Work.Area)).ToArray();
 
     internal SidebarDock(Window window, Action<string> report, ShellMessage? shell = null)
     {

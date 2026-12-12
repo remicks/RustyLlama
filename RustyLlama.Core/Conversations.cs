@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 namespace RustyLlama;
@@ -44,24 +45,47 @@ public sealed record ConversationSummary(string Id, string Title, DateTime Updat
     public override string ToString() => Title;
 }
 
-/// <summary>Saved chats as one JSON file each, with attached files in a folder beside it. Everything stays on this PC (or in the portable folder).</summary>
+/// <summary>Saved chats as one JSON file each, with attached files in a folder beside it. Everything stays on this PC (or in the portable folder).
+/// Safe to use from a background thread.</summary>
 public sealed class ConversationStore(string folder)
 {
     public string Folder { get; } = folder;
     private static bool ValidId(string id) => Regex.IsMatch(id, "^[a-f0-9]{32}$");
     private string FileFor(string id) => ValidId(id) ? Path.Combine(Folder, id + ".json") : throw new ArgumentException("Invalid conversation id.");
     private string FilesFor(string id) => ValidId(id) ? Path.Combine(Folder, id) : throw new ArgumentException("Invalid conversation id.");
-    public IReadOnlyList<ConversationSummary> List()
+    /// <summary>What List and Search need from one saved chat (its summary and message text), kept until the file changes,
+    /// so refreshing or searching the history panel reads each chat once instead of every chat on every keystroke.</summary>
+    private sealed record ChatIndex(DateTime Written, long Length, ConversationSummary? Summary, string Text);
+    private static readonly ConcurrentDictionary<string, ChatIndex> index = new(StringComparer.OrdinalIgnoreCase);
+    private static ChatIndex Describe(FileInfo file, Conversation c) =>
+        new(file.LastWriteTimeUtc, file.Length, new(c.Id, c.Title, c.Updated, c.Messages.Count, c.ModelKey), string.Join('\0', c.Messages.Select(m => m.Content)));
+    private static ChatIndex? ReadIndexed(string path)
+    {
+        var file = new FileInfo(path);
+        if (index.TryGetValue(path, out var known) && known.Written == file.LastWriteTimeUtc && known.Length == file.Length) return known;
+        try
+        {
+            var c = JsonSerializer.Deserialize<Conversation>(File.ReadAllText(path), ProfileStore.Json);
+            var entry = c is not null && ValidId(c.Id) ? Describe(file, c) : new ChatIndex(file.LastWriteTimeUtc, file.Length, null, "");
+            index[path] = entry; return entry;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException) { return null; } // not remembered: read again next time
+    }
+    private List<ChatIndex> ReadAll()
     {
         if (!Directory.Exists(Folder)) return [];
-        var list = new List<ConversationSummary>();
+        var list = new List<ChatIndex>(); var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in Directory.EnumerateFiles(Folder, "*.json"))
         {
-            try { if (JsonSerializer.Deserialize<Conversation>(File.ReadAllText(file), ProfileStore.Json) is { } c && ValidId(c.Id)) list.Add(new(c.Id, c.Title, c.Updated, c.Messages.Count, c.ModelKey)); }
-            catch (Exception ex) when (ex is JsonException or IOException) { }
+            seen.Add(file);
+            if (ReadIndexed(file) is { Summary: not null } entry) list.Add(entry);
         }
-        return list.OrderByDescending(c => c.Updated).ToList();
+        // Forget chats deleted outside the app.
+        var prefix = Path.GetFullPath(Folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        foreach (var stale in index.Keys.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && !seen.Contains(k)).ToList()) index.TryRemove(stale, out _);
+        return list;
     }
+    public IReadOnlyList<ConversationSummary> List() => ReadAll().Select(e => e.Summary!).OrderByDescending(c => c.Updated).ToList();
     public Conversation? Load(string id)
     {
         try { return File.Exists(FileFor(id)) ? JsonSerializer.Deserialize<Conversation>(File.ReadAllText(FileFor(id)), ProfileStore.Json) : null; }
@@ -71,10 +95,13 @@ public sealed class ConversationStore(string folder)
     {
         Directory.CreateDirectory(Folder);
         conversation.Updated = DateTime.Now;
-        ProfileStore.WriteAtomic(FileFor(conversation.Id), JsonSerializer.Serialize(conversation, ProfileStore.Json));
+        var path = FileFor(conversation.Id);
+        ProfileStore.WriteAtomic(path, JsonSerializer.Serialize(conversation, ProfileStore.Json));
+        try { index[path] = Describe(new FileInfo(path), conversation); } catch (IOException) { index.TryRemove(path, out _); }
     }
     public void Delete(string id)
     {
+        index.TryRemove(FileFor(id), out _);
         if (File.Exists(FileFor(id))) File.Delete(FileFor(id));
         if (Directory.Exists(FilesFor(id))) Directory.Delete(FilesFor(id), true);
     }
@@ -83,7 +110,8 @@ public sealed class ConversationStore(string folder)
     public IReadOnlyList<ConversationSummary> Search(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return List();
-        return List().Where(s => s.Title.Contains(text, StringComparison.OrdinalIgnoreCase) || Load(s.Id)?.Messages.Any(m => m.Content.Contains(text, StringComparison.OrdinalIgnoreCase)) == true).ToList();
+        return ReadAll().Where(e => e.Summary!.Title.Contains(text, StringComparison.OrdinalIgnoreCase) || e.Text.Contains(text, StringComparison.OrdinalIgnoreCase))
+            .Select(e => e.Summary!).OrderByDescending(c => c.Updated).ToList();
     }
     public StoredAttachment SaveAttachment(string conversationId, ChatAttachment file)
     {

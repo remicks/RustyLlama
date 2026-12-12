@@ -23,7 +23,12 @@ public partial class App : Application
         DispatcherUnhandledException += (_, args) => { args.Handled = true; ReportUnexpected(args.Exception, true); };
         TaskScheduler.UnobservedTaskException += (_, args) => { args.SetObserved(); ReportUnexpected(args.Exception, false); };
         AppDomain.CurrentDomain.UnhandledException += (_, args) => { if (args.ExceptionObject is Exception ex) ReportUnexpected(ex, false); };
-        bool uiTest = e.Args.Contains("--ui-test");
+#if UI_TESTS
+        bool uiTest = e.Args.Contains("--ui-test"), smokeTest = e.Args.Contains("--smoke-test");
+#else
+        // Release builds carry no test harness (see Directory.Build.targets), so --ui-test and --smoke-test are ignored.
+        bool uiTest = false, smokeTest = false;
+#endif
         IsUiTest = uiTest;
         var afterUpdate = Array.IndexOf(e.Args, "--after-update");
         if (afterUpdate >= 0 && afterUpdate + 1 < e.Args.Length && int.TryParse(e.Args[afterUpdate + 1], out var previousPid))
@@ -88,11 +93,10 @@ public partial class App : Application
             Server.TelemetryChanged += TrayTokensChanged;
             RefreshTrayIcon();
             TrayTokensChanged();
-            Server.Changed += TrayTokensChanged;
             SessionEnding += async (_, _) => await ExitAsync(true);
             if (!e.Args.Contains("--tray") && !Settings.StartInTray || uiTest) Window.Reveal();
-            if (Settings.AutoStartModel && !Settings.GamingMode && !uiTest && !e.Args.Contains("--smoke-test")) _ = Window.StartSelectedAsync();
-            if (!uiTest && !e.Args.Contains("--smoke-test"))
+            if (Settings.AutoStartModel && !Settings.GamingMode && !uiTest && !smokeTest) _ = Window.StartSelectedAsync();
+            if (!uiTest && !smokeTest)
             {
                 UpdateInstaller.CleanTrash(AppContext.BaseDirectory);
                 var previousIndex = Array.IndexOf(e.Args, "--previous-version");
@@ -102,27 +106,30 @@ public partial class App : Application
                 if (Settings.OverlayOnStart) ToggleOverlay();
                 if (Settings.SetupWizard is "Pending" or "Later") Dispatcher.BeginInvoke(async () => { Window.Reveal(); await Window.RunSetupWizardAsync(); });
             }
+#if UI_TESTS
             if (uiTest)
                 Dispatcher.BeginInvoke(async () => {
                     try { await Window.RunUiTestAsync(); File.WriteAllText(Path.Combine(Store.Folder, "ui-result.txt"), "PASS: themes, tray/window behavior, rejected drafts, streaming while hidden, safe code blocks, performance history and Gaming mode. Simulated backend only; no model loaded."); }
                     catch (Exception ex) { File.WriteAllText(Path.Combine(Store.Folder, "ui-result.txt"), "FAIL: " + ex); testExitCode = 1; }
                     finally { await ExitAsync(true); }
                 });
-            if (e.Args.Contains("--smoke-test"))
+            if (smokeTest)
                 Dispatcher.BeginInvoke(async () => {
                     try { await Window.RunSmokeTestAsync(); File.WriteAllText(Path.Combine(Store.Folder, "smoke-result.txt"), "PASS: Embedded chat, authenticated generation, theme/font update, hide/reopen, and model stop."); }
                     catch (Exception ex) { File.WriteAllText(Path.Combine(Store.Folder, "smoke-result.txt"), "FAIL: " + ex); testExitCode = 1; }
                     finally { await ExitAsync(true); }
                 });
+#endif
         }
         catch (Exception ex)
         {
             try { File.WriteAllText(Path.Combine(Store?.Folder ?? Path.GetTempPath(), "rustyllama-startup-error.log"), ex.ToString()); } catch { }
-            if (!e.Args.Contains("--smoke-test") && !uiTest) MessageBox.Show(ex.Message, "RustyLlama startup failed");
+            if (!smokeTest && !uiTest) MessageBox.Show(ex.Message, "RustyLlama startup failed");
             Shutdown(1);
         }
     }
     private int reportingUnexpected;
+    private readonly object errorLog = new();
     /// <summary>Logs an unexpected error (never chat text or keys: only the exception) and, on the UI thread, tells the user once.</summary>
     private void ReportUnexpected(Exception ex, bool notify)
     {
@@ -130,7 +137,8 @@ public partial class App : Application
         {
             var folder = Store?.Folder ?? Path.GetTempPath();
             var path = Path.Combine(folder, "rustyllama-errors.log");
-            if (!File.Exists(path) || new FileInfo(path).Length < 1_000_000) File.AppendAllText(path, DateTimeOffset.Now.ToString("o") + " " + ex + Environment.NewLine);
+            // UI and background threads can fail at once: one writer at a time keeps entries whole and the size check honest.
+            lock (errorLog) { if (!File.Exists(path) || new FileInfo(path).Length < 1_000_000) File.AppendAllText(path, DateTimeOffset.Now.ToString("o") + " " + ex + Environment.NewLine); }
             Server?.Log("Unexpected error: " + ex.GetType().Name + ": " + ex.Message);
         }
         catch (Exception logFailure) when (logFailure is IOException or UnauthorizedAccessException) { }
@@ -181,8 +189,9 @@ public partial class App : Application
         tray.Icon = next;
         var previous = trayImage; trayImage = next; previous?.Dispose();
     }
+    /// <summary>One dispatch per server state change: icon, tooltip and the optional balloon.</summary>
     private void TrayStateChanged() => Dispatcher.BeginInvoke(() => {
-        RefreshTrayIcon();
+        RefreshTrayIcon(); RefreshTrayText();
         if (Settings.TrayNotifications && !Window.IsVisible && Server.State is "Ready" or "Failed")
             tray?.ShowBalloonTip(3000, "RustyLlama · " + Server.State, Server.Detail, Forms.ToolTipIcon.Info);
     });
@@ -214,12 +223,17 @@ public partial class App : Application
         tray.ShowBalloonTip(5000, "RustyLlama " + update.Version + " is available", "Open RustyLlama > Updates to install it.", Forms.ToolTipIcon.Info);
     }
     internal void ExternalTokensChanged() => TrayTokensChanged();
-    private void TrayTokensChanged() => Dispatcher.BeginInvoke(() => {
-        RefreshTrayIcon();
+    private void TrayTokensChanged() => Dispatcher.BeginInvoke(() => { RefreshTrayIcon(); RefreshTrayText(); });
+    private void RefreshTrayText()
+    {
         if (tray is not null && !exiting) tray.Text = Server.GamingMode ? "RustyLlama · Gaming mode · model starts paused" : Window.ExternalSelected ? Window.ExternalTokens.Tooltip : Server.IsReady ? Server.Tokens.Tooltip : "RustyLlama | " + Server.State;
-    });
+    }
     /// <summary>Non-zero when a --ui-test or --smoke-test run failed, so scripts can't mistake a failure for a pass.</summary>
+#if UI_TESTS
     private int testExitCode;
+#else
+    private const int testExitCode = 0;
+#endif
     internal async Task ExitAsync(bool force = false)
     {
         if (exiting) return;
@@ -227,7 +241,7 @@ public partial class App : Application
             MessageBox.Show("Exit RustyLlama and stop its running model?", "RustyLlama", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         exiting = true;
         try { if (trayMenu is not null) trayMenu.IsOpen = false; Window.SaveWindowSize(); await Window.PrepareExitAsync(); Window.ReleaseChat(); await Server.DisposeAsync(); }
-        finally { hotkeys?.Dispose(); hotkeys = null; Overlay?.Close(); ChatBar?.Close(); ThemeManager.Applied -= RefreshTrayIcon; Server.Changed -= TrayStateChanged; Server.Changed -= TrayTokensChanged; Server.TelemetryChanged -= TrayTokensChanged; tray?.Dispose(); trayImage?.Dispose(); Window.AllowClose = true; Window.Close(); Shutdown(testExitCode); }
+        finally { hotkeys?.Dispose(); hotkeys = null; Overlay?.Close(); ChatBar?.Close(); ThemeManager.Applied -= RefreshTrayIcon; Server.Changed -= TrayStateChanged; Server.TelemetryChanged -= TrayTokensChanged; tray?.Dispose(); trayImage?.Dispose(); Window.AllowClose = true; Window.Close(); Shutdown(testExitCode); }
     }
     protected override void OnExit(ExitEventArgs e) { tray?.Dispose(); singleton?.Dispose(); base.OnExit(e); }
 }

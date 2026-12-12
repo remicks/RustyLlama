@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.Json;
 using Microsoft.Win32;
 namespace RustyLlama;
@@ -66,6 +68,23 @@ public sealed class Installation
         return !forbidden.Any(f => f.Length > 0 && string.Equals(f.TrimEnd('\\'), full, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>True for a folder inside this user's profile, which other accounts can't write to by default.</summary>
+    public static bool InsideUserProfile(string folder)
+    {
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return profile.Length > 1 && Path.GetFullPath(folder).StartsWith(profile, StringComparison.OrdinalIgnoreCase);
+    }
+    /// <summary>A new folder outside the profile (such as C:\RustyLlama) inherits "Authenticated Users: Modify", so another account could
+    /// replace RustyLlama.exe, which then runs as this user at sign-in. Limits the folder to this user, SYSTEM and Administrators.</summary>
+    public static void RestrictToCurrentUser(string folder)
+    {
+        var security = new DirectorySecurity();
+        security.SetAccessRuleProtection(true, false);
+        foreach (var sid in new[] { WindowsIdentity.GetCurrent().User!, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null) })
+            security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        new DirectoryInfo(folder).SetAccessControl(security);
+    }
+
     /// <summary>True for a folder that does not exist yet, is empty, or already holds RustyLlama. Setup never installs into a folder with unrelated files.</summary>
     public static bool IsEmptyOrExistingInstall(string folder) =>
         !Directory.Exists(folder) || !Directory.EnumerateFileSystemEntries(folder).Any() || File.Exists(Path.Combine(folder, "RustyLlama.exe"));
@@ -104,11 +123,17 @@ public sealed class Installation
     {
         if (!IsSafeTarget(folder)) throw new InvalidOperationException("Choose a dedicated folder for RustyLlama, not " + folder + ".");
         if (!IsEmptyOrExistingInstall(folder)) throw new InvalidOperationException("That folder already has other files in it. Choose an empty folder or an existing RustyLlama folder.");
-        UpdateService.InspectPackage(zipPath);
+        // Extract inspects the package itself, so it is opened and checked once.
         var staged = UpdateInstaller.Extract(zipPath, Path.Combine(workFolder, "app-" + Guid.NewGuid().ToString("N")));
         try
         {
             Directory.CreateDirectory(folder);
+            if (!InsideUserProfile(folder))
+            {
+                try { RestrictToCurrentUser(folder); }
+                catch (Exception ex) when (ex is UnauthorizedAccessException or InvalidOperationException or IOException or PlatformNotSupportedException)
+                { throw new InvalidOperationException("RustyLlama couldn't limit who can change " + folder + ", so other accounts on this PC could replace its program files. Choose a folder inside your user profile, such as " + DefaultFolder + ".", ex); }
+            }
             var exe = Path.Combine(folder, "RustyLlama.exe");
             if (File.Exists(exe))
             {

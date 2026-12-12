@@ -61,6 +61,7 @@ internal static class LocalEngineTests
         var file=Path.Combine(root,"model.gguf");
         var compatible = (profile with { Engine = LocalEngineKind.LMStudio, Endpoint = "http://127.0.0.1:1234" }).WithCredential("test-private-token");
         check(!JsonSerializer.Serialize(compatible).Contains("test-private-token") && compatible.Credential == "test-private-token", "Local API credentials use DPAPI and never serialize as plaintext");
+        { bool reported = false; try { _ = (compatible with { ProtectedCredential = Convert.ToBase64String(new byte[] { 1, 2, 3, 4 }) }).Credential; } catch (InvalidOperationException ex) { reported = ex.Message.Contains("can't be read"); } check(reported, "An unreadable saved credential is reported as a connection problem, not an unexpected error"); }
         using (var handler = new Handler((r, _) => {
             check(r.Headers.Authorization?.Parameter == "test-private-token" && r.RequestUri!.Host == "127.0.0.1", "Compatible API sends credentials only to the configured loopback server");
             return Task.FromResult(Json("data: {\"choices\":[{\"delta\":{\"content\":\"Ready\"}}]}\n\ndata: {\"choices\":[],\"usage\":{\"completion_tokens\":2,\"prompt_tokens\":4}}\n\ndata: [DONE]\n\n"));

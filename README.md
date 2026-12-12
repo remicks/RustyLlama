@@ -118,7 +118,7 @@ A portable copy is marked by a `RustyLlama.portable` file next to the EXE. It ke
 
 ## Updates
 
-RustyLlama checks the public GitHub releases of `remicks/RustyLlama` (stable and preview) when you click **Check for updates**, and once a day in the background while **Check GitHub for RustyLlama updates once a day** is on in Settings (default on). Only a standard request carrying the app version is sent; no token, prompts, hardware details or personal data.
+RustyLlama checks the public GitHub releases of `remicks/RustyLlama` when you click **Check for updates**, and once a day in the background while **Check GitHub for RustyLlama updates once a day** is on in Settings (default on). Preview (pre-release) versions are offered only when **Include preview releases** is on in Settings (default off). Only a standard request carrying the app version is sent; no token, prompts, hardware details or personal data.
 
 **Install update** first checks the release's signature: since v0.3.5 each release's `SHA256SUMS.txt` is signed with a release key kept offline on the maintainer's PC (never on GitHub) and published as `SHA256SUMS.txt.sig`, and a release whose signature is missing or doesn't verify is never downloaded (see [CODE-SIGNING-POLICY.md](CODE-SIGNING-POLICY.md)). It then downloads the portable ZIP, checks it against the signed `SHA256SUMS.txt` entry and for unsafe archive paths, duplicates, symlinks and size limits, stops the owned model, replaces RustyLlama's own program files in its folder and restarts. Files that are not in the package (models, runtimes, anything else kept there) and per-user settings/chats in LocalAppData are not touched. Replaced files go to `_previous-version` in the app folder, and **Restore previous version** on the Updates page swaps them back. Any failure during install restores the original files. The app folder must be writable by your account; development builds (`bin\Debug`, `bin\Release`) refuse to update.
 
@@ -136,7 +136,9 @@ The owned text server uses 127.0.0.1 with a random per-session API key. Discover
     .\Build-Release.ps1
 
 Local Windows builds keep a versioned ZIP in the user's actual Documents/RustyLlama folder; CI keeps artifacts because it cannot write to your PC. Do not package settings, keys, prompts, logs, images or weights. See [SHARING.md](SHARING.md), [SECURITY-REVIEW.md](SECURITY-REVIEW.md) and THIRD-PARTY-NOTICES.md before sharing.
-The default tests use simulated processes/HTTP responses. `-- --integration` additionally loads the existing developer Qwen GPU setup; it is not a portable test for friends' hardware. Live image/backend evidence and remaining limitations are recorded in SECURITY-REVIEW.md. Native runtime binaries are user-selected, trusted software, not sandboxed by RustyLlama. Malware running as the same Windows user is outside the app's protection boundary.
+The default tests use simulated processes/HTTP responses. `-- --integration` additionally loads the maintainer's own Qwen GPU setup (found under Documents\ChatGPT\Llama); it is not a portable test for friends' hardware.
+
+The UI and smoke test harness (`--ui-test`, `--smoke-test`, `RUSTYLLAMA_UI_SNAPSHOTS`) is compiled only into Debug builds, or into any build with `-p:UiTests=true` (for example `dotnet build RustyLlama.App/RustyLlama.App.csproj -c Release -p:UiTests=true`). Release builds and published packages don't contain it. Live image/backend evidence and remaining limitations are recorded in SECURITY-REVIEW.md. Native runtime binaries are user-selected, trusted software, not sandboxed by RustyLlama. Malware running as the same Windows user is outside the app's protection boundary.
 
 ## License
 

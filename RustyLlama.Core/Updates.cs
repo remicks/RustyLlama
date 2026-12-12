@@ -19,36 +19,31 @@ public sealed class UpdateService : IDisposable
     public string SigningKey { get; init; } = UpdateSignature.PublicKey;
     public UpdateService(HttpMessageHandler? handler = null)
     {
-        http = new(handler ?? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromMinutes(10) };
+        // No overall limit: a large update on a slow link keeps going while data arrives (each read has its own idle limit).
+        http = new(handler ?? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("RustyLlama/" + Current);
         http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
     }
-    public static bool TrustedAsset(Uri uri) => uri.IsAbsoluteUri && uri.Scheme == "https" && uri.IsDefaultPort && string.IsNullOrEmpty(uri.UserInfo) &&
+    public static bool TrustedAsset(Uri uri) => SafeDownload.IsPlainHttps(uri) &&
         (uri.Host == "github.com" && uri.AbsolutePath.StartsWith("/" + Repository + "/releases/download/", StringComparison.Ordinal) ||
          uri.Host is "release-assets.githubusercontent.com" or "objects.githubusercontent.com");
     private async Task<HttpResponseMessage> OpenAssetAsync(Uri address, CancellationToken token)
     {
-        for (int i = 0; i <= 5; i++)
-        {
-            if (!TrustedAsset(address)) throw new IOException("Update asset host is not trusted.");
-            var response = await http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-            if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308)
-            { var next = response.Headers.Location; response.Dispose(); if (next is null) throw new IOException("Invalid update redirect."); address = next.IsAbsoluteUri ? next : new Uri(address, next); continue; }
-            if (!response.IsSuccessStatusCode) { response.Dispose(); throw new IOException("The update download is unavailable (HTTP " + (int)response.StatusCode + ")."); }
-            return response;
-        }
-        throw new IOException("Too many update redirects.");
+        var response = await SafeDownload.OpenAsync(http, address, TrustedAsset, () => new IOException("Update asset host is not trusted."), "update", token).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode) { response.Dispose(); throw new IOException("The update download is unavailable (HTTP " + (int)response.StatusCode + ")."); }
+        return response;
     }
     private static async Task<byte[]> ReadBoundedAsync(HttpContent content, long maximum, CancellationToken token)
     {
         await using var input = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
         using var bytes = new MemoryStream(); var buffer = new byte[16384]; int count;
-        while ((count = await input.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
+        while ((count = await SafeDownload.ReadAsync(input, buffer, token).ConfigureAwait(false)) > 0)
         { if (bytes.Length + count > maximum) throw new IOException("Update response exceeded its size limit."); bytes.Write(buffer, 0, count); }
         return bytes.ToArray();
     }
-    /// <summary>Returns the newest published release (stable or preview) that is newer than <see cref="Current"/>.</summary>
-    public async Task<AvailableUpdate?> CheckAsync(CancellationToken token)
+    /// <summary>Returns the newest published release newer than <see cref="Current"/>. Previews (GitHub pre-releases) count only
+    /// with <paramref name="includePreviews"/>, which is the user's opt-in.</summary>
+    public async Task<AvailableUpdate?> CheckAsync(CancellationToken token, bool includePreviews = false)
     {
         using var response = await http.GetAsync("https://api.github.com/repos/" + Repository + "/releases?per_page=20", HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized)
@@ -61,16 +56,21 @@ public sealed class UpdateService : IDisposable
         JsonElement? best = null; Version? bestVersion = null;
         foreach (var release in doc.RootElement.EnumerateArray())
         {
+            if (release.ValueKind != JsonValueKind.Object) continue;
             if (release.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) continue;
-            var tag = release.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
+            if (!includePreviews && release.TryGetProperty("prerelease", out var preview) && preview.ValueKind == JsonValueKind.True) continue;
+            var tag = release.TryGetProperty("tag_name", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() ?? "" : "";
             if (!Regex.IsMatch(tag, @"^v?\d+\.\d+\.\d+$") || !Version.TryParse(tag.TrimStart('v'), out var version)) continue;
             if (bestVersion is null || version > bestVersion) { best = release; bestVersion = version; }
         }
         if (best is not { } root || bestVersion is null || bestVersion <= Current) return null;
+        // Unusual metadata (no assets list, odd types, the same name twice) means "not available", never an unexpected exception.
+        static string? Text(JsonElement e, string property) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(property, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
         Uri? Optional(string name)
         {
-            var asset = root.GetProperty("assets").EnumerateArray().SingleOrDefault(x => x.GetProperty("name").GetString() == name);
-            if (asset.ValueKind == JsonValueKind.Undefined || !Uri.TryCreate(asset.GetProperty("browser_download_url").GetString(), UriKind.Absolute, out var uri) ||
+            if (!root.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return null;
+            var matches = assets.EnumerateArray().Where(x => Text(x, "name") == name).ToList();
+            if (matches.Count != 1 || !Uri.TryCreate(Text(matches[0], "browser_download_url"), UriKind.Absolute, out var uri) ||
                 uri.Host != "github.com" || !TrustedAsset(uri)) return null;
             return uri;
         }
@@ -116,7 +116,7 @@ public sealed class UpdateService : IDisposable
             await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
             {
                 var buffer = new byte[131072]; long total = 0; int count;
-                while ((count = await input.ReadAsync(buffer, token)) > 0)
+                while ((count = await SafeDownload.ReadAsync(input, buffer, token)) > 0)
                 { total += count; if (total > 536_870_912) throw new IOException("Update ZIP exceeds the size limit."); await output.WriteAsync(buffer.AsMemory(0, count), token); }
             }
             await using (var input = File.OpenRead(partial))

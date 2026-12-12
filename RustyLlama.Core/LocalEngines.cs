@@ -18,7 +18,17 @@ public sealed record LocalEngineProfile
     public DateTimeOffset? TestedUtc { get; init; }
     public string? ProtectedCredential { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
-    public string? Credential => ProtectedCredential is null ? null : Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(ProtectedCredential), Encoding.UTF8.GetBytes("RustyLlama local engine v1"), DataProtectionScope.CurrentUser));
+    public string? Credential
+    {
+        get
+        {
+            if (ProtectedCredential is null) return null;
+            try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(ProtectedCredential), Encoding.UTF8.GetBytes("RustyLlama local engine v1"), DataProtectionScope.CurrentUser)); }
+            // Saved under another Windows account or damaged: report it like any other connection problem.
+            catch (Exception ex) when (ex is CryptographicException or FormatException)
+            { throw new InvalidOperationException("The saved credential for " + Name + " can't be read on this Windows account. Remove the connection and add it again.", ex); }
+        }
+    }
     public LocalEngineProfile WithCredential(string value)
     {
         if (value.Length > 4096 || value.Any(char.IsControl)) throw new ArgumentException("Invalid local server credential.");

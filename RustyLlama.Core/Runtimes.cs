@@ -83,7 +83,7 @@ public sealed class RuntimeInstaller : IDisposable
         http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("RustyLlama/" + AppVersion.Current);
     }
-    public static bool TrustedAddress(Uri uri) => uri.IsAbsoluteUri && uri.Scheme == "https" && uri.IsDefaultPort && string.IsNullOrEmpty(uri.UserInfo) &&
+    public static bool TrustedAddress(Uri uri) => SafeDownload.IsPlainHttps(uri) &&
         (uri.Host == "github.com" && (uri.AbsolutePath.StartsWith("/ggml-org/llama.cpp/releases/download/", StringComparison.Ordinal) || uri.AbsolutePath.StartsWith("/leejet/stable-diffusion.cpp/releases/download/", StringComparison.Ordinal)) ||
          uri.Host is "release-assets.githubusercontent.com" or "objects.githubusercontent.com");
     private static void Validate(RuntimeOffer offer)
@@ -106,7 +106,8 @@ public sealed class RuntimeInstaller : IDisposable
                 var marker = JsonSerializer.Deserialize<InstalledRuntime>(File.ReadAllText(Path.Combine(folder, MarkerName)));
                 if (marker is null) continue;
                 var exe = Path.Combine(folder, marker.Executable);
-                if (Path.GetFullPath(exe).StartsWith(Path.GetFullPath(folder), StringComparison.OrdinalIgnoreCase) && File.Exists(exe)) list.Add(marker with { Folder = folder, Executable = exe });
+                var inside = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (Path.GetFullPath(exe).StartsWith(inside, StringComparison.OrdinalIgnoreCase) && File.Exists(exe)) list.Add(marker with { Folder = folder, Executable = exe });
             }
             catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }
         }
@@ -154,19 +155,9 @@ public sealed class RuntimeInstaller : IDisposable
 
     private async Task DownloadAsync(RuntimeArchive archive, string path, IProgress<long> progress, CancellationToken token)
     {
-        var uri = archive.Download;
-        HttpResponseMessage? response = null;
-        for (int redirects = 0; redirects <= 5 && response is null; redirects++)
-        {
-            if (!TrustedAddress(uri)) throw new IOException("The runtime download redirected outside the trusted GitHub release hosts.");
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            var reply = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
-            if ((int)reply.StatusCode is 301 or 302 or 303 or 307 or 308)
-            { var next = reply.Headers.Location; reply.Dispose(); if (next is null) throw new IOException("Invalid runtime redirect."); uri = next.IsAbsoluteUri ? next : new Uri(uri, next); continue; }
-            if (reply.StatusCode != HttpStatusCode.OK) { var code = (int)reply.StatusCode; reply.Dispose(); throw new IOException("Runtime download returned HTTP " + code + "."); }
-            response = reply;
-        }
-        if (response is null) throw new IOException("Too many runtime download redirects.");
+        var response = await SafeDownload.OpenAsync(http, archive.Download, TrustedAddress,
+            () => new IOException("The runtime download redirected outside the trusted GitHub release hosts."), "runtime", token).ConfigureAwait(false);
+        if (response.StatusCode != HttpStatusCode.OK) { var code = (int)response.StatusCode; response.Dispose(); throw new IOException("Runtime download returned HTTP " + code + "."); }
         using (response)
         {
             if (response.Content.Headers.ContentLength is long size && size != archive.Bytes) throw new IOException("The server returned an unexpected runtime size.");
@@ -176,8 +167,7 @@ public sealed class RuntimeInstaller : IDisposable
             var buffer = new byte[131072]; long received = 0; var reportAt = 0L;
             while (true)
             {
-                using var readTimeout = CancellationTokenSource.CreateLinkedTokenSource(token); readTimeout.CancelAfter(TimeSpan.FromSeconds(60));
-                int count = await input.ReadAsync(buffer, readTimeout.Token).ConfigureAwait(false);
+                int count = await SafeDownload.ReadAsync(input, buffer, token).ConfigureAwait(false);
                 if (count == 0) break;
                 received += count;
                 if (received > archive.Bytes) throw new IOException("The runtime download exceeded its expected size.");
@@ -232,7 +222,7 @@ public static class WebView2Runtime
         }
         return null;
     }
-    private static bool TrustedHost(Uri uri) => uri.Scheme == "https" && (uri.Host is "go.microsoft.com" || uri.Host.EndsWith(".microsoft.com", StringComparison.OrdinalIgnoreCase) || uri.Host.EndsWith(".msedge.net", StringComparison.OrdinalIgnoreCase));
+    private static bool TrustedHost(Uri uri) => SafeDownload.IsPlainHttps(uri) && (uri.Host is "go.microsoft.com" || uri.Host.EndsWith(".microsoft.com", StringComparison.OrdinalIgnoreCase) || uri.Host.EndsWith(".msedge.net", StringComparison.OrdinalIgnoreCase));
     /// <summary>Downloads the bootstrapper, requires a valid Microsoft Authenticode signature, then runs it silently (per-user when not elevated).</summary>
     public static async Task InstallAsync(string workFolder, IProgress<string>? progress, CancellationToken token)
     {
@@ -242,26 +232,20 @@ public static class WebView2Runtime
         try
         {
             progress?.Report("Downloading the Microsoft WebView2 installer…");
-            using (var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(5) })
+            using (var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan })
             {
-                var uri = Bootstrapper;
-                for (int i = 0; ; i++)
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("RustyLlama/" + AppVersion.Current);
+                using var reply = await SafeDownload.OpenAsync(http, Bootstrapper, TrustedHost, () => new IOException("The WebView2 download left Microsoft's servers."), "WebView2", token).ConfigureAwait(false);
+                if (!reply.IsSuccessStatusCode) throw new IOException("The WebView2 download returned HTTP " + (int)reply.StatusCode + ".");
+                if (reply.Content.Headers.ContentLength > 50_000_000) throw new IOException("Unexpected WebView2 installer size.");
+                await using var output = File.Create(path);
+                await using var input = await reply.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+                // Bounded even when the server sends no Content-Length.
+                var buffer = new byte[131072]; long total = 0; int read;
+                while ((read = await SafeDownload.ReadAsync(input, buffer, token).ConfigureAwait(false)) > 0)
                 {
-                    if (i > 6 || !TrustedHost(uri)) throw new IOException("The WebView2 download left Microsoft's servers.");
-                    using var reply = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-                    if ((int)reply.StatusCode is 301 or 302 or 303 or 307 or 308 && reply.Headers.Location is { } next) { uri = next.IsAbsoluteUri ? next : new Uri(uri, next); continue; }
-                    reply.EnsureSuccessStatusCode();
-                    if (reply.Content.Headers.ContentLength > 50_000_000) throw new IOException("Unexpected WebView2 installer size.");
-                    await using var output = File.Create(path);
-                    await using var input = await reply.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-                    // Bounded even when the server sends no Content-Length.
-                    var buffer = new byte[131072]; long total = 0; int read;
-                    while ((read = await input.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
-                    {
-                        total += read; if (total > 50_000_000) throw new IOException("Unexpected WebView2 installer size.");
-                        await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
-                    }
-                    break;
+                    total += read; if (total > 50_000_000) throw new IOException("Unexpected WebView2 installer size.");
+                    await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
                 }
             }
             progress?.Report("Checking Microsoft's signature…");
@@ -294,14 +278,20 @@ public static class Signatures
     {
         var fileInfo = new WinTrustFileInfo { cbStruct = (uint)Marshal.SizeOf<WinTrustFileInfo>(), pcwszFilePath = path };
         var filePtr = Marshal.AllocHGlobal(Marshal.SizeOf<WinTrustFileInfo>());
+        bool marshalled = false;
         try
         {
-            Marshal.StructureToPtr(fileInfo, filePtr, false);
+            Marshal.StructureToPtr(fileInfo, filePtr, false); marshalled = true;
             var data = new WinTrustData { cbStruct = (uint)Marshal.SizeOf<WinTrustData>(), dwUIChoice = 2 /* none */, fdwRevocationChecks = 1 /* whole chain */, dwUnionChoice = 1 /* file */, pFile = filePtr, dwStateAction = 0, dwProvFlags = 0x80 /* revocation check chain */ };
             var action = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE"); // WINTRUST_ACTION_GENERIC_VERIFY_V2
             return WinVerifyTrustNative(IntPtr.Zero, ref action, ref data) == 0;
         }
-        finally { Marshal.FreeHGlobal(filePtr); }
+        finally
+        {
+            // StructureToPtr allocated a native copy of the path string; free it before the block that holds it.
+            if (marshalled) Marshal.DestroyStructure<WinTrustFileInfo>(filePtr);
+            Marshal.FreeHGlobal(filePtr);
+        }
     }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct WinTrustFileInfo { public uint cbStruct; public string pcwszFilePath; public IntPtr hFile; public IntPtr pgKnownSubject; }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct WinTrustData

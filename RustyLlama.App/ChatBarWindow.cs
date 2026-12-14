@@ -14,9 +14,9 @@ internal sealed class ChatBarWindow : Window
     private readonly Button send = new() { Content = "Ask", Margin = new(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }, stop = new() { Content = "Stop", Margin = new(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }, start = new() { Content = "Start model" };
     private readonly Button copy = new() { Content = "Copy" }, openInChat = new() { Content = "Open in chat" }, clear = new() { Content = "New question" };
     private readonly StackPanel actions = new() { Orientation = Orientation.Horizontal, Margin = new(0, 10, 0, 0) };
-    /// <summary>One click asks about the text on the clipboard: Explain, Summarize, Fix or Translate.</summary>
+    /// <summary>Explicit, managed-local-only clipboard actions.</summary>
     private readonly WrapPanel clipActions = new() { Margin = new(0, 10, 0, 0) };
-    private string clipboardText = "";
+    private bool clipboardReply;
     private readonly List<ChatMessage> conversation = [];
     private readonly System.Windows.Documents.Run brandModel = new() { FontSize = 12 };
     private CancellationTokenSource? generation;
@@ -48,11 +48,11 @@ internal sealed class ChatBarWindow : Window
         row.Children.Add(stop); row.Children.Add(send); row.Children.Add(field);
         foreach (var b in new UIElement[] { copy, openInChat, clear, modelPicker, start }) actions.Children.Add(b);
         var help = new TextBlock { Text = "Enter to ask · Shift+Enter for a new line · Esc to hide", FontSize = 11, Margin = new(2, 8, 0, 0) }; help.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
-        var clipLabel = new TextBlock { Text = "Clipboard:", FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, Margin = new(2, 0, 8, 4) }; clipLabel.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+        var clipLabel = new TextBlock { Text = "Clipboard (local only):", FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, Margin = new(2, 0, 8, 4) }; clipLabel.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
         clipActions.Children.Add(clipLabel);
         foreach (var (key, label) in QuickActions.All)
         {
-            var b = new Button { Content = label, Margin = new(0, 0, 6, 4), Padding = new(12, 4, 12, 4), FontSize = 12.5, Tag = key, ToolTip = label + " the text on your clipboard" };
+            var b = new Button { Content = label, Margin = new(0, 0, 6, 4), Padding = new(12, 4, 12, 4), FontSize = 12.5, Tag = key, ToolTip = label + " the current clipboard text using your managed local model only" };
             b.SetResourceReference(StyleProperty, "QuietButton");
             b.Click += async (_, _) => await AskAboutClipboardAsync(key);
             clipActions.Children.Add(b);
@@ -66,8 +66,8 @@ internal sealed class ChatBarWindow : Window
         send.Click += async (_, _) => await AskAsync(); stop.Click += (_, _) => generation?.Cancel();
         start.Click += async (_, _) => { if (modelPicker.SelectedItem is ModelProfile chosen) app.Window.SelectProfile(chosen.Id); await app.Window.StartSelectedAsync(); Refresh(); };
         copy.Click += (_, _) => { try { Clipboard.SetText(answer.Text); status.Text = "Copied."; } catch (System.Runtime.InteropServices.COMException) { status.Text = "Clipboard is busy. Try again."; } };
-        openInChat.Click += (_, _) => { if (app.Window.ImportConversation(conversation)) { Hide(); conversation.Clear(); answer.Text = ""; Refresh(); } else status.Text = "The main chat is busy. Try again when its reply finishes."; };
-        clear.Click += (_, _) => { conversation.Clear(); answer.Text = ""; input.Clear(); Refresh(); input.Focus(); };
+        openInChat.Click += (_, _) => { if (clipboardReply) return; if (app.Window.ImportConversation(conversation)) { Hide(); conversation.Clear(); answer.Text = ""; Refresh(); } else status.Text = "The main chat is busy. Try again when its reply finishes."; };
+        clear.Click += (_, _) => { clipboardReply = false; conversation.Clear(); answer.Text = ""; input.Clear(); Refresh(); input.Focus(); };
         app.Server.Changed += ServerChanged; Closed += (_, _) => app.Server.Changed -= ServerChanged;
         Refresh();
     }
@@ -77,31 +77,40 @@ internal sealed class ChatBarWindow : Window
     {
         var work = SystemParameters.WorkArea;
         Left = work.Left + (work.Width - Width) / 2; Top = work.Top + work.Height * 0.18;
-        ReadClipboard(); Refresh(); Show(); Activate(); input.Focus(); input.SelectAll();
-    }
-    /// <summary>Reads text from the clipboard when the bar opens (nothing is read while it is closed).</summary>
-    private void ReadClipboard()
-    {
-        try { clipboardText = Clipboard.ContainsText() ? Clipboard.GetText().Trim() : ""; }
-        catch (System.Runtime.InteropServices.COMException) { clipboardText = ""; }
+        Refresh(); Show(); Activate(); input.Focus(); input.SelectAll();
     }
     private void UpdateClipActions() =>
-        clipActions.Visibility = clipboardText.Length > 0 && input.Text.Length == 0 && answer.Text.Length == 0 && !Busy ? Visibility.Visible : Visibility.Collapsed;
+        clipActions.Visibility = !app.Window.CloudSelected && !app.Window.ExternalSelected && input.Text.Length == 0 && answer.Text.Length == 0 && !Busy
+            ? Visibility.Visible : Visibility.Collapsed;
+    private void ShowClipboardStatus(string message)
+    {
+        status.Text = message;
+        status.Visibility = Visibility.Visible;
+    }
     internal async Task AskAboutClipboardAsync(string key)
     {
-        if (clipboardText.Length == 0 || Busy) return;
+        if (Busy || app.Window.MainChatBusy || input.Text.Length != 0 || answer.Text.Length != 0) return;
+        // Pin a trusted backend before reading. External compatible servers are not a local privacy boundary.
+        if (app.Window.CloudSelected || app.Window.ExternalSelected || app.Window.CurrentBackend(out _) is not LocalChatBackend local)
+        {
+            ShowClipboardStatus("Start and select the RustyLlama-managed local model to use clipboard actions.");
+            return;
+        }
         var language = System.Globalization.CultureInfo.CurrentUICulture is { IsNeutralCulture: false, Parent.EnglishName: { Length: > 0 } parent } ? parent : System.Globalization.CultureInfo.CurrentUICulture.EnglishName;
-        input.Text = QuickActions.Build(key, clipboardText, language);
-        await AskAsync();
+        string? prompt;
+        try { prompt = QuickActions.BuildForOwnedModel(local, key, () => Clipboard.GetText(TextDataFormat.UnicodeText), language); }
+        catch (System.Runtime.InteropServices.COMException) { ShowClipboardStatus("Clipboard is busy. Try again."); return; }
+        if (prompt is null) { ShowClipboardStatus("Copy some text first."); return; }
+        await SendAsync(prompt, local, clipboardOnly: true);
     }
-    internal void SetClipboardTextForTest(string text) { clipboardText = text; UpdateClipActions(); }
     internal bool ClipActionsShownForTest => clipActions.IsVisible;
     private void Refresh()
     {
         var s = app.Server; bool hasAnswer = answer.Text.Length > 0;
         if (s.GamingMode && app.Window.ExternalSelected) generation?.Cancel();
         answer.Visibility = hasAnswer ? Visibility.Visible : Visibility.Collapsed;
-        copy.Visibility = openInChat.Visibility = clear.Visibility = hasAnswer && !Busy ? Visibility.Visible : Visibility.Collapsed;
+        copy.Visibility = clear.Visibility = hasAnswer && !Busy ? Visibility.Visible : Visibility.Collapsed;
+        openInChat.Visibility = hasAnswer && !Busy && !clipboardReply ? Visibility.Visible : Visibility.Collapsed;
         var backend = app.Window.CurrentBackend(out var problem);
         start.Visibility = !app.Window.CloudSelected && !app.Window.ExternalSelected && !s.IsReady && !s.GamingMode && !s.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         // With no model running, pick which one to start; shown only when there is something to choose.
@@ -124,24 +133,35 @@ internal sealed class ChatBarWindow : Window
     {
         var text = input.Text.Trim();
         if (text.Length == 0 || Busy || app.Window.MainChatBusy || text.Length > 8000 || app.Window.CurrentBackend(out _) is not { } backend) return;
-        generation = new CancellationTokenSource(); var started = DateTime.UtcNow;
-        conversation.Add(new ChatMessage("user", text)); input.Clear(); answer.Text = ""; status.Text = "Thinking…"; Refresh(); status.Visibility = Visibility.Visible;
+        await SendAsync(text, backend, clipboardOnly: false);
+    }
+    private async Task SendAsync(string text, IChatBackend backend, bool clipboardOnly)
+    {
+        if (clipboardOnly && backend is not LocalChatBackend) return;
+        var active = generation = new CancellationTokenSource();
+        var started = DateTime.UtcNow;
+        clipboardReply = clipboardOnly;
+        // Private clipboard work is one-shot: never make its input or output part of later turns or imports.
+        if (!clipboardOnly) conversation.Add(new ChatMessage("user", text));
+        input.Clear(); answer.Text = ""; status.Text = "Thinking…"; Refresh(); status.Visibility = Visibility.Visible;
         var progress = new Progress<string>(value =>
         {
+            if (!ReferenceEquals(generation, active)) return;
             answer.Text = value; answer.ScrollToEnd();
             var t = app.Window.ExternalSelected ? app.Window.ExternalTokens : app.Server.Tokens; var secs = (int)(DateTime.UtcNow - started).TotalSeconds;
             status.Text = "Writing" + (!backend.IsCloud && t.Rate is double r ? $" · {r:0} tok/s" : "") + $" · {secs}s"; Refresh(); status.Visibility = Visibility.Visible;
         });
         try
         {
-            var turns = conversation.TakeLast(6).SkipWhile(m => m.Role != "user").Select(m => new ChatTurn(m.Role, m.Content)).ToList();
-            var result = await backend.StreamAsync("You are a helpful assistant answering quick questions. Be concise. Use fenced code blocks for code. " + TaskPresets.Find(app.Settings.TaskPreset, app.Settings).Instructions, turns, new ChatOptions(), progress, generation.Token);
+            IReadOnlyList<ChatTurn> turns = clipboardOnly ? [new ChatTurn("user", text)]
+                : conversation.TakeLast(6).SkipWhile(m => m.Role != "user").Select(m => new ChatTurn(m.Role, m.Content)).ToList();
+            var result = await backend.StreamAsync("You are a helpful assistant answering quick questions. Be concise. Use fenced code blocks for code. " + TaskPresets.Find(app.Settings.TaskPreset, app.Settings).Instructions, turns, new ChatOptions(), progress, active.Token);
             var reply = result.Text;
-            answer.Text = reply; conversation.Add(new ChatMessage("assistant", reply)); status.Text = result.Note ?? (result.Usage?.Cost is { } cost ? $"{result.Usage.InputTokens + result.Usage.OutputTokens:N0} tokens · ${cost:0.0000}" : "");
+            answer.Text = reply; if (!clipboardOnly) conversation.Add(new ChatMessage("assistant", reply)); status.Text = result.Note ?? (result.Usage?.Cost is { } cost ? $"{result.Usage.InputTokens + result.Usage.OutputTokens:N0} tokens · ${cost:0.0000}" : "");
         }
-        catch (OperationCanceledException) { status.Text = "Stopped."; if (answer.Text.Length > 0) conversation.Add(new ChatMessage("assistant", answer.Text)); }
-        catch (Exception ex) { Status.Problem(status, ex.Message); }
-        finally { generation.Dispose(); generation = null; Refresh(); if (status.Text.Length > 0) status.Visibility = Visibility.Visible; if (IsVisible) input.Focus(); }
+        catch (OperationCanceledException) { status.Text = "Stopped."; if (!clipboardOnly && answer.Text.Length > 0) conversation.Add(new ChatMessage("assistant", answer.Text)); }
+        catch (Exception ex) { Status.Problem(status, clipboardOnly ? "The local clipboard action failed." : ex.Message); }
+        finally { active.Dispose(); generation = null; var resultStatus = status.Text; Refresh(); status.Text = resultStatus; if (status.Text.Length > 0) status.Visibility = Visibility.Visible; if (IsVisible) input.Focus(); }
     }
     internal void SetInputForTest(string text) => input.Text = text;
     /// <summary>UI tests: horizontal and vertical gap (px) between the placeholder text and where typed text starts.</summary>

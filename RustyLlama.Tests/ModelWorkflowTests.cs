@@ -39,5 +39,26 @@ internal static class ModelWorkflowTests
         bool unknownAction = false; try { QuickActions.Build("delete", "x", "English"); } catch (ArgumentException) { unknownAction = true; }
         check(quick.StartsWith("Translate this into English.") && quick.EndsWith("\"\"\"\nBonjour\n\"\"\"") && big.Length < 7300 && big.Contains("first 7,000 characters") && unknownAction,
               "Clipboard quick actions quote the text, cap its length and only allow known actions");
+        int reads = 0;
+        string current = "previous synthetic clipboard value";
+        string ReadClipboard() { reads++; return current; }
+        var fakeCloudKey = "fixture-only";
+        IChatBackend[] notOwned = [
+            new AnthropicChatBackend(fakeCloudKey, CloudCatalog.Claude[0]),
+            new OpenAIChatBackend(fakeCloudKey, CloudCatalog.OpenAIKnown[0]),
+            new ExternalChatBackend(new LocalEngineProfile())
+        ];
+        check(notOwned.All(backend => QuickActions.BuildForOwnedModel(backend, "explain", ReadClipboard, "English") is null)
+            && QuickActions.BuildForOwnedModel(null, "explain", ReadClipboard, "English") is null && reads == 0,
+            "Cloud, external and unavailable clipboard actions do not read clipboard text");
+        await using var server = new ModelServer(new ProfileStore(Path.Combine(root, "clipboard-fixture")));
+        var owned = new LocalChatBackend(server);
+        current = "current synthetic clipboard value";
+        var fresh = QuickActions.BuildForOwnedModel(owned, "explain", ReadClipboard, "English");
+        check(reads == 1 && fresh?.Contains(current) == true && !fresh.Contains("previous synthetic"),
+            "Owned clipboard action reads exactly once at invocation, not a previous value");
+        current = "  ";
+        check(QuickActions.BuildForOwnedModel(owned, "explain", ReadClipboard, "English") is null && reads == 2,
+            "An empty current clipboard cannot produce a local request");
     }
 }

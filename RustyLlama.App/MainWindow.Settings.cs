@@ -295,12 +295,20 @@ public partial class MainWindow
         var (gapX, gapY) = quick.HintOffsetForTest();
         if (gapX > 1 || gapY > 2) throw new InvalidOperationException($"Chat bar placeholder is offset from the caret by {gapX:0.#},{gapY:0.#} px.");
         if (!quick.ModelPickerShownForTest) throw new InvalidOperationException("Chat bar model picker is not shown while no model runs.");
-        // Clipboard actions show for clipboard text while nothing is typed or answered.
-        quick.SetClipboardTextForTest("Bonjour tout le monde"); var clipShown = quick.ClipActionsShownForTest;
+        // The bar never probes the clipboard to decide whether to show the controls.
+        var clipShown = quick.ClipActionsShownForTest;
         quick.SetInputForTest("typing"); var clipHiddenWhileTyping = !quick.ClipActionsShownForTest; quick.SetInputForTest("");
-        if (!clipShown || !clipHiddenWhileTyping) throw new InvalidOperationException("The chat bar's clipboard actions did not show and hide as expected.");
+        if (!clipShown || !clipHiddenWhileTyping) throw new InvalidOperationException("The chat bar's local clipboard actions did not show and hide as expected.");
         SaveUiSnapshot("chat-bar-idle.png", (FrameworkElement)quick.Content);
-        quick.SetClipboardTextForTest(""); if (quick.ClipActionsShownForTest) throw new InvalidOperationException("Clipboard actions showed with an empty clipboard.");
+        var previousModel = app.Settings.ChatModelKey;
+        foreach (var nonOwned in new[] { CloudCatalog.Claude[0].Id, "server:fixture" })
+        {
+            app.Settings.ChatModelKey = nonOwned;
+            quick.SetInputForTest("fixture"); quick.SetInputForTest("");
+            if (quick.ClipActionsShownForTest) throw new InvalidOperationException("Clipboard actions appeared on a non-owned backend.");
+            await quick.AskAboutClipboardAsync("explain");
+        }
+        app.Settings.ChatModelKey = previousModel;
         quick.Hide();
         // Copy to USB/folder: the dialog copies the app into a portable folder with its settings.
         var usb = Path.Combine(Path.GetTempPath(), "rl-usb-test-" + Guid.NewGuid().ToString("N"), "RustyLlama");

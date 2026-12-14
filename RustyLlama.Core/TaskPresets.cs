@@ -60,6 +60,13 @@ public static class QuickActions
 {
     public const int MaxText = 7000;
     public static IReadOnlyList<(string Key, string Label)> All { get; } = [("explain", "Explain"), ("summarize", "Summarize"), ("fix", "Fix"), ("translate", "Translate")];
+    /// <summary>Reads once on explicit action, only for the app-owned local backend.</summary>
+    public static string? BuildForOwnedModel(IChatBackend? backend, string key, Func<string> readClipboard, string language)
+    {
+        if (backend is not LocalChatBackend) return null;
+        var current = readClipboard();
+        return string.IsNullOrWhiteSpace(current) ? null : Build(key, current, language);
+    }
     /// <summary>The message to send, with the clipboard text quoted below the request (cut to <see cref="MaxText"/> characters).</summary>
     public static string Build(string key, string text, string language)
     {

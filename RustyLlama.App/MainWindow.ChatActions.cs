@@ -170,14 +170,16 @@ public partial class MainWindow
         ReplyStatus.Text = cloud ? "Cloud models use their provider's temperature." : "";
     }
     /// <summary>Copies the reply edits (pending ones and the model shown) into the settings, ready for Save settings.</summary>
-    private void ApplyReplyEdits()
+    private void ApplyReplyEdits(Preferences target)
     {
-        if (ReplyModelPicker.SelectedItem is ChatModelChoice shown) pendingReplies[shown.Key] = ReplyEdit();
-        var replies = app.Settings.Replies ??= [];
-        foreach (var (key, settings) in pendingReplies)
+        var replies = target.Replies ??= [];
+        void Apply(string key, ReplySettings settings)
+        {
             if (settings.MaxTokens == 0 && settings.Temperature is null) replies.Remove(key); else replies[key] = settings;
-        pendingReplies.Clear();
-        foreach (var stale in replies.Keys.Where(k => k.StartsWith("profile:", StringComparison.Ordinal) && app.Settings.Profiles.All(p => "profile:" + p.Id != k)).ToList()) replies.Remove(stale);
+        }
+        foreach (var (key, settings) in pendingReplies) Apply(key, settings);
+        if (ReplyModelPicker.SelectedItem is ChatModelChoice shown) Apply(shown.Key, ReplyEdit());
+        foreach (var stale in replies.Keys.Where(k => k.StartsWith("profile:", StringComparison.Ordinal) && target.Profiles.All(p => "profile:" + p.Id != k)).ToList()) replies.Remove(stale);
     }
 
     // ---- Cloud key test --------------------------------------------------------------------------------
@@ -229,10 +231,5 @@ public partial class MainWindow
             ("Unload when idle", app.Settings.UnloadIdleMinutes > 0 ? app.Settings.UnloadIdleMinutes + " minutes" : "never"),
         };
         return Diagnostics.Build(facts, Diagnostics.RecentProblems(server.LogText.Split('\n')), errors);
-    }
-    private void CopyDiagnosticsClick(object sender, RoutedEventArgs e)
-    {
-        try { Clipboard.SetText(BuildDiagnostics()); DiagnosticsStatus.Text = "Copied. Keys, chats and your user name are left out; check it before sharing."; }
-        catch (COMException) { DiagnosticsStatus.Text = "Clipboard is busy. Try again."; }
     }
 }

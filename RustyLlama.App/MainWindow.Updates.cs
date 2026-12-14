@@ -11,6 +11,66 @@ public partial class MainWindow
     private static string AppFolder => Path.GetFullPath(AppContext.BaseDirectory);
     private string UpdatesFolder => Path.Combine(app.Store.LocalFolder, "Updates");
     private async void UpdatesClick(object sender, RoutedEventArgs e) => await NavigateAsync("Updates");
+
+    private void RefreshUpdateDetails()
+    {
+        var checkedAt = app.Settings.LastUpdateCheck;
+        UpdateDetails.Text = "Current version: " + UpdateService.Current +
+            "\nUpdate channel: " + (app.Settings.IncludePreviewReleases ? "Stable and preview" : "Stable") +
+            "\nLast successful check: " + (checkedAt == default ? "Never" : DateTime.SpecifyKind(checkedAt, DateTimeKind.Utc).ToLocalTime().ToString("g"));
+    }
+
+    private void LoadUpdatePreferences()
+    {
+        UpdateCheckSwitch.IsChecked = app.Settings.CheckUpdatesOnStart;
+        PreviewUpdatesSwitch.IsChecked = app.Settings.IncludePreviewReleases;
+    }
+
+    private bool UpdatePreferencesDirty =>
+        (UpdateCheckSwitch.IsChecked == true) != app.Settings.CheckUpdatesOnStart ||
+        (PreviewUpdatesSwitch.IsChecked == true) != app.Settings.IncludePreviewReleases;
+
+    private void DiscardUpdatePreferencesClick(object sender, RoutedEventArgs e)
+    {
+        LoadUpdatePreferences(); UpdatePreferencesStatus.Text = "Changes discarded.";
+    }
+    private void SaveUpdatePreferencesClick(object sender, RoutedEventArgs e) => SaveUpdatePreferences();
+
+    private bool SaveUpdatePreferences()
+    {
+        var candidate = app.Settings.StageSettingsEdit();
+        var channelChanged = candidate.IncludePreviewReleases != (PreviewUpdatesSwitch.IsChecked == true);
+        if (channelChanged && updateTask is { IsCompleted: false })
+        {
+            Status.Problem(UpdatePreferencesStatus, "Wait for the current update action to finish before changing the channel.");
+            return false;
+        }
+        candidate.CheckUpdatesOnStart = UpdateCheckSwitch.IsChecked == true;
+        candidate.IncludePreviewReleases = PreviewUpdatesSwitch.IsChecked == true;
+        if (!app.CommitSettingsEdit(candidate))
+        {
+            Status.Problem(UpdatePreferencesStatus, "Update preferences could not be saved.");
+            return false;
+        }
+        if (channelChanged)
+        {
+            availableUpdate = null;
+            StageUpdateButton.IsEnabled = false;
+            UpdateStatus.Text = "Channel changed. Check for updates to see what is available.";
+        }
+        RefreshUpdateDetails();
+        UpdatePreferencesStatus.Text = "Update preferences saved.";
+        return true;
+    }
+
+    private bool LeavingUpdates()
+    {
+        if (!UpdatePreferencesDirty) return true;
+        if (app.IsUiTest) { LoadUpdatePreferences(); return true; }
+        var answer = Dialogs.Show(this, "Save your update preferences before leaving?", "Unsaved update preferences", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
+        if (answer == MessageBoxResult.No) { LoadUpdatePreferences(); return true; }
+        return answer == MessageBoxResult.Yes && SaveUpdatePreferences();
+    }
     private void CopyReleasesLinkClick(object sender, RoutedEventArgs e) => CopyLink(availableUpdate?.Page.ToString() ?? UpdateService.ReleasesPage);
     private async void CheckUpdatesClick(object sender, RoutedEventArgs e)
     {
@@ -21,14 +81,14 @@ public partial class MainWindow
     {
         Reveal();
         await NavigateAsync("Updates");
-        await CheckForUpdatesAsync();
+        if (currentPage == "Updates") await CheckForUpdatesAsync();
     }
     private async void StageUpdateClick(object sender, RoutedEventArgs e)
     {
         if (updateTask is { IsCompleted: false } || availableUpdate is null) return;
         var running = app.Server.ImageBusy || app.Server.State is "Starting" or "Ready";
         var message = "Install RustyLlama " + availableUpdate.Version + (availableUpdate.Prerelease ? " (preview)" : "") + " now?\n\nRustyLlama will download and verify the update, " +
-            (running ? "stop the running model, " : "") + "replace its program files and restart. Your settings, chats, models and runtimes are not changed. The current version is kept so you can roll back.";
+            (running ? "stop the model it owns, " : "") + "replace its program files and restart. Your settings, chats, models and runtimes are not changed. The current version is kept so you can roll back.";
         if (Dialogs.Show(this, message, "Install update", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         updateTask = RunUpdateActionAsync(true); await updateTask;
     }
@@ -37,7 +97,7 @@ public partial class MainWindow
     {
         var journal = UpdateInstaller.ReadJournal(AppFolder);
         if (journal is null) { RefreshRollbackState(); return; }
-        if (Dialogs.Show(this, "Restore RustyLlama " + journal.FromVersion + " and restart? This stops any running model.", "Restore previous version", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (Dialogs.Show(this, "Restore RustyLlama " + journal.FromVersion + " and restart? This stops any model currently owned by RustyLlama.", "Restore previous version", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         try { UpdateInstaller.RestorePrevious(AppFolder); }
         catch (Exception ex) { UpdateStatus.Text = "Restore failed: " + ex.Message; return; }
         _ = RestartIntoInstalledAsync("Restored " + journal.FromVersion + ".");
@@ -83,6 +143,7 @@ public partial class MainWindow
                 UpdateStatus.Text = "Checking GitHub releases…";
                 availableUpdate = await updates.CheckAsync(updateCancellation.Token, app.Settings.IncludePreviewReleases);
                 app.Settings.LastUpdateCheck = DateTime.UtcNow; app.Save();
+                RefreshUpdateDetails();
                 UpdateStatus.Text = DescribeAvailable();
             }
         }
@@ -126,12 +187,19 @@ public partial class MainWindow
     {
         if (!app.Settings.CheckUpdatesOnStart || DateTime.UtcNow - app.Settings.LastUpdateCheck < TimeSpan.FromHours(20)) return;
         await Task.Delay(TimeSpan.FromSeconds(20));
-        if (updateTask is { IsCompleted: false }) return;
+        if (!app.Settings.CheckUpdatesOnStart || updateTask is { IsCompleted: false } ||
+            DateTime.UtcNow - app.Settings.LastUpdateCheck < TimeSpan.FromHours(20)) return;
+        var channel = app.Settings.IncludePreviewReleases;
+        var lastCheck = app.Settings.LastUpdateCheck;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         try
         {
-            availableUpdate = await updates.CheckAsync(timeout.Token, app.Settings.IncludePreviewReleases);
+            var release = await updates.CheckAsync(timeout.Token, channel);
+            if (!app.Settings.CheckUpdatesOnStart || channel != app.Settings.IncludePreviewReleases ||
+                lastCheck != app.Settings.LastUpdateCheck || updateTask is { IsCompleted: false }) return;
+            availableUpdate = release;
             app.Settings.LastUpdateCheck = DateTime.UtcNow; app.Save();
+            RefreshUpdateDetails();
             UpdateStatus.Text = DescribeAvailable(); StageUpdateButton.IsEnabled = availableUpdate?.Signature is not null;
             if (availableUpdate is not null) app.NotifyUpdateAvailable(availableUpdate);
         }

@@ -31,8 +31,6 @@ public partial class MainWindow
         AutoModelSwitch.IsChecked = p.AutoStartModel;
         ConfirmExitSwitch.IsChecked = p.ConfirmExit;
         NotificationsSwitch.IsChecked = p.TrayNotifications;
-        UpdateCheckSwitch.IsChecked = p.CheckUpdatesOnStart;
-        PreviewUpdatesSwitch.IsChecked = p.IncludePreviewReleases;
         TaskbarSwitch.IsChecked = p.ShowInTaskbar; ShowInTaskbar = p.ShowInTaskbar;
         WindowSizeSwitch.IsChecked = p.RememberWindowSize;
         DownloadFolderBox.Text = p.DownloadFolder;
@@ -110,16 +108,14 @@ public partial class MainWindow
                 throw new ArgumentException("The overlay and chat bar need different shortcuts.");
             var folder = DownloadFolderBox.Text.Trim();
             if (!Path.IsPathFullyQualified(folder) || folder.StartsWith(@"\\", StringComparison.Ordinal)) throw new ArgumentException("Choose a folder on a local drive.");
-            var p = app.Settings;
+            var p = app.Settings.StageSettingsEdit();
             p.StartInTray = StartInTraySwitch.IsChecked == true;
             p.MinimizeToTray = MinimizeSwitch.IsChecked == true;
             p.CloseToTray = CloseSwitch.IsChecked == true;
             p.AutoStartModel = AutoModelSwitch.IsChecked == true;
             p.ConfirmExit = ConfirmExitSwitch.IsChecked == true;
             p.TrayNotifications = NotificationsSwitch.IsChecked == true;
-            p.CheckUpdatesOnStart = UpdateCheckSwitch.IsChecked == true;
-            p.IncludePreviewReleases = PreviewUpdatesSwitch.IsChecked == true;
-            p.ShowInTaskbar = TaskbarSwitch.IsChecked == true; ShowInTaskbar = p.ShowInTaskbar;
+            p.ShowInTaskbar = TaskbarSwitch.IsChecked == true;
             p.RememberWindowSize = WindowSizeSwitch.IsChecked == true;
             p.UnloadIdleMinutes = IdleChoices[Math.Max(0, IdleUnloadPicker.SelectedIndex)];
             p.DownloadFolder = Path.GetFullPath(folder);
@@ -128,10 +124,12 @@ public partial class MainWindow
             p.TextRuntime = runtime;
             bool historyChanged = p.SaveChatHistory != (SaveHistorySwitch.IsChecked == true);
             p.SaveChatHistory = SaveHistorySwitch.IsChecked == true;
-            ReadSidebarSettings();
-            ApplyReplyEdits();
-            ReadOverlaySettings();
-            if (!app.Save()) { Status.Problem(SettingsSaveStatus, "Settings couldn't be saved. Check free space and folder access."); return false; }
+            ReadSidebarSettings(p);
+            ApplyReplyEdits(p);
+            ReadOverlaySettings(p);
+            if (!app.CommitSettingsEdit(p)) { Status.Problem(SettingsSaveStatus, "Settings couldn't be saved. Check free space and folder access."); return false; }
+            pendingReplies.Clear();
+            ShowInTaskbar = p.ShowInTaskbar;
             var problems = new List<string>();
             if (!WriteStartupEntry()) problems.Add("Windows didn't allow changing the sign-in startup entry.");
             dock?.Configure(SidebarOptions.From(app.Settings));
@@ -296,6 +294,20 @@ public partial class MainWindow
         // Navigation marks exactly the current page.
         await NavigateAsync("Updates");
         if ((string?)UpdatesNav.Tag != "Selected" || ChatNav.Tag is not null) throw new InvalidOperationException("Navigation selection is wrong.");
+        var savedChannel = app.Settings.IncludePreviewReleases;
+        PreviewUpdatesSwitch.IsChecked = !savedChannel;
+        if (app.Settings.IncludePreviewReleases != savedChannel || !UpdatePreferencesDirty)
+            throw new InvalidOperationException("Update preferences changed without saving.");
+        await NavigateAsync("Settings");
+        if (SettingsDirty || app.Settings.IncludePreviewReleases != savedChannel)
+            throw new InvalidOperationException("Update edits leaked into general settings.");
+        await NavigateAsync("Help");
+        PreviewDiagnosticsClick(this, new RoutedEventArgs());
+        if ((string?)HelpNav.Tag != "Selected" || DiagnosticsPreviewPanel.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(DiagnosticsPreview.Text))
+            throw new InvalidOperationException("Offline diagnostics preview was not shown.");
+        await NavigateAsync("Updates");
+        if (DiagnosticsPreview.Text.Length != 0 || DiagnosticsPreviewPanel.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Diagnostics preview was retained after leaving Help.");
         Height = 640; await Task.Delay(50); SaveUiSnapshot("full-window.png");
         // Live appearance preview: applies at once, is dropped when leaving unsaved, and kept when saved.
         await NavigateAsync("Appearance");

@@ -45,6 +45,15 @@ public sealed class ModelProfile
 
 public sealed class Preferences
 {
+    // A staged page edit replaces selected scalar properties and copies the reply dictionary.
+    // Shared collections stay read-only throughout the edit.
+    public Preferences StageSettingsEdit()
+    {
+        var copy = (Preferences)MemberwiseClone();
+        copy.Replies = Replies is null ? [] : new(Replies);
+        return copy;
+    }
+
     public List<ModelProfile> Profiles { get; set; } = [];
     public string SelectedId { get; set; } = "";
     public string ThemeMode { get; set; } = "Dark";

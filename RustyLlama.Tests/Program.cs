@@ -16,6 +16,42 @@ int passed = 0;
 void Check(bool condition, string name) { if (!condition) throw new Exception("FAIL: " + name); Console.WriteLine("PASS: " + name); passed++; }
 try
 {
+    var palette = FamilyPalette.Write("#aB1234");
+    using (var paletteStream = new MemoryStream(palette))
+        Check(FamilyPalette.Read(paletteStream) == "#AB1234" && Encoding.UTF8.GetString(palette) == """{"format":"family-palette","version":1,"accent":"#AB1234"}""",
+              "Family palette round trips as exact schema and uppercase accent");
+    string validPalette = Encoding.UTF8.GetString(palette);
+    bool RejectPalette(string json)
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        try { FamilyPalette.Read(stream); return false; }
+        catch (Exception ex) when (ex is InvalidDataException or JsonException) { return true; }
+    }
+    Check(RejectPalette(validPalette + new string(' ', FamilyPalette.MaxBytes)) &&
+          RejectPalette(validPalette[..^1]) && RejectPalette("[]"), "Palette rejects oversize, malformed JSON, and non-object data");
+    Check(RejectPalette(validPalette.Replace("family-palette", "other")) &&
+          RejectPalette(validPalette.Replace("\"version\":1", "\"version\":2")) &&
+          RejectPalette(validPalette.Replace("\"version\":1", "\"version\":1.0")), "Palette rejects an incompatible format or version");
+    Check(RejectPalette(validPalette.Replace("#AB1234", "AB1234")) &&
+          RejectPalette(validPalette.Replace("#AB1234", "#ABCDEF12")) &&
+          RejectPalette(validPalette.Replace("#AB1234", "#ＡB1234")), "Palette accepts only # plus six ASCII hex digits");
+    Check(RejectPalette(validPalette.Replace(",\"accent\":\"#AB1234\"", "")) &&
+          RejectPalette(validPalette.Insert(1, "\"accent\":\"#112233\",")) &&
+          RejectPalette(validPalette.Insert(1, "\"url\":\"https://example.test/palette\",")) &&
+          RejectPalette(validPalette.Insert(1, "\"mode\":\"Light\",")), "Palette rejects missing, duplicate and extra fields");
+    var originalLook = new Preferences { UiFont = "Poppins", SaveChatHistory = true };
+    var newLook = new Preferences { ThemeMode = "Light", AccentName = "Custom", CustomAccent = "#010203", ChatDensity = "compact", ChatAvatars = false };
+    Check(!AppearanceOptions.TrySave(originalLook, newLook, () => false) &&
+          (originalLook.ThemeMode, originalLook.AccentName, originalLook.CustomAccent, originalLook.UiFont, originalLook.ChatDensity, originalLook.ChatAvatars) ==
+          ("Dark", "Midnight Purple", "#D58AFF", "Poppins", "comfortable", true) && originalLook.SaveChatHistory,
+          "Failed appearance save restores last applied preferences without modifying unrelated state");
+    Check(AppearanceOptions.TrySave(originalLook, newLook, () => originalLook.CustomAccent == "#010203") &&
+          originalLook.ThemeMode == "Light" && originalLook.SaveChatHistory, "Successful appearance save commits only appearance fields");
+    originalLook.Replies = new() { ["old"] = new() };
+    var edit = originalLook.StageSettingsEdit();
+    edit.Replies!.Clear(); edit.SaveChatHistory = false;
+    Check(originalLook.Replies.Count == 1 && originalLook.SaveChatHistory, "Unsaved Settings drafts never modify saved replies or toggles");
+
     var store = new ProfileStore(root);
     var settings = store.Load();
     if (settings.Profiles.Count == 0) settings.Profiles.Add(new ModelProfile());

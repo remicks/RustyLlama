@@ -44,9 +44,8 @@ public partial class MainWindow
     private void InstallHereClick(object sender, RoutedEventArgs e) => new CopyWindow(app, CopyMode.InstallOnThisPc) { Owner = this }.ShowDialog();
     internal void ShowHotkeyProblems(List<string> problems) { if (problems.Count > 0) Status.Problem(SettingsSaveStatus, string.Join(" ", problems)); }
     internal async void OpenOverlaySettings() { Reveal(); await NavigateAsync("Settings"); OverlaySection.BringIntoView(); }
-    private void ReadOverlaySettings()
+    private void ReadOverlaySettings(Preferences p)
     {
-        var p = app.Settings;
         var corner = OverlayCornerPicker.SelectedItem as string ?? "Top right";
         if (corner != p.OverlayCorner && corner != "Custom") { p.OverlayLeft = p.OverlayTop = null; }
         p.OverlayCorner = corner;

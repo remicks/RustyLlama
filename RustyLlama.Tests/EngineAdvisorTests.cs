@@ -10,6 +10,7 @@ internal static class EngineAdvisorTests
         var gpu = new GpuCapacity("Test 16 GiB", 16L << 30); var snapshot = new HardwareSnapshot(32L << 30, 24L << 30, [gpu]);
         var small = ModelAdvisor.Assess(4L << 30, snapshot, gpu);
         var large = ModelAdvisor.Assess(30L << 30, snapshot, gpu);
+        check(large.Guidance.Contains("Advanced llama.cpp options") && !small.Guidance.Contains("Advanced llama.cpp options"), "Advisor points to the advanced options only when the GPU is tight");
         check(small.Rating.StartsWith("Within") && small.RecommendedContext == 4096 && large.Rating.StartsWith("Likely exceeds"), "Advisor distinguishes roomy and oversized models without assuming file size is total runtime memory");
         check(ModelAdvisor.Assess(4L << 30, snapshot, gpu, 16384).UpperBytes > small.UpperBytes, "Advisor increases its illustrative memory range with context size");
         var unknown = ModelAdvisor.Assess(4L << 30, new(null, null, []), null);

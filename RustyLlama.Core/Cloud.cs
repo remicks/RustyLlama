@@ -12,7 +12,7 @@ public sealed record CloudModel(CloudProvider Provider, string Id, string Label,
     public string Key => (Provider == CloudProvider.Anthropic ? "anthropic:" : "openai:") + Id;
     public string ProviderName => Provider == CloudProvider.Anthropic ? "Claude" : "OpenAI";
     public decimal? Cost(long input, long output) => InputPerMillion is { } i && OutputPerMillion is { } o ? (input * i + output * o) / 1_000_000m : null;
-    public override string ToString() => "☁ " + Label;
+    public override string ToString() => Label;
 }
 
 /// <summary>Known models. Claude IDs and prices from Anthropic's current model list; OpenAI prices from its public pricing page (Dec 2026).

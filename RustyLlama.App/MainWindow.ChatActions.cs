@@ -131,16 +131,17 @@ public partial class MainWindow
     private static string TemperatureLabel(double? t) => t switch { null => "Default (0.3)", 0.0 => "0 · most focused", 0.3 => "0.3 · balanced", 0.7 => "0.7 · more varied", _ => "1.0 · most varied" };
     private void LoadReplySettings()
     {
-        var choices = app.Settings.Profiles.Select(p => new ChatModelChoice("profile:" + p.Id, "🖥 " + p.Name)).ToList();
-        choices.AddRange(EngineProfiles.Select(p => new ChatModelChoice(p.Key, p.Label)));
+        var choices = app.Settings.Profiles.Select(p => new ChatModelChoice("profile:" + p.Id, p.Name, Icon: PcIcon)).ToList();
+        choices.AddRange(EngineProfiles.Select(p => new ChatModelChoice(p.Key, p.Label, Icon: PcIcon)));
         var keys = CloudKeys;
-        if (keys.Has(CloudProvider.Anthropic)) choices.AddRange(CloudCatalog.Claude.Select(m => new ChatModelChoice(m.Key, "☁ " + m.Label)));
-        if (keys.Has(CloudProvider.OpenAI)) { var listed = OpenAIModelsFromSettings().ToList(); choices.AddRange((listed.Count > 0 ? listed : CloudCatalog.OpenAIKnown.ToList()).Select(m => new ChatModelChoice(m.Key, "☁ " + m.Label))); }
+        if (keys.Has(CloudProvider.Anthropic)) choices.AddRange(CloudCatalog.Claude.Select(m => new ChatModelChoice(m.Key, m.Label, Icon: CloudIcon)));
+        if (keys.Has(CloudProvider.OpenAI)) { var listed = OpenAIModelsFromSettings().ToList(); choices.AddRange((listed.Count > 0 ? listed : CloudCatalog.OpenAIKnown.ToList()).Select(m => new ChatModelChoice(m.Key, m.Label, Icon: CloudIcon))); }
         ReplyLengthPicker.ItemsSource = ReplyLimits.Lengths.Select(n => n == 0 ? "Automatic" : $"{n:N0} tokens").ToArray();
         ReplyTemperaturePicker.ItemsSource = ReplyLimits.Temperatures.Select(TemperatureLabel).ToArray();
         loadingReplies = true;
         try
         {
+            ReplyModelPicker.ItemTemplate ??= (DataTemplate)FindResource("IconLabelTemplate");
             ReplyModelPicker.ItemsSource = choices;
             var current = ReplyKeyFor(app.Settings.ChatModelKey);
             ReplyModelPicker.SelectedItem = choices.FirstOrDefault(c => c.Key == current) ?? choices.FirstOrDefault();

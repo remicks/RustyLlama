@@ -8,6 +8,7 @@ public partial class MainWindow
         [("Chat", "Chat"), ("Images", "Images"), ("Projects", "Projects"), ("Memory", "Memory"), ("Models", "Your models"), ("Downloads", "Add models"),
          ("Appearance", "Appearance"), ("Settings", "Settings"), ("Updates", "Updates"), ("Performance", "Performance"), ("Logs", "Logs")];
     internal bool SidebarActive => app.Settings.SidebarEnabled;
+    private bool statusFolded; private string lastServerState = "";
 
     /// <summary>Called once the window has a handle (the appbar API needs one).</summary>
     private void InitializeSidebar()
@@ -16,6 +17,13 @@ public partial class MainWindow
         SidebarEdgePicker.ItemsSource = new[] { "Right", "Left" };
         SidebarWidthPicker.ItemsSource = SidebarOptions.Widths;
         ChatToolbar.SizeChanged += (_, _) => FitChatModelPicker();
+        Loaded += (_, _) => FitNav();
+        // A new font changes how wide the navigation labels are.
+        System.ComponentModel.DependencyPropertyDescriptor.FromProperty(FontFamilyProperty, typeof(Window)).AddValueChanged(this, (_, _) => Dispatcher.BeginInvoke(FitNav, System.Windows.Threading.DispatcherPriority.Loaded));
+        NavScroll.ScrollChanged += (_, e) => { if (e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0) FitNav(); };
+        TaskPresetPicker.SelectionChanged += (_, _) => UpdateOptionsSummary();
+        ChatProjectPicker.SelectionChanged += (_, _) => UpdateOptionsSummary();
+        ChatModelPicker.SelectionChanged += (_, _) => Dispatcher.BeginInvoke(UpdateOptionsSummary, System.Windows.Threading.DispatcherPriority.Loaded);
         // At the narrowest widths the page picker needs the wordmark's room; the window title still names the app.
         SidebarBar.SizeChanged += (_, e) => SidebarTitle.Visibility = e.NewSize.Width < 340 ? Visibility.Collapsed : Visibility.Visible;
         WebSearchToggle.IsVisibleChanged += (_, _) => Dispatcher.BeginInvoke(FitChatModelPicker, System.Windows.Threading.DispatcherPriority.Loaded);
@@ -24,6 +32,8 @@ public partial class MainWindow
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { SidebarStatus.Text = "Sidebar docking is unavailable: " + ex.Message; }
         if (app.Settings.SidebarEnabled) { ApplySidebarLayout(true); dock?.Configure(SidebarOptions.From(app.Settings)); }
         else dock?.Configure(SidebarOptions.From(app.Settings));
+        // The chat comes back in its own window if it was there when the app closed.
+        if (!app.Settings.SidebarEnabled && app.Settings.ChatDetached && !app.IsUiTest) Dispatcher.BeginInvoke(DetachChat, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
     }
     private void LoadSidebarSettings()
     {
@@ -53,6 +63,7 @@ public partial class MainWindow
     internal void SetSidebar(bool enabled)
     {
         if (enabled == app.Settings.SidebarEnabled && dock is not null) return;
+        if (enabled && ChatDetached) AttachChat(); // one docked panel at a time
         if (enabled) SaveWindowSize(); // remember the full-window size before it is replaced by the docked size
         app.Settings.SidebarEnabled = enabled; app.Save();
         ApplySidebarLayout(enabled);
@@ -62,11 +73,11 @@ public partial class MainWindow
     /// <summary>Single-pane layout: page picker instead of the left navigation, model buttons under the picker.</summary>
     private void ApplySidebarLayout(bool on)
     {
-        NavColumn.Width = new GridLength(on ? 0 : 210);
         NavPane.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        NavSplitter.Visibility = NavPane.Visibility;
+        FitNav();
         SidebarBar.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         ContentGrid.Margin = on ? new Thickness(12, 10, 12, 12) : new Thickness(26, 22, 26, 22);
-        StatusCard.Padding = new Thickness(on ? 12 : 16); StatusCard.Margin = new Thickness(0, 0, 0, on ? 10 : 18);
         Grid.SetRow(ModelButtons, on ? 1 : 0); Grid.SetColumn(ModelButtons, on ? 0 : 1);
         ModelButtons.Margin = new Thickness(0, on ? 10 : 0, 0, 0); ModelButtons.HorizontalAlignment = on ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
         ModelPicker.MinWidth = on ? 0 : 220; ModelPicker.Margin = new Thickness(0, 8, on ? 0 : 20, 5);
@@ -82,23 +93,80 @@ public partial class MainWindow
         SyncSidebarPage();
     }
     /// <summary>
-    /// Which chrome sits above the page. The model status card belongs to Chat and Your models. On Chat the user can collapse
-    /// the title, status card and second toolbar row; the status card still shows while the chat isn't open, so Start stays in reach.
+    /// Which chrome sits above the page. The model status card belongs to Chat and Your models. On Chat there is no page
+    /// title (the navigation already says where you are), the status card folds to one line while a model runs, and the
+    /// options fold away (by default) so the conversation gets the room.
     /// </summary>
     private void ApplyChatLayout()
     {
-        var compact = app.Settings.ChatControlsCollapsed && currentPage == "Chat";
-        var chatOpen = ChatPlaceholder.Visibility != Visibility.Visible;
-        PageHeader.Visibility = SidebarActive || compact ? Visibility.Collapsed : Visibility.Visible;
-        StatusCard.Visibility = currentPage is "Chat" or "Models" && !(compact && chatOpen) ? Visibility.Visible : Visibility.Collapsed;
-        ChatToolbarExtras.Visibility = app.Settings.ChatControlsCollapsed ? Visibility.Collapsed : Visibility.Visible;
-        var tip = app.Settings.ChatControlsCollapsed ? "Show model status and tools" : "Hide model status and tools for more chat room";
-        ChatControlsGlyph.Text = app.Settings.ChatControlsCollapsed ? "\uE70D" : "\uE70E";
-        ChatControlsToggle.ToolTip = tip; System.Windows.Automation.AutomationProperties.SetName(ChatControlsToggle, tip);
+        var chat = currentPage == "Chat";
+        PageHeader.Visibility = SidebarActive || chat ? Visibility.Collapsed : Visibility.Visible;
+        StatusCard.Visibility = currentPage is "Chat" or "Models" ? Visibility.Visible : Visibility.Collapsed;
+        var folded = chat && statusFolded;
+        StatusDetails.Visibility = folded ? Visibility.Collapsed : Visibility.Visible;
+        if (StatusText.Parent is FrameworkElement statusColumn) statusColumn.VerticalAlignment = folded ? VerticalAlignment.Center : VerticalAlignment.Top;
+        StatusToggle.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
+        StatusCard.Padding = folded ? new Thickness(14, 8, 10, 8) : new Thickness(SidebarActive ? 12 : 16);
+        StatusCard.Margin = new Thickness(0, 0, 0, folded || SidebarActive ? 10 : 18);
+        SetChevron(StatusToggle, StatusGlyph, !folded, "model status details");
+        ChatDetachedNotice.Visibility = ChatDetached && chat ? Visibility.Visible : Visibility.Collapsed;
+        DetachChatText.Text = ChatDetached ? "Back to main window" : "Pop out"; DetachChatGlyph.Text = ChatDetached ? "\uE73F" : "\uE8A7";
+        var open = app.Settings.ChatOptionsExpanded;
+        OptionsBody.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        SetChevron(OptionsToggle, OptionsGlyph, open, "chat options");
+        UpdateOptionsSummary();
     }
-    private void ChatControlsToggleClick(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// The navigation is as wide as its longest line in the current font (so nothing is ever cut off) or wider if the user
+    /// dragged it wider. Double-clicking the edge goes back to the narrowest width that fits.
+    /// </summary>
+    private void FitNav()
     {
-        app.Settings.ChatControlsCollapsed = !app.Settings.ChatControlsCollapsed; app.Save();
+        if (SidebarActive) { NavColumn.MinWidth = 0; NavColumn.Width = new GridLength(0); return; }
+        NavPane.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var fit = Math.Ceiling(NavPane.DesiredSize.Width) + (NavScroll.ComputedVerticalScrollBarVisibility == Visibility.Visible ? 12 : 0);
+        fit = Math.Clamp(fit, 180, NavColumn.MaxWidth);
+        NavColumn.MinWidth = fit;
+        NavColumn.Width = new GridLength(Math.Clamp(app.Settings.NavWidth, fit, NavColumn.MaxWidth));
+    }
+    private void NavSplitterDragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+    {
+        app.Settings.NavWidth = Math.Round(NavColumn.ActualWidth); app.Save();
+    }
+    private void NavSplitterDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        app.Settings.NavWidth = 0; app.Save(); FitNav();
+    }
+    /// <summary>Up chevron while open (press to fold), down chevron while folded; the name says what pressing does.</summary>
+    private static void SetChevron(Button button, TextBlock glyph, bool open, string what)
+    {
+        glyph.Text = open ? "\uE70E" : "\uE70D";
+        var name = (open ? "Hide " : "Show ") + what;
+        button.ToolTip = name; System.Windows.Automation.AutomationProperties.SetName(button, name);
+    }
+    /// <summary>While the options are folded, their header says what is chosen.</summary>
+    private void UpdateOptionsSummary()
+    {
+        var parts = new List<string> { ChatModelLabel };
+        if (TaskPresetPicker.SelectedItem is { } task) parts.Add(task.ToString() ?? "");
+        if (ChatProjectPicker.SelectedItem is { } project && project.ToString() is { Length: > 0 } name && name != "None") parts.Add("Project: " + name);
+        if (WebSearchToggle.IsVisible && WebSearchToggle.IsChecked == true) parts.Add("Web search on");
+        OptionsSummary.Text = app.Settings.ChatOptionsExpanded ? "" : string.Join(" · ", parts.Where(p => p.Length > 0));
+    }
+    private void StatusToggleClick(object sender, RoutedEventArgs e) { statusFolded = !statusFolded; ApplyChatLayout(); }
+    private void OptionsToggleClick(object sender, RoutedEventArgs e)
+    {
+        app.Settings.ChatOptionsExpanded = !app.Settings.ChatOptionsExpanded; app.Save();
+        ApplyChatLayout();
+    }
+    /// <summary>The status card folds when a model becomes ready and opens again when it stops, so Start is always in reach.</summary>
+    private void FollowServerState()
+    {
+        var state = app.Server.State;
+        if (state == lastServerState) return;
+        if (state == "Ready") statusFolded = true;
+        else if (state is "Stopped" or "Failed") statusFolded = false;
+        lastServerState = state;
         ApplyChatLayout();
     }
     /// <summary>The chat model picker keeps its full width in the window; in the sidebar it takes what the toolbar row has left.</summary>
@@ -141,7 +209,7 @@ public partial class MainWindow
         var content = element ?? (FrameworkElement)Content;
         var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap((int)content.ActualWidth, (int)content.ActualHeight, 96, 96, PixelFormats.Pbgra32);
         var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen()) { dc.DrawRectangle(Background, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight)); dc.DrawRectangle(new VisualBrush(content) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, content.ActualWidth, content.ActualHeight) }, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight)); }
+        using (var dc = visual.RenderOpen()) { dc.DrawRectangle(Background, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight)); dc.DrawRectangle(new VisualBrush(content) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(VisualTreeHelper.GetOffset(content).X, VisualTreeHelper.GetOffset(content).Y, content.ActualWidth, content.ActualHeight) }, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight)); }
         bitmap.Render(visual);
         var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder(); encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
         using var file = File.Create(Path.Combine(folder, name)); encoder.Save(file);

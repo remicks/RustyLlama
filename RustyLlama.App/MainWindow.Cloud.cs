@@ -4,34 +4,37 @@ namespace RustyLlama;
 
 public partial class MainWindow
 {
-    private sealed record ChatModelChoice(string Key, string Label, bool IsHeader = false) { public override string ToString() => Label; }
+    /// <summary>An entry in a model list. <paramref name="Icon"/> is a Segoe Fluent Icons glyph: a PC for models on this PC, a cloud for cloud models.</summary>
+    private sealed record ChatModelChoice(string Key, string Label, bool IsHeader = false, string Icon = "") { public override string ToString() => Label; }
+    private const string PcIcon = "\uE7F4", CloudIcon = "\uE753";
     private const string AddCloudKey = "add-cloud";
     private bool loadingChatModels;
     /// <summary>The local model chat would use: the running one while it runs, otherwise the one selected in the status card.</summary>
     internal string? LocalModelName => (app.Server.State is "Ready" or "Starting" ? app.Server.ActiveProfile : null)?.Name ?? Selected?.Name;
-    /// <summary>Grouped list: "On this PC" (the local model), then a ☁ section per connected provider, then "Connect a cloud model…".</summary>
+    /// <summary>Grouped list: "On this PC" (the local model), then a cloud section per connected provider, then "Connect a cloud model…".</summary>
     internal void RefreshChatModels()
     {
         loadingChatModels = true;
         try
         {
-            var choices = new List<ChatModelChoice> { new("", "ON THIS PC", true), new("local", "🖥 " + (LocalModelName ?? "No local model yet")) };
-            choices.AddRange(EngineProfiles.Select(p => new ChatModelChoice(p.Key, p.Label)));
+            var choices = new List<ChatModelChoice> { new("", "ON THIS PC", true), new("local", LocalModelName ?? "No local model yet", Icon: PcIcon) };
+            choices.AddRange(EngineProfiles.Select(p => new ChatModelChoice(p.Key, p.Label, Icon: PcIcon)));
             var keys = CloudKeys;
             if (keys.Has(CloudProvider.Anthropic))
             {
-                choices.Add(new("", "☁ CLOUD · CLAUDE (sent to Anthropic)", true));
-                choices.AddRange(CloudCatalog.Claude.Select(m => new ChatModelChoice(m.Key, m.ToString())));
+                choices.Add(new("", "CLOUD · CLAUDE (sent to Anthropic)", true));
+                choices.AddRange(CloudCatalog.Claude.Select(m => new ChatModelChoice(m.Key, m.Label, Icon: CloudIcon)));
             }
             if (keys.Has(CloudProvider.OpenAI))
             {
-                choices.Add(new("", "☁ CLOUD · OPENAI (sent to OpenAI)", true));
+                choices.Add(new("", "CLOUD · OPENAI (sent to OpenAI)", true));
                 var listed = OpenAIModelsFromSettings().ToList();
-                choices.AddRange((listed.Count > 0 ? listed : CloudCatalog.OpenAIKnown.ToList()).Select(m => new ChatModelChoice(m.Key, m.ToString())));
+                choices.AddRange((listed.Count > 0 ? listed : CloudCatalog.OpenAIKnown.ToList()).Select(m => new ChatModelChoice(m.Key, m.Label, Icon: CloudIcon)));
             }
-            if (!keys.Has(CloudProvider.Anthropic) && !keys.Has(CloudProvider.OpenAI)) choices.Add(new("", "☁ CLOUD", true));
+            if (!keys.Has(CloudProvider.Anthropic) && !keys.Has(CloudProvider.OpenAI)) choices.Add(new("", "CLOUD", true));
             choices.Add(new(AddCloudKey, "＋ Connect a cloud model…"));
             ChatModelPicker.ItemContainerStyle ??= HeaderAwareItemStyle();
+            ChatModelPicker.ItemTemplate ??= (DataTemplate)FindResource("IconLabelTemplate");
             ChatModelPicker.ItemsSource = choices;
             ChatModelPicker.SelectedItem = choices.FirstOrDefault(c => !c.IsHeader && c.Key.Equals(app.Settings.ChatModelKey, StringComparison.OrdinalIgnoreCase)) ?? choices[1];
         }
@@ -56,7 +59,7 @@ public partial class MainWindow
     {
         var cloud = SelectedCloudModel;
         ChatPrivacyText.Text = ExternalSelected ? "Local service · " + (SelectedExternalModel?.Endpoint ?? "connection unavailable") + ". Its privacy settings apply." : cloud is null ? "🔒 Stays on this PC · " + (LocalModelName ?? "no local model yet")
-            : "☁ Cloud model · sent to " + (cloud.Provider == CloudProvider.Anthropic ? "Anthropic" : "OpenAI") + " with your API key";
+            : "Cloud model · sent to " + (cloud.Provider == CloudProvider.Anthropic ? "Anthropic" : "OpenAI") + " with your API key";
         ChatPrivacyText.SetResourceReference(TextBlock.ForegroundProperty, cloud is null ? "MutedBrush" : "AccentTextBrush");
         UpdateChatTargetBadge();
     }
@@ -65,7 +68,7 @@ public partial class MainWindow
     {
         var cloud = SelectedCloudModel;
         CloudChatBadge.Visibility = cloud is null && !ExternalSelected ? Visibility.Collapsed : Visibility.Visible;
-        if (cloud is not null) CloudChatText.Text = "☁ Chatting with " + cloud.Label + " · cloud (" + (cloud.Provider == CloudProvider.Anthropic ? "Anthropic" : "OpenAI") + "). Start, Restart and Stop below are for your local model.";
+        if (cloud is not null) CloudChatText.Text = "Chatting with " + cloud.Label + " · cloud (" + (cloud.Provider == CloudProvider.Anthropic ? "Anthropic" : "OpenAI") + "). Start, Restart and Stop below are for your local model.";
         if (ExternalSelected) CloudChatText.Text = "Chat uses " + ChatModelLabel + ". Start/Stop control only the managed model; external services remain under your control.";
         StatusText.Text = (cloud is null ? "" : "Local model: ") + app.Server.State + " · " + app.Server.Compute;
     }
@@ -105,7 +108,7 @@ public partial class MainWindow
     {
         ExternalTokens = new("Idle"); app.ExternalTokensChanged();
         UpdateModelPrompt(); await SendChatViewAsync(); await NotifyChatStateAsync();
-        if (IsVisible && currentPage == "Chat" && ChatAvailable) await EnsureChatAsync();
+        if (ChatOnScreen && ChatAvailable) await EnsureChatAsync();
         if (pendingAttachments.Count > 0) await AddAttachmentsAsync([]);
     }
 
@@ -139,11 +142,12 @@ public partial class MainWindow
             HistoryList.ItemsSource = found;
             HistoryList.SelectedItem = found.FirstOrDefault(c => c.Id == conversation?.Id);
         }
-        finally { loadingHistory = false; }
+        finally { loadingHistory = false; UpdateHistoryButtons(); }
     }
     private void HistorySearchChanged(object sender, TextChangedEventArgs e) => _ = RefreshHistoryListAsync(250);
     private async void HistorySelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        UpdateHistoryButtons();
         if (loadingHistory || HistoryList.SelectedItem is not ConversationSummary picked || picked.Id == conversation?.Id) return;
         if (chatBusy) { RefreshHistoryList(); return; }
         await OpenConversationAsync(picked.Id);

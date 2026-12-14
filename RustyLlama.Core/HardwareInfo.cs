@@ -79,6 +79,10 @@ public static class ModelAdvisor
         var contextBudget = capacity ?? hardware.AvailableRamBytes;
         int start = contextBudget is > 0 ? new[] { 4096, 2048, 1024 }.FirstOrDefault(c => High(c) <= contextBudget.Value * 0.8, 1024) : 4096;
         string ram = hardware.AvailableRamBytes is long free ? (High(start) <= free * 0.8 ? "Available system RAM is within this estimate for CPU use; speed may be much lower." : "Available system RAM is also tight; close other applications or choose a smaller model.") : "Available system RAM could not be read.";
-        return new(rating, Low(context), High(context), start, "Heuristic for a single text model, not a measured requirement. Actual use can fall outside this range. Dedicated VRAM is total capacity, not free VRAM; games and other models may already occupy it. No multi-GPU pooling or shared-memory assumption. " + ram + " Prefer a smaller model or Q4 quantization when capacity is tight. Architecture, chat template, GPU backend and license must still be checked with the explicit setup test. Nothing is applied automatically.");
+        // When the GPU is tight, point at the profile options that trade speed or precision for memory.
+        string tuning = capacity is > 0 && High(context) > capacity.Value * 0.8
+            ? " To fit more on this GPU, open the profile's Advanced llama.cpp options: Automatic fit puts only the layers that fit on the GPU (the rest run slower on the CPU), an 8-bit KV cache roughly halves the context's memory, and for Mixture-of-Experts models \"MoE layers on the CPU\" moves expert weights to system RAM."
+            : "";
+        return new(rating, Low(context), High(context), start, "Heuristic for a single text model, not a measured requirement. Actual use can fall outside this range. Dedicated VRAM is total capacity, not free VRAM; games and other models may already occupy it. No multi-GPU pooling or shared-memory assumption. " + ram + " Prefer a smaller model or Q4 quantization when capacity is tight. Architecture, chat template, GPU backend and license must still be checked with the explicit setup test. Nothing is applied automatically." + tuning);
     }
 }

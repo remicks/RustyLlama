@@ -26,12 +26,12 @@ public partial class MainWindow : Window
     {
         this.app = app;
         InitializeComponent();
-        TaskPresetPicker.ItemsSource = TaskPresets.All;
-        TaskPresetPicker.SelectedItem = TaskPresets.Find(app.Settings.TaskPreset);
+        RefreshTaskPresets();
         ModelPicker.ItemsSource = app.Settings.Profiles;
         ModelPicker.SelectedItem = app.Settings.Profiles.FirstOrDefault(p => p.Id == app.Settings.SelectedId) ?? app.Settings.Profiles.FirstOrDefault();
         RuntimePicker.ItemsSource = new[] { "llama.cpp", "llamafile" };
         AccelerationPicker.ItemsSource = new[] { "Vulkan", "Auto", "CPU" };
+        InitializeAdvancedEditor();
         ModePicker.ItemsSource = ThemeCatalog.Modes;
         ThemePicker.ItemsSource = ThemeCatalog.Presets.Select(p => p.Name).Append("Custom").ToArray();
         FontPicker.ItemsSource = FontCatalog.Names;
@@ -79,7 +79,7 @@ public partial class MainWindow : Window
             if (app.Settings.CloseToTray) HideToTray();
             else _ = app.ExitAsync();
         }
-        else { DisposeSidebar(); SystemEvents.UserPreferenceChanged -= WindowsPreferenceChanged; app.Server.Changed -= ServerChanged; app.Server.TelemetryChanged -= TokensChanged; app.Server.Performance.Changed -= PerformanceChanged; }
+        else { CloseChatWindow(); DisposeSidebar(); SystemEvents.UserPreferenceChanged -= WindowsPreferenceChanged; app.Server.Changed -= ServerChanged; app.Server.TelemetryChanged -= TokensChanged; app.Server.Performance.Changed -= PerformanceChanged; }
     }
     internal void ReleaseChat(bool cancelRequest = true)
     {
@@ -88,7 +88,7 @@ public partial class MainWindow : Window
         WebHost.Children.Clear(); old?.Dispose();
         ChatPlaceholder.Visibility = Visibility.Visible; ApplyChatLayout();
     }
-    private void ServerChanged() => Dispatcher.BeginInvoke(() => { UpdateState(); if (!CloudSelected) RefreshChatModels(); if (IsVisible && currentPage == "Chat" && ChatAvailable) _ = EnsureChatAsync(); });
+    private void ServerChanged() => Dispatcher.BeginInvoke(() => { UpdateState(); if (!CloudSelected) RefreshChatModels(); if (ChatOnScreen && ChatAvailable) _ = EnsureChatAsync(); });
     private void UpdateState()
     {
         UpdateTokens();
@@ -104,6 +104,8 @@ public partial class MainWindow : Window
         // A local model stopping cancels a local reply; cloud chats carry on.
         if (web is not null) { if ((!CloudSelected && !ExternalSelected && !app.Server.IsReady && !wakingLocal) || ExternalSelected && app.Server.GamingMode) generation?.Cancel(); _ = NotifyChatStateAsync(); }
         UpdateModelPrompt();
+        FollowServerState();
+        chatWindow?.UpdateStatus(StatusText.Text, StartButton.IsEnabled, StopButton.IsEnabled);
     }
     /// <summary>When no model (or no runtime) is installed, the chat area says so and offers the ways to get one.</summary>
     private void UpdateModelPrompt()
@@ -140,7 +142,7 @@ public partial class MainWindow : Window
         if (currentPage == "Appearance" && page != "Appearance") await LeavingAppearanceAsync();
         currentPage = page;
         ApplyChatLayout();
-        ChatPage.Visibility = page == "Chat" ? Visibility.Visible : Visibility.Collapsed;
+        if (!ChatDetached) ChatPage.Visibility = page == "Chat" ? Visibility.Visible : Visibility.Collapsed;
         ModelsPage.Visibility = page == "Models" ? Visibility.Visible : Visibility.Collapsed;
         AppearancePage.Visibility = page == "Appearance" ? Visibility.Visible : Visibility.Collapsed;
         LogsPage.Visibility = page == "Logs" ? Visibility.Visible : Visibility.Collapsed;
@@ -184,7 +186,7 @@ public partial class MainWindow : Window
             idleUnloadedId = null;
             await app.Server.StartAsync(Selected);
             UpdateState();
-            if (IsVisible && currentPage == "Chat") await EnsureChatAsync();
+            if (ChatOnScreen) await EnsureChatAsync();
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (IsVisible) Dialogs.Problem(this, ex.Message, "Model startup"); else app.Server.Log(ex.Message); }
@@ -214,6 +216,7 @@ public partial class MainWindow : Window
         ProfileName.Text = p.Name; ExePath.Text = p.Executable; ModelPath.Text = p.Model;
         RuntimePicker.SelectedItem = p.Runtime; AccelerationPicker.SelectedItem = p.Acceleration;
         DeviceName.Text = p.Device; ContextSize.Text = p.Context.ToString(); PortNumber.Text = p.Port.ToString(); OverlaySwitch.IsChecked = p.ExcludeOverlays;
+        LoadAdvanced(p);
     }
     private void NewProfileClick(object sender, RoutedEventArgs e)
     {
@@ -233,6 +236,7 @@ public partial class MainWindow : Window
         {
             if (!int.TryParse(ContextSize.Text, out var context) || !int.TryParse(PortNumber.Text, out var port)) throw new ArgumentException("Context and port must be whole numbers.");
             var p = new ModelProfile { Id = selected.Id, Name = ProfileName.Text.Trim(), Executable = ExePath.Text.Trim(), Model = ModelPath.Text.Trim(), Runtime = RuntimePicker.SelectedItem as string ?? "", Acceleration = AccelerationPicker.SelectedItem as string ?? "", Device = DeviceName.Text.Trim(), Context = context, Port = port, ExcludeOverlays = OverlaySwitch.IsChecked == true };
+            ReadAdvanced(p);
             p.Validate();
             app.Settings.Profiles[app.Settings.Profiles.IndexOf(selected)] = p; RefreshModels(p.Id);
             ProfileStatus.Text = "Profile saved. Changes apply the next time you start this model.";
@@ -255,7 +259,7 @@ public partial class MainWindow : Window
 
     private async Task EnsureChatAsync()
     {
-        if (web is not null || !ChatAvailable || !IsVisible) return;
+        if (web is not null || !ChatAvailable || !ChatHostVisible) return;
         var view = new WebView2(); web = view; WebHost.Children.Add(view);
         try
         {

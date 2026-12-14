@@ -169,6 +169,14 @@ public partial class MainWindow
     {
         if (chatBusy) return;
         if (app.ChatBar?.Busy == true) { await ScriptAsync("showNotice", "Finish the quick chat request first."); await ScriptAsync("setBusy", false); return; }
+        // "/code …" switches the task preset and sends the rest; "/code" alone only switches.
+        if (!regenerate && TaskPresets.ParseShortcut(text, TaskPresets.For(app.Settings)) is { Preset: { } chosen } shortcut)
+        {
+            TaskPresetPicker.SelectedItem = TaskPresetPicker.Items.OfType<TaskPreset>().FirstOrDefault(p => p.Id == chosen.Id);
+            if (draftText.Trim() == text) draftText = shortcut.Text;
+            text = shortcut.Text;
+            if (text.Length == 0 && pendingAttachments.Count == 0) { await ScriptAsync("setDraft", ""); await ScriptAsync("showNotice", "Task: " + chosen.Label + "."); await ScriptAsync("setBusy", false); return; }
+        }
         if (CanWakeLocal)
         {
             chatBusy = true;
@@ -213,7 +221,7 @@ public partial class MainWindow
             partialResponse = value;
             // Long replies update a little less often (60 ms, growing to 400 ms); the page redraws only their unfinished end.
             // The final text is always restored when the reply ends.
-            if (!IsVisible || shown.ElapsedMilliseconds - shownAt < Math.Min(400, 60 + value.Length / 100) && shownAt > 0) return;
+            if (!ChatHostVisible || shown.ElapsedMilliseconds - shownAt < Math.Min(400, 60 + value.Length / 100) && shownAt > 0) return;
             shownAt = Math.Max(1, shown.ElapsedMilliseconds);
             _ = ScriptAsync("updateAssistant", value); _ = ScriptAsync("setActivity", DescribeActivity(started, backend));
         });

@@ -9,7 +9,7 @@ public partial class MainWindow
         var project = Projects.Get(conversation?.ProjectId ?? activeProjectId);
         var files = project is null ? [] : Projects.ReadFileDetails(project, cloud ? 400000 : 6000);
         var memory = app.Settings.MemoryEnabled ? Memory.Load() : [];
-        var preset = TaskPresets.Find(app.Settings.TaskPreset);
+        var preset = TaskPresets.Find(app.Settings.TaskPreset, app.Settings);
         var system = SystemPrompt.Build(project, files.Where(f => f.ExcludedReason is null).Select(f => (f.Name, f.Text)).ToArray(), memory) + "\n\nTask preference: " + preset.Instructions;
         return new(system, project?.Name, project?.Instructions ?? "", files, memory, app.Settings.MemoryEnabled, preset);
     }

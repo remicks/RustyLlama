@@ -19,5 +19,25 @@ internal static class ModelWorkflowTests
         ModelStorage.DeleteUnreferenced(root, entries.Single(e => e.Path == copy), []);
         check(!File.Exists(copy) && File.Exists(first), "Explicit unreferenced model removal preserves other models");
         check(TaskPresets.Find("missing").Id == "balanced" && TaskPresets.Find("coding").Instructions.Contains("secure") && TaskPresets.All.Count == 3, "Task presets have a safe fallback and clear coding instructions");
+        // Custom presets and /shortcuts.
+        var prefs = new Preferences();
+        var mine = new CustomPreset { Name = "Release notes", Shortcut = "notes", Instructions = "Write short, plain release notes." };
+        check(TaskPresets.Problem(mine, []) is null && TaskPresets.Problem(new CustomPreset { Name = "Coding", Instructions = "x" }, []) is not null &&
+              TaskPresets.Problem(new CustomPreset { Name = "A", Shortcut = "code", Instructions = "x" }, []) is not null && TaskPresets.Problem(new CustomPreset { Name = "A", Shortcut = "two words", Instructions = "x" }, []) is not null &&
+              TaskPresets.Problem(new CustomPreset { Name = "A", Instructions = "" }, []) is not null && TaskPresets.Problem(new CustomPreset { Name = "B", Shortcut = "NOTES", Instructions = "x" }, [mine]) is not null,
+              "Custom presets need a unique name, instructions and a simple unique shortcut");
+        prefs.CustomPresets.Add(mine); prefs.CustomPresets.Add(new CustomPreset { Name = "", Instructions = "broken" });
+        var all = TaskPresets.For(prefs);
+        check(all.Count == 4 && all[3].Custom && all[3].Shortcut == "notes" && TaskPresets.Find(all[3].Id, prefs).Instructions.StartsWith("Write short") && TaskPresets.Find("custom:gone", prefs).Id == "balanced",
+              "Custom presets follow the built-in ones; invalid or missing ones fall back to Balanced chat");
+        check(TaskPresets.ParseShortcut("/code fix this", all) is { Preset.Id: "coding", Text: "fix this" } && TaskPresets.ParseShortcut("/NOTES", all) is { Preset.Custom: true, Text: "" } &&
+              TaskPresets.ParseShortcut("/etc/hosts is broken", all) is { Preset: null, Text: "/etc/hosts is broken" } && TaskPresets.ParseShortcut("/nothing here", all).Preset is null &&
+              TaskPresets.ParseShortcut("use /code later", all).Preset is null && TaskPresets.ParseShortcut("/code\nline two", all) is { Preset.Id: "coding", Text: "line two" },
+              "/shortcuts at the start of a message pick a preset; paths and unknown words are sent unchanged");
+        var quick = QuickActions.Build("translate", "  Bonjour  ", "English");
+        var big = QuickActions.Build("summarize", new string('a', 9000), "English");
+        bool unknownAction = false; try { QuickActions.Build("delete", "x", "English"); } catch (ArgumentException) { unknownAction = true; }
+        check(quick.StartsWith("Translate this into English.") && quick.EndsWith("\"\"\"\nBonjour\n\"\"\"") && big.Length < 7300 && big.Contains("first 7,000 characters") && unknownAction,
+              "Clipboard quick actions quote the text, cap its length and only allow known actions");
     }
 }

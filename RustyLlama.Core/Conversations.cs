@@ -33,6 +33,8 @@ public sealed class Conversation
     public string ModelKey { get; set; } = "local";
     /// <summary>Framework for projects (step 2): the project whose instructions and files apply.</summary>
     public string? ProjectId { get; set; }
+    /// <summary>Pinned chats stay at the top of the saved-chats list.</summary>
+    public bool Pinned { get; set; }
     public List<StoredMessage> Messages { get; set; } = [];
     public static string TitleFrom(string text)
     {
@@ -40,9 +42,11 @@ public sealed class Conversation
         return line.Length == 0 ? "New chat" : line.Length <= 60 ? line : line[..57].TrimEnd() + "…";
     }
 }
-public sealed record ConversationSummary(string Id, string Title, DateTime Updated, int Messages, string ModelKey)
+public sealed record ConversationSummary(string Id, string Title, DateTime Updated, int Messages, string ModelKey, bool Pinned = false)
 {
     public override string ToString() => Title;
+    /// <summary>Pinned first, then newest first.</summary>
+    internal static IReadOnlyList<ConversationSummary> Order(IEnumerable<ConversationSummary> list) => list.OrderByDescending(c => c.Pinned).ThenByDescending(c => c.Updated).ToList();
 }
 
 /// <summary>Saved chats as one JSON file each, with attached files in a folder beside it. Everything stays on this PC (or in the portable folder).
@@ -58,7 +62,7 @@ public sealed class ConversationStore(string folder)
     private sealed record ChatIndex(DateTime Written, long Length, ConversationSummary? Summary, string Text);
     private static readonly ConcurrentDictionary<string, ChatIndex> index = new(StringComparer.OrdinalIgnoreCase);
     private static ChatIndex Describe(FileInfo file, Conversation c) =>
-        new(file.LastWriteTimeUtc, file.Length, new(c.Id, c.Title, c.Updated, c.Messages.Count, c.ModelKey), string.Join('\0', c.Messages.Select(m => m.Content)));
+        new(file.LastWriteTimeUtc, file.Length, new(c.Id, c.Title, c.Updated, c.Messages.Count, c.ModelKey, c.Pinned), string.Join('\0', c.Messages.Select(m => m.Content)));
     private static ChatIndex? ReadIndexed(string path)
     {
         var file = new FileInfo(path);
@@ -85,16 +89,17 @@ public sealed class ConversationStore(string folder)
         foreach (var stale in index.Keys.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && !seen.Contains(k)).ToList()) index.TryRemove(stale, out _);
         return list;
     }
-    public IReadOnlyList<ConversationSummary> List() => ReadAll().Select(e => e.Summary!).OrderByDescending(c => c.Updated).ToList();
+    public IReadOnlyList<ConversationSummary> List() => ConversationSummary.Order(ReadAll().Select(e => e.Summary!));
     public Conversation? Load(string id)
     {
         try { return File.Exists(FileFor(id)) ? JsonSerializer.Deserialize<Conversation>(File.ReadAllText(FileFor(id)), ProfileStore.Json) : null; }
         catch (Exception ex) when (ex is JsonException or IOException) { return null; }
     }
-    public void Save(Conversation conversation)
+    /// <param name="touch">False for changes that aren't new messages (rename, pin), so the chat keeps its place by date.</param>
+    public void Save(Conversation conversation, bool touch = true)
     {
         Directory.CreateDirectory(Folder);
-        conversation.Updated = DateTime.Now;
+        if (touch) conversation.Updated = DateTime.Now;
         var path = FileFor(conversation.Id);
         ProfileStore.WriteAtomic(path, JsonSerializer.Serialize(conversation, ProfileStore.Json));
         try { index[path] = Describe(new FileInfo(path), conversation); } catch (IOException) { index.TryRemove(path, out _); }
@@ -105,13 +110,27 @@ public sealed class ConversationStore(string folder)
         if (File.Exists(FileFor(id))) File.Delete(FileFor(id));
         if (Directory.Exists(FilesFor(id))) Directory.Delete(FilesFor(id), true);
     }
+    /// <summary>Renames a saved chat; a blank name is ignored. Returns the saved title, or null if the chat is gone.</summary>
+    public string? Rename(string id, string title)
+    {
+        if (Load(id) is not { } c) return null;
+        var name = Regex.Replace(title.Trim(), @"\s+", " ");
+        if (name.Length == 0) return c.Title;
+        c.Title = name.Length <= 120 ? name : name[..119].TrimEnd() + "…";
+        Save(c, touch: false); return c.Title;
+    }
+    public bool SetPinned(string id, bool pinned)
+    {
+        if (Load(id) is not { } c) return false;
+        c.Pinned = pinned; Save(c, touch: false); return true;
+    }
     public int DeleteAll() { var all = List(); foreach (var c in all) Delete(c.Id); return all.Count; }
     /// <summary>Conversations whose title or text contains <paramref name="text"/>.</summary>
     public IReadOnlyList<ConversationSummary> Search(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return List();
-        return ReadAll().Where(e => e.Summary!.Title.Contains(text, StringComparison.OrdinalIgnoreCase) || e.Text.Contains(text, StringComparison.OrdinalIgnoreCase))
-            .Select(e => e.Summary!).OrderByDescending(c => c.Updated).ToList();
+        return ConversationSummary.Order(ReadAll().Where(e => e.Summary!.Title.Contains(text, StringComparison.OrdinalIgnoreCase) || e.Text.Contains(text, StringComparison.OrdinalIgnoreCase))
+            .Select(e => e.Summary!));
     }
     public StoredAttachment SaveAttachment(string conversationId, ChatAttachment file)
     {
@@ -127,4 +146,38 @@ public sealed class ConversationStore(string folder)
         if (!path.StartsWith(Path.GetFullPath(FilesFor(conversationId)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) return null;
         return new ChatAttachment(stored.Name, stored.MediaType, File.ReadAllBytes(path));
     }
+}
+
+/// <summary>Saved chats as files you can keep or share: Markdown for reading, JSON for tools. Attached files are listed by
+/// name and size only; their contents stay on this PC.</summary>
+public static class ChatExport
+{
+    public static string ToMarkdown(Conversation c)
+    {
+        var md = new System.Text.StringBuilder();
+        void Line(string text = "") => md.Append(text).Append('\n');
+        Line("# " + c.Title); Line();
+        Line($"_Exported from RustyLlama on {c.Updated:yyyy-MM-dd HH:mm}_"); Line();
+        foreach (var m in c.Messages)
+        {
+            Line("---"); Line();
+            Line($"**{(m.Role == "user" ? "You" : m.Model ?? "Assistant")}** · {m.Time:yyyy-MM-dd HH:mm}"); Line();
+            if (m.Attachments.Count > 0) { Line("Attached: " + string.Join(", ", m.Attachments.Select(a => $"{a.Name} ({Size(a.Size)})"))); Line(); }
+            Line(m.Content.Trim()); Line();
+        }
+        return md.ToString();
+    }
+    public static string ToJson(Conversation c) => JsonSerializer.Serialize(new
+    {
+        format = "rustyllama-chat", version = 1, c.Title, c.Created, c.Updated, Model = c.ModelKey,
+        Messages = c.Messages.Select(m => new { m.Role, m.Time, m.Model, m.Content, Attachments = m.Attachments.Select(a => new { a.Name, a.MediaType, a.Size }) }),
+    }, new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+    /// <summary>A file name made from the chat title, safe on Windows.</summary>
+    public static string FileName(Conversation c, string extension)
+    {
+        var name = new string(c.Title.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) || char.IsControl(ch) ? '-' : ch).ToArray()).Trim(' ', '.', '-');
+        if (name.Length > 60) name = name[..60].Trim();
+        return (name.Length == 0 ? "chat" : name) + "." + extension;
+    }
+    private static string Size(long bytes) => bytes < 1024 ? $"{bytes} B" : bytes < 1024 * 1024 ? $"{bytes / 1024.0:0} KB" : $"{bytes / 1048576.0:0.0} MB";
 }

@@ -15,6 +15,16 @@ public sealed class ModelProfile
     public int Context { get; set; } = 4096;
     public int Port { get; set; } = 8088;
     public bool ExcludeOverlays { get; set; } = true;
+    // Advanced llama.cpp options (see LlamaOptions). Defaults add no arguments.
+    /// <summary>"all" (every layer, the long-standing default), "auto" (llama.cpp fits layers to free VRAM) or a layer count.</summary>
+    public string GpuLayers { get; set; } = "all";
+    public string FlashAttention { get; set; } = "auto";
+    public string KvCacheType { get; set; } = "f16";
+    /// <summary>0 = llama.cpp's automatic choice.</summary>
+    public int Threads { get; set; }
+    /// <summary>Mixture-of-Experts models: keep the expert weights of this many layers in system RAM. 0 = none.</summary>
+    public int CpuMoeLayers { get; set; }
+    public string ExtraArguments { get; set; } = "";
     public override string ToString() => Name;
     public void Validate()
     {
@@ -29,6 +39,7 @@ public sealed class ModelProfile
         if (Port < 1024 || Port > 65535) throw new ArgumentException("Port must be between 1024 and 65535.");
         if (!System.Text.RegularExpressions.Regex.IsMatch(Device, @"^(Vulkan|CUDA|ROCm|HIP)\d+$") && Device != "")
             throw new ArgumentException("Device must be a name such as Vulkan0, or blank for automatic selection.");
+        LlamaOptions.Validate(this);
     }
 }
 
@@ -58,8 +69,15 @@ public sealed class Preferences
     public bool ChatAvatars { get; set; } = true;
     public string ChatDensity { get; set; } = "comfortable";
     public bool SidebarEnabled { get; set; }
-    /// <summary>Chat page: hide the page title, model status card and second toolbar row to give the conversation more room.</summary>
-    public bool ChatControlsCollapsed { get; set; }
+    /// <summary>Chat page: the options section (model, task, project, tools) is folded unless the user opens it.</summary>
+    public bool ChatOptionsExpanded { get; set; }
+    /// <summary>Navigation width the user dragged to, in device-independent pixels; 0 means "just wide enough for the labels".</summary>
+    public double NavWidth { get; set; }
+    /// <summary>The chat is in its own window (restored on the next start), its size, and whether it is docked to the screen edge.</summary>
+    public bool ChatDetached { get; set; }
+    public double ChatWindowWidth { get; set; } = 520;
+    public double ChatWindowHeight { get; set; } = 760;
+    public bool ChatWindowDocked { get; set; }
     public bool SidebarReserveSpace { get; set; }
     public string SidebarEdge { get; set; } = "Right";
     public string SidebarMonitor { get; set; } = "Current";
@@ -70,6 +88,8 @@ public sealed class Preferences
     // and the framework switches for memory and web search.
     public string ChatModelKey { get; set; } = "local";
     public string TaskPreset { get; set; } = "balanced";
+    /// <summary>Task presets the user wrote (Chat › Options › Task › Manage presets).</summary>
+    public List<CustomPreset> CustomPresets { get; set; } = [];
     public bool SaveChatHistory { get; set; } = true;
     public bool MemoryEnabled { get; set; }
     public bool WebSearchEnabled { get; set; }

@@ -76,7 +76,7 @@ public partial class MainWindow
     /// <summary>Shows a short "not right now" note where the user is looking: the chat's notice line, the Add models status, or a message box elsewhere.</summary>
     private async Task ShowPageNoticeAsync(string text, string caption)
     {
-        if (currentPage == "Chat" && web?.CoreWebView2 is not null) { await ScriptAsync("showNotice", text); return; }
+        if (ChatOnScreen && web?.CoreWebView2 is not null) { await ScriptAsync("showNotice", text); return; }
         if (currentPage == "Downloads") { Status.Problem(DownloadStatus, text); return; }
         Dialogs.Show(this, text, caption);
     }
@@ -84,13 +84,16 @@ public partial class MainWindow
 
 public partial class MainWindow
 {
+#if UI_TESTS
     /// <summary>
     /// UI test helper: visible controls that their row cuts off (right edge past the parent's width) or that get less
     /// width than their text needs. Text boxes, lists and horizontally scrolling areas are allowed to scroll their content.
     /// </summary>
-    private List<string> ClippedControls()
+    private List<string> ClippedControls() => ClippedControls(this);
+    /// <summary>Controls that are cut off, squeezed or wrapped in a window as it is laid out now.</summary>
+    private static List<string> ClippedControls(Window window)
     {
-        UpdateLayout();
+        window.UpdateLayout();
         var problems = new List<string>();
         static string Label(FrameworkElement e)
         {
@@ -124,7 +127,8 @@ public partial class MainWindow
                 Walk(child);
             }
         }
-        Walk((DependencyObject)Content);
+        Walk((DependencyObject)window.Content);
         return problems.Distinct().ToList();
     }
+#endif
 }

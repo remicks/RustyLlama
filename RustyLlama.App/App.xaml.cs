@@ -45,7 +45,13 @@ public partial class App : Application
             else Uninstall(e.Args.Contains("--quiet"));
             Shutdown(); return;
         }
-        if (!created) { MessageBox.Show("RustyLlama is already running. Open it from the system tray.", "RustyLlama"); Shutdown(); return; }
+        if (!created)
+        {
+            // A sign-in or explicit hidden launch should not interrupt an existing instance.
+            if (!e.Args.Contains("--tray") && !e.Args.Contains("--launch-to-tray"))
+                MessageBox.Show("RustyLlama is already running. Open it from the system tray.", "RustyLlama");
+            Shutdown(); return;
+        }
         try
         {
             var dataIndex = Array.IndexOf(e.Args, "--data-dir");
@@ -64,21 +70,26 @@ public partial class App : Application
             MainWindow = Window;
             trayMenu = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
             MenuItem Item(string title, Action action) { var item = new MenuItem { Header = title }; item.Click += (_, _) => action(); trayMenu.Items.Add(item); return item; }
-            Item("Open RustyLlama", () => Window.Reveal());
+            var toggleWindow = Item(Window.TrayWindowAction, Window.ToggleFromTray);
+            var traySettings = Item("Settings", async () => await Window.OpenSettingsFromTrayAsync());
+            trayMenu.Items.Add(new Separator());
             var start = Item("Start selected model", async () => await Window.StartSelectedAsync());
             var restart = Item("Restart model", async () => await Window.StartSelectedAsync());
             var stop = Item("Stop model", async () => await Window.StopModelAsync());
             var gaming = Item("Gaming mode", async () => await Window.ToggleGamingModeAsync());
-            var sidebar = Item("Sidebar mode", () => Window.ToggleSidebar());
+            var sidebar = Item("Sidebar mode", () => { if (!Window.TrayCommandsBlocked) Window.ToggleSidebar(); });
             var overlayItem = Item("Usage overlay", ToggleOverlay);
             Item("Quick chat bar", OpenChatBar);
             trayMenu.Items.Add(new Separator());
-            Item("Check for updates", async () => await Window.CheckForUpdatesFromTrayAsync());
+            var checkUpdates = Item("Check for updates", async () => { if (!Window.TrayCommandsBlocked) await Window.CheckForUpdatesFromTrayAsync(); });
             Item("Exit and stop model", async () => await ExitAsync());
             tray = new Forms.NotifyIcon { Text = "RustyLlama · Stopped", Icon = System.Drawing.SystemIcons.Application, Visible = true };
-            tray.MouseUp += (_, args) => {
+            // NotifyIcon raises MouseUp twice for a double-click; MouseClick excludes the second release.
+            tray.MouseClick += (_, args) => {
                 if (args.Button == Forms.MouseButtons.Left) Dispatcher.Invoke(() => { trayMenu.IsOpen = false; Window.ToggleFromTray(); });
                 if (args.Button == Forms.MouseButtons.Right) Dispatcher.Invoke(() => {
+                    toggleWindow.Header = Window.TrayWindowAction;
+                    toggleWindow.IsEnabled = traySettings.IsEnabled = sidebar.IsEnabled = checkUpdates.IsEnabled = !Window.TrayCommandsBlocked;
                     start.IsEnabled = !Server.GamingMode && !Server.IsBusy && !Server.IsReady && Settings.Profiles.Count > 0;
                     restart.IsEnabled = !Server.GamingMode && !Server.IsBusy && Server.IsReady;
                     gaming.IsCheckable = true; gaming.IsChecked = Server.GamingMode;
@@ -94,7 +105,7 @@ public partial class App : Application
             RefreshTrayIcon();
             TrayTokensChanged();
             SessionEnding += async (_, _) => await ExitAsync(true);
-            if (!e.Args.Contains("--tray") && !Settings.StartInTray || uiTest) Window.Reveal();
+            if (uiTest || StartupPresentation.ShouldReveal(e.Args, Settings.StartInTray)) Window.Reveal();
             if (Settings.AutoStartModel && !Settings.GamingMode && !uiTest && !smokeTest) _ = Window.StartSelectedAsync();
             if (!uiTest && !smokeTest)
             {
@@ -104,7 +115,12 @@ public partial class App : Application
                 _ = Window.CheckForUpdatesInBackgroundAsync();
                 Window.ShowHotkeyProblems(ApplyHotkeys());
                 if (Settings.OverlayOnStart) ToggleOverlay();
-                if (Settings.SetupWizard is "Pending" or "Later") Dispatcher.BeginInvoke(async () => { Window.Reveal(); await Window.RunSetupWizardAsync(); });
+                if (Settings.SetupWizard is "Pending" or "Later")
+                {
+                    // A tray launch stays in the tray; postpone the wizard until the user opens the app.
+                    Window.IsVisibleChanged += ShowSetupOnReveal;
+                    QueueSetupWizard();
+                }
             }
 #if UI_TESTS
             if (uiTest)
@@ -127,6 +143,20 @@ public partial class App : Application
             if (!smokeTest && !uiTest) MessageBox.Show(ex.Message, "RustyLlama startup failed");
             Shutdown(1);
         }
+    }
+    private bool setupWizardQueued;
+    private void ShowSetupOnReveal(object sender, DependencyPropertyChangedEventArgs e) => QueueSetupWizard();
+    private void QueueSetupWizard()
+    {
+        if (!Window.IsVisible || setupWizardQueued) return;
+        setupWizardQueued = true;
+        Dispatcher.BeginInvoke(async () =>
+        {
+            setupWizardQueued = false;
+            if (!Window.IsVisible || exiting) return;
+            Window.IsVisibleChanged -= ShowSetupOnReveal;
+            if (Settings.SetupWizard is "Pending" or "Later") await Window.RunSetupWizardAsync();
+        });
     }
     private int reportingUnexpected;
     private readonly object errorLog = new();

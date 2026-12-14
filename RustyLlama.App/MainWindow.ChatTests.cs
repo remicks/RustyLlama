@@ -78,6 +78,10 @@ public partial class MainWindow
                 if (await web!.CoreWebView2.ExecuteScriptAsync("document.querySelectorAll('.message').length") != messagesBefore || !await Js("document.getElementById('prompt').value==='draft survives'"))
                     throw new InvalidOperationException("The chat lost its messages or draft when it moved.");
                 if (popped.Status.Text != StatusText.Text || popped.StopButton.IsVisible != StopButton.IsEnabled || popped.StartButton.IsVisible != StartButton.IsEnabled) throw new InvalidOperationException("The chat window does not show the model status.");
+                ToggleFromTray();
+                if (IsVisible || !popped.IsVisible) throw new InvalidOperationException("A tray click affected the independently visible pop-out chat.");
+                ToggleFromTray();
+                if (!IsVisible || !popped.IsVisible) throw new InvalidOperationException("A tray click did not restore the main window with the pop-out chat still open.");
                 SaveUiSnapshot("chat-popped-out.png", (FrameworkElement)popped.Content);
                 popped.SetDocked(true); await Task.Delay(500);
                 if (!popped.Topmost || popped.ActualWidth > app.Settings.SidebarWidth + 40 || !app.Store.Load().ChatWindowDocked) throw new InvalidOperationException($"The chat window did not dock: {popped.ActualWidth:0}px, topmost {popped.Topmost}.");

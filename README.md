@@ -1,6 +1,6 @@
 # RustyLlama
 
-Version **0.5.2** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **0.5.3** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
 ## Install
 
@@ -11,7 +11,7 @@ Each release has two downloads:
 
 ## First run and the setup wizard
 
-The first time RustyLlama opens for a new Windows user, a short **setup wizard** walks through: appearance and chat style, **runtimes**, a first model, and startup/window behavior. Nothing is saved until **Finish**; **Later** asks again next launch and **Skip setup** stops asking. Existing users upgrading are not interrupted. Reopen it any time from **Settings > Open setup wizard**.
+The first time RustyLlama opens for a new Windows user, a short **setup wizard** walks through: appearance and chat style, **runtimes**, a first model, and startup/window behavior. Nothing is saved until **Finish**; **Later** asks again the next time the main window opens after launch and **Skip setup** stops asking. Existing users upgrading are not interrupted. Reopen it any time from **Settings > Open setup wizard**.
 
 **Runtimes** are the programs that run models. The wizard (and the installer) download the official builds from GitHub, check each against a pinned size and SHA-256, and unpack them safely into `%LOCALAPPDATA%\RustyLlama\Runtimes`:
 
@@ -60,7 +60,7 @@ The left navigation is grouped into **Workspace** (Chat, Images), **Models** (Yo
 
 While a reply is in progress, an animated status line under the latest message shows what the model is doing — *Reading your message*, *Thinking* or *Writing* — with live tokens per second, token count and elapsed time. It respects Windows' reduced-motion setting.
 
-Single-click the tray icon to show/hide the window; right-click for commands. **Check for updates**, immediately above Exit, opens Updates and checks GitHub; installing still requires confirmation. The tray llama shows its normal colours while idle, turns pink while busy (loading, processing, generating or making an image) and red after a failure. Startup, start-in-tray, minimize/close behavior, showing or hiding the taskbar button (when hidden, minimizing always goes to the tray), exit confirmation, notifications and size memory are configurable. Gaming mode persists across app restarts, stops owned inference and blocks starts until disabled; disabling it does not auto-load a model. Hiding to tray preserves drafts and lets streamed chat finish.
+Single-click the tray icon to show or hide the main window. Right-click for **Open/Hide RustyLlama**, **Settings**, and the model commands. Opt into **Run RustyLlama when I sign in to Windows** to launch at sign-in; **Start in the system tray** controls whether the app opens hidden, including when you open it manually with Windows startup off. For an on-demand hidden launch, add `--launch-to-tray` after the quoted EXE path in a shortcut's **Target** field. That does not enable Windows sign-in startup. **Check for updates**, immediately above Exit, opens Updates and checks GitHub; installing still requires confirmation. The tray llama shows its normal colours while idle, turns pink while busy (loading, processing, generating or making an image) and red after a failure. Startup, start-in-tray, minimize/close behavior, showing or hiding the taskbar button (when hidden, minimizing always goes to the tray), exit confirmation, notifications and size memory are configurable. Gaming mode persists across app restarts, stops owned inference and blocks starts until disabled; disabling it does not auto-load a model. Hiding to tray preserves drafts and lets streamed chat finish.
 
 Chat supports streamed text, inert fenced code blocks, basic highlighting and copy-code buttons. Every message has a **Copy** button (a reply that is still streaming copies what has arrived so far). In **Appearance > Chat**, choose a conversation style — **Bubbles** (text-message style), **Discord**, **Classic** (full-width document blocks) or **Compact** (IRC/terminal lines) — plus message times, avatars and comfortable or compact spacing.
 

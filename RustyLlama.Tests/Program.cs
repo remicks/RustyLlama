@@ -25,6 +25,16 @@ try
     store.Save(settings);
     var restored = store.Load();
     Check(restored.StartInTray && !restored.MinimizeToTray && !restored.CloseToTray && restored.AutoStartModel && restored.TrayNotifications, "Window and startup preferences persist independently");
+    Check(!StartupPresentation.ShouldReveal([], true) && StartupPresentation.ShouldReveal([], false),
+          "Normal app launches honor the tray preference independently of Windows sign-in startup");
+    Check(!StartupPresentation.ShouldReveal(["--launch-to-tray"], true) &&
+          !StartupPresentation.ShouldReveal(["--launch-to-tray"], false),
+          "An explicit launch-to-tray shortcut hides the window independently of Windows sign-in startup");
+    Check(!StartupPresentation.ShouldReveal(["--tray"], true) && StartupPresentation.ShouldReveal(["--tray"], false),
+          "Existing Windows sign-in entries honor the independent tray preference");
+    Check(!StartupPresentation.ShouldReveal(["--after-update", "42", "--tray"], false) &&
+          StartupPresentation.ShouldReveal(["--after-update", "42"], true),
+          "Updating preserves whether the old window was hidden");
     Console.WriteLine("Directory permission hardening available: " + new DirectoryInfo(root).GetAccessControl().AreAccessRulesProtected);
     var encrypted = ProtectedData.Protect(Encoding.UTF8.GetBytes("test-key"), null, DataProtectionScope.CurrentUser);
     Check(Encoding.UTF8.GetString(ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser)) == "test-key", "Windows user-bound API-key encryption round trip");

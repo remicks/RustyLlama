@@ -170,13 +170,14 @@ public partial class MainWindow
         if (chatBusy) return;
         if (app.ChatBar?.Busy == true) { await ScriptAsync("showNotice", "Finish the quick chat request first."); await ScriptAsync("setBusy", false); return; }
         // "/code …" switches the task preset and sends the rest; "/code" alone only switches.
-        if (!regenerate && TaskPresets.ParseShortcut(text, TaskPresets.For(app.Settings)) is { Preset: { } chosen } shortcut)
+        var draft = regenerate ? null : TaskPresets.ResolveDraft(text, app.Settings);
+        if (draft?.ShortcutPreset is { } chosen)
         {
             TaskPresetPicker.SelectedItem = TaskPresetPicker.Items.OfType<TaskPreset>().FirstOrDefault(p => p.Id == chosen.Id);
-            if (draftText.Trim() == text) draftText = shortcut.Text;
-            text = shortcut.Text;
-            if (text.Length == 0 && pendingAttachments.Count == 0) { await ScriptAsync("setDraft", ""); await ScriptAsync("showNotice", "Task: " + chosen.Label + "."); await ScriptAsync("setBusy", false); return; }
+            if (draftText.Trim() == text) draftText = draft.Text;
+            if (draft.ChangesPresetOnly(pendingAttachments.Count)) { await ScriptAsync("setDraft", ""); await ScriptAsync("showNotice", "Task: " + chosen.Label + "."); await ScriptAsync("setBusy", false); return; }
         }
+        if (draft is not null) text = draft.Text;
         if (CanWakeLocal)
         {
             chatBusy = true;
@@ -193,7 +194,7 @@ public partial class MainWindow
         if (text.Length == 0 && files.Count == 0) { await ScriptAsync("setBusy", false); return; }
         if (!backend.SupportsImages && files.Any(f => !f.IsText))
         { await ScriptAsync("showNotice", "The local model can read text and code files only. Remove images/PDFs or pick a cloud model."); await ScriptAsync("setBusy", false); return; }
-        var prepared = PrepareOutgoingContext(text, files, regenerate);
+        var prepared = PrepareOutgoingContext(text, files, regenerate, draft?.ShortcutPreset);
         var plan = prepared.Plan; var system = prepared.Prompt.System; var replySettings = prepared.Reply;
         int output = plan.ReservedOutputTokens;
         if (!plan.CanSend)

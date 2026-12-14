@@ -96,6 +96,12 @@ public partial class MainWindow
                 presetsWindow.FillForTest("Release notes", "/notes", "Write short, plain release notes.");
                 if (!refused || !presetsWindow.Save() || app.Store.Load().CustomPresets.SingleOrDefault() is not { Shortcut: "notes" }) throw new InvalidOperationException("The presets window did not validate and save a preset.");
                 SaveUiSnapshot("presets-window.png", (FrameworkElement)presetsWindow.Content); presetsWindow.Close(); RefreshTaskPresets();
+                var selectedBefore = app.Settings.TaskPreset;
+                var preview = PrepareDraftPreview("/notes short update", []).Context;
+                if (preview is null || preview.Prompt.Preset.Id != TaskPresets.CustomPrefix + app.Settings.CustomPresets[0].Id ||
+                    !preview.Prompt.System.Contains("Write short, plain release notes.") || preview.Candidates[^1].Content != "short update" ||
+                    app.Settings.TaskPreset != selectedBefore || PrepareDraftPreview("/notes", []) is not { Context: null, Notice: not null })
+                    throw new InvalidOperationException("Context preview did not resolve the shortcut without changing the selected preset.");
                 var sent = history.Count;
                 await SubmitChatAsync("/notes");
                 if (app.Settings.TaskPreset != TaskPresets.CustomPrefix + app.Settings.CustomPresets[0].Id || TaskPresetPicker.Items.Count != 4 || history.Count != sent || !OptionsSummary.Text.Contains("Release notes"))

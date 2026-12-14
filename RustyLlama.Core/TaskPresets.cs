@@ -15,6 +15,11 @@ public sealed class CustomPreset
     public string Shortcut { get; set; } = "";
     public string Instructions { get; set; } = "";
 }
+/// <summary>The text and optional preset shortcut shared by chat preview and send.</summary>
+public sealed record ResolvedChatDraft(string Text, TaskPreset? ShortcutPreset)
+{
+    public bool ChangesPresetOnly(int attachmentCount) => ShortcutPreset is not null && Text.Length == 0 && attachmentCount == 0;
+}
 public static class TaskPresets
 {
     public const string CustomPrefix = "custom:";
@@ -29,6 +34,12 @@ public static class TaskPresets
         All.Concat(settings.CustomPresets.Where(c => Problem(c, settings.CustomPresets) is null).Select(c => new TaskPreset(CustomPrefix + c.Id, c.Name.Trim(), c.Instructions.Trim(), c.Shortcut.Trim().ToLowerInvariant()))).ToList();
     public static TaskPreset Find(string? id) => All.FirstOrDefault(p => p.Id == id) ?? All[0];
     public static TaskPreset Find(string? id, Preferences settings) => For(settings).FirstOrDefault(p => p.Id == id) ?? All[0];
+
+    public static ResolvedChatDraft ResolveDraft(string text, Preferences settings)
+    {
+        var (preset, body) = ParseShortcut(text.Trim(), For(settings));
+        return new(body, preset);
+    }
 
     /// <summary>Why a custom preset can't be saved, or null if it can.</summary>
     public static string? Problem(CustomPreset preset, IEnumerable<CustomPreset> all)

@@ -4,19 +4,19 @@ internal sealed record PromptSnapshot(string System, string? ProjectName, string
 internal sealed record OutgoingContext(string Model, bool Cloud, bool External, PromptSnapshot Prompt, IReadOnlyList<ChatTurn> Candidates, ContextPlan Plan, ReplySettings Reply, ChatUsage? PreviousUsage);
 public partial class MainWindow
 {
-    private PromptSnapshot BuildPromptSnapshot(bool cloud)
+    private PromptSnapshot BuildPromptSnapshot(bool cloud, TaskPreset? shortcutPreset = null)
     {
         var project = Projects.Get(conversation?.ProjectId ?? activeProjectId);
         var files = project is null ? [] : Projects.ReadFileDetails(project, cloud ? 400000 : 6000);
         var memory = app.Settings.MemoryEnabled ? Memory.Load() : [];
-        var preset = TaskPresets.Find(app.Settings.TaskPreset, app.Settings);
+        var preset = shortcutPreset ?? TaskPresets.Find(app.Settings.TaskPreset, app.Settings);
         var system = SystemPrompt.Build(project, files.Where(f => f.ExcludedReason is null).Select(f => (f.Name, f.Text)).ToArray(), memory) + "\n\nTask preference: " + preset.Instructions;
         return new(system, project?.Name, project?.Instructions ?? "", files, memory, app.Settings.MemoryEnabled, preset);
     }
-    private OutgoingContext PrepareOutgoingContext(string text, IReadOnlyList<ChatAttachment> files, bool regenerate = false)
+    private OutgoingContext PrepareOutgoingContext(string text, IReadOnlyList<ChatAttachment> files, bool regenerate = false, TaskPreset? shortcutPreset = null)
     {
         bool cloud = CloudSelected;
-        var prompt = BuildPromptSnapshot(cloud);
+        var prompt = BuildPromptSnapshot(cloud, shortcutPreset);
         var selectedReply = CurrentReplySettings;
         var reply = new ReplySettings { MaxTokens = selectedReply.MaxTokens, Temperature = selectedReply.Temperature };
         int? context = cloud ? null : SelectedExternalModel?.Context ?? (app.Server.IsReady ? app.Server.ActiveProfile : Selected)?.Context ?? 8192;
@@ -29,6 +29,14 @@ public partial class MainWindow
         var previous = history.LastOrDefault(m => m.Role == "assistant" && Meta(m).Model == ChatModelLabel);
         return new(ChatModelLabel, cloud, ExternalSelected, prompt, candidates, plan, reply, previous is null ? null : Meta(previous).Usage);
     }
+    private (OutgoingContext? Context, string? Notice) PrepareDraftPreview(string text, IReadOnlyList<ChatAttachment> files)
+    {
+        var draft = TaskPresets.ResolveDraft(text, app.Settings);
+        if (draft.ChangesPresetOnly(files.Count))
+            return (null, $"Sending this shortcut only selects {draft.ShortcutPreset!.Label}; it does not send a request.");
+        return (PrepareOutgoingContext(draft.Text, files, shortcutPreset: draft.ShortcutPreset), null);
+    }
+
     private async void ContextPreviewClick(object sender, RoutedEventArgs e)
     {
         if (chatBusy || app.ChatBar?.Busy == true) { await ShowPageNoticeAsync("Finish the active reply before previewing the next request.", "Context preview"); return; }
@@ -38,7 +46,9 @@ public partial class MainWindow
             if (web?.CoreWebView2 is { } core)
                 text = System.Text.Json.JsonSerializer.Deserialize<string>(await core.ExecuteScriptAsync("promptBox.value")) ?? text;
             if (chatBusy || app.ChatBar?.Busy == true) return;
-            new ContextPreviewWindow(PrepareOutgoingContext(text.Trim(), pendingAttachments.ToArray())) { Owner = this }.ShowDialog();
+            var preview = PrepareDraftPreview(text, pendingAttachments.ToArray());
+            if (preview.Context is { } context) new ContextPreviewWindow(context) { Owner = this }.ShowDialog();
+            else if (preview.Notice is { } notice) await ShowPageNoticeAsync(notice, "Context preview");
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or System.Text.Json.JsonException) { Dialogs.Problem(this, "Couldn't prepare the context preview. " + ex.Message, "Context preview"); }
     }

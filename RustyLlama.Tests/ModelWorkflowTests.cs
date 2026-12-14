@@ -34,6 +34,13 @@ internal static class ModelWorkflowTests
               TaskPresets.ParseShortcut("/etc/hosts is broken", all) is { Preset: null, Text: "/etc/hosts is broken" } && TaskPresets.ParseShortcut("/nothing here", all).Preset is null &&
               TaskPresets.ParseShortcut("use /code later", all).Preset is null && TaskPresets.ParseShortcut("/code\nline two", all) is { Preset.Id: "coding", Text: "line two" },
               "/shortcuts at the start of a message pick a preset; paths and unknown words are sent unchanged");
+        var resolved = TaskPresets.ResolveDraft("  /NOTES /code keep literally  ", prefs);
+        check(resolved is { Text: "/code keep literally", ShortcutPreset.Custom: true } && prefs.TaskPreset == "balanced" &&
+              TaskPresets.ResolveDraft("/unknown test", prefs) is { Text: "/unknown test", ShortcutPreset: null },
+              "Draft resolution applies one shortcut without changing saved settings or stripping unknown commands");
+        var shortcutOnly = TaskPresets.ResolveDraft("/code ", prefs);
+        check(shortcutOnly is { Text: "", ShortcutPreset.Id: "coding" } && shortcutOnly.ChangesPresetOnly(0) && !shortcutOnly.ChangesPresetOnly(1),
+              "A bare shortcut selects a preset without sending unless a file is attached");
         var quick = QuickActions.Build("translate", "  Bonjour  ", "English");
         var big = QuickActions.Build("summarize", new string('a', 9000), "English");
         bool unknownAction = false; try { QuickActions.Build("delete", "x", "English"); } catch (ArgumentException) { unknownAction = true; }

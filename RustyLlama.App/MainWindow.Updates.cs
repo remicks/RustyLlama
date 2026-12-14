@@ -8,6 +8,7 @@ public partial class MainWindow
     private AvailableUpdate? availableUpdate;
     private CancellationTokenSource? updateCancellation;
     private Task? updateTask;
+    private readonly UpdateMutationGate updateGate = new();
     private static string AppFolder => Path.GetFullPath(AppContext.BaseDirectory);
     private string UpdatesFolder => Path.Combine(app.Store.LocalFolder, "Updates");
     private async void UpdatesClick(object sender, RoutedEventArgs e) => await NavigateAsync("Updates");
@@ -76,7 +77,7 @@ public partial class MainWindow
     {
         await CheckForUpdatesAsync();
     }
-    private Task CheckForUpdatesAsync() => updateTask is { IsCompleted: false } ? updateTask : updateTask = RunUpdateActionAsync(false);
+    private Task CheckForUpdatesAsync() => updateTask is { IsCompleted: false } ? updateTask : updateGate.Busy ? Task.CompletedTask : updateTask = RunUpdateActionAsync(false);
     internal async Task CheckForUpdatesFromTrayAsync()
     {
         Reveal();
@@ -85,26 +86,49 @@ public partial class MainWindow
     }
     private async void StageUpdateClick(object sender, RoutedEventArgs e)
     {
-        if (updateTask is { IsCompleted: false } || availableUpdate is null) return;
+        if (updateTask is { IsCompleted: false } || updateGate.Busy || availableUpdate is null) return;
         var running = app.Server.ImageBusy || app.Server.State is "Starting" or "Ready";
         var message = "Install RustyLlama " + availableUpdate.Version + (availableUpdate.Prerelease ? " (preview)" : "") + " now?\n\nRustyLlama will download and verify the update, " +
             (running ? "stop the model it owns, " : "") + "replace its program files and restart. Your settings, chats, models and runtimes are not changed. The current version is kept so you can roll back.";
         if (Dialogs.Show(this, message, "Install update", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         updateTask = RunUpdateActionAsync(true); await updateTask;
     }
-    private void CancelUpdateClick(object sender, RoutedEventArgs e) => updateCancellation?.Cancel();
-    private void RollbackUpdateClick(object sender, RoutedEventArgs e)
+    private void CancelUpdateClick(object sender, RoutedEventArgs e) { if (updateGate.CanCancel) updateCancellation?.Cancel(); }
+    private async void RollbackUpdateClick(object sender, RoutedEventArgs e)
     {
+        if (updateTask is { IsCompleted: false } || updateGate.Busy) return;
         var journal = UpdateInstaller.ReadJournal(AppFolder);
         if (journal is null) { RefreshRollbackState(); return; }
         if (Dialogs.Show(this, "Restore RustyLlama " + journal.FromVersion + " and restart? This stops any model currently owned by RustyLlama.", "Restore previous version", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        try { UpdateInstaller.RestorePrevious(AppFolder); }
-        catch (Exception ex) { UpdateStatus.Text = "Restore failed: " + ex.Message; return; }
-        _ = RestartIntoInstalledAsync("Restored " + journal.FromVersion + ".");
+        if (!updateGate.TryBegin(cancellable: false)) return;
+        CheckUpdatesButton.IsEnabled = StageUpdateButton.IsEnabled = RollbackUpdateButton.IsEnabled = false;
+        updateTask = RestoreVersionAsync(journal.FromVersion);
+        await updateTask;
+    }
+    private async Task RestoreVersionAsync(string version)
+    {
+        try
+        {
+            await Task.Run(() => UpdateInstaller.RestorePrevious(AppFolder));
+            await RestartIntoInstalledAsync("Restored " + version + ".");
+        }
+        catch (Exception ex) { UpdateStatus.Text = "Restore failed: " + ex.Message; }
+        finally
+        {
+            updateGate.End();
+            RestoreUpdateControls();
+        }
+    }
+    private void RestoreUpdateControls()
+    {
+        CheckUpdatesButton.IsEnabled = true;
+        StageUpdateButton.IsEnabled = availableUpdate?.Signature is not null;
+        RefreshRollbackState();
     }
     private void RefreshRollbackState()
     {
         var journal = UpdateInstaller.ReadJournal(AppFolder);
+        RollbackUpdateButton.IsEnabled = !updateGate.Busy;
         RollbackUpdateButton.Visibility = journal is not null && journal.ToVersion == UpdateService.Current.ToString() ? Visibility.Visible : Visibility.Collapsed;
         if (journal is not null) RollbackUpdateButton.Content = "Restore " + journal.FromVersion;
     }
@@ -115,7 +139,8 @@ public partial class MainWindow
     }
     private async Task RunUpdateActionAsync(bool install)
     {
-        CheckUpdatesButton.IsEnabled = false; StageUpdateButton.IsEnabled = false; CancelUpdateButton.IsEnabled = true; CancelUpdateButton.Visibility = Visibility.Visible;
+        if (!updateGate.TryBegin(cancellable: true)) return;
+        CheckUpdatesButton.IsEnabled = false; StageUpdateButton.IsEnabled = false; RollbackUpdateButton.IsEnabled = false; CancelUpdateButton.IsEnabled = true; CancelUpdateButton.Visibility = Visibility.Visible;
         // Installing has no overall time limit (a large update on a slow link keeps going while data arrives; each read has an
         // idle limit), and Cancel stops it. A check gives up after 30 seconds.
         updateCancellation = install ? new CancellationTokenSource() : new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -131,6 +156,9 @@ public partial class MainWindow
                 var extracted = Path.Combine(UpdatesFolder, "extracted-" + release.Version);
                 await Task.Run(() => UpdateInstaller.Extract(zip, extracted), updateCancellation.Token);
                 updateCancellation.Token.ThrowIfCancellationRequested();
+                updateGate.BeginCommit();
+                CancelUpdateButton.IsEnabled = false;
+                CancelUpdateButton.Visibility = Visibility.Collapsed;
                 UpdateStatus.Text = "Stopping the model and installing " + release.Version + "…";
                 await app.Server.StopAsync();
                 await Task.Run(() => UpdateInstaller.Apply(extracted, AppFolder, UpdateService.Current, release.Version));
@@ -152,7 +180,8 @@ public partial class MainWindow
         finally
         {
             updateCancellation.Dispose(); updateCancellation = null; CancelUpdateButton.IsEnabled = false; CancelUpdateButton.Visibility = Visibility.Collapsed;
-            if (!restarting) { CheckUpdatesButton.IsEnabled = true; StageUpdateButton.IsEnabled = availableUpdate?.Signature is not null; RefreshRollbackState(); }
+            updateGate.End();
+            if (!restarting) RestoreUpdateControls();
         }
     }
     private string DescribeAvailable() => availableUpdate is null

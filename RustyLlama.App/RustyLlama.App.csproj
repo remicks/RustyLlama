@@ -17,7 +17,7 @@
   <Resource Include="Assets/RustyLlama.ico"/>
   <!-- A 300 px copy for the UI (shown at up to 150 px); the full-size RustyLlama.png is the source for Build-Icon.ps1 and the Discord avatar. -->
   <Resource Include="Assets/RustyLlama-ui.png"/>
-  <Content Include="Fonts/OFL-*.txt" CopyToOutputDirectory="PreserveNewest"/>
+  <Content Include="Fonts/OFL-*.txt;Fonts/family-font-provenance.json" CopyToOutputDirectory="PreserveNewest"/>
   <Content Include="Chat/**" CopyToOutputDirectory="PreserveNewest"/>
   <Content Include="Licenses/*.txt" CopyToOutputDirectory="PreserveNewest"/>
   <Content Include="Fonts/*.ttf" Link="Chat/fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>

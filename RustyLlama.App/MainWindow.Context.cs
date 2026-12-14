@@ -4,19 +4,19 @@ internal sealed record PromptSnapshot(string System, string? ProjectName, string
 internal sealed record OutgoingContext(string Model, bool Cloud, bool External, PromptSnapshot Prompt, IReadOnlyList<ChatTurn> Candidates, ContextPlan Plan, ReplySettings Reply, ChatUsage? PreviousUsage);
 public partial class MainWindow
 {
-    private PromptSnapshot BuildPromptSnapshot(bool cloud, TaskPreset? shortcutPreset = null)
+    private PromptSnapshot BuildPromptSnapshot(bool cloud, TaskPreset? shortcutPreset = null, bool includeSavedContext = true)
     {
-        var project = Projects.Get(conversation?.ProjectId ?? activeProjectId);
+        var project = includeSavedContext ? Projects.Get(conversation?.ProjectId ?? activeProjectId) : null;
         var files = project is null ? [] : Projects.ReadFileDetails(project, cloud ? 400000 : 6000);
-        var memory = app.Settings.MemoryEnabled ? Memory.Load() : [];
+        var memory = includeSavedContext && app.Settings.MemoryEnabled ? Memory.Load() : [];
         var preset = shortcutPreset ?? TaskPresets.Find(app.Settings.TaskPreset, app.Settings);
         var system = SystemPrompt.Build(project, files.Where(f => f.ExcludedReason is null).Select(f => (f.Name, f.Text)).ToArray(), memory) + "\n\nTask preference: " + preset.Instructions;
-        return new(system, project?.Name, project?.Instructions ?? "", files, memory, app.Settings.MemoryEnabled, preset);
+        return new(system, project?.Name, project?.Instructions ?? "", files, memory, includeSavedContext && app.Settings.MemoryEnabled, preset);
     }
-    private OutgoingContext PrepareOutgoingContext(string text, IReadOnlyList<ChatAttachment> files, bool regenerate = false, TaskPreset? shortcutPreset = null)
+    private OutgoingContext PrepareOutgoingContext(string text, IReadOnlyList<ChatAttachment> files, bool regenerate = false, TaskPreset? shortcutPreset = null, bool shareSavedContext = false)
     {
         bool cloud = CloudSelected;
-        var prompt = BuildPromptSnapshot(cloud, shortcutPreset);
+        var prompt = BuildPromptSnapshot(cloud, shortcutPreset, DestinationConsent.AllowsSavedContext(cloud || ExternalSelected, shareSavedContext));
         var selectedReply = CurrentReplySettings;
         var reply = new ReplySettings { MaxTokens = selectedReply.MaxTokens, Temperature = selectedReply.Temperature };
         int? context = cloud ? null : SelectedExternalModel?.Context ?? (app.Server.IsReady ? app.Server.ActiveProfile : Selected)?.Context ?? 8192;
@@ -47,7 +47,16 @@ public partial class MainWindow
                 text = System.Text.Json.JsonSerializer.Deserialize<string>(await core.ExecuteScriptAsync("promptBox.value")) ?? text;
             if (chatBusy || app.ChatBar?.Busy == true) return;
             var preview = PrepareDraftPreview(text, pendingAttachments.ToArray());
-            if (preview.Context is { } context) new ContextPreviewWindow(context) { Owner = this }.ShowDialog();
+            if (preview.Context is { } context)
+            {
+                var destination = CurrentDestination();
+                if (new ContextPreviewWindow(context, canRequestRemoteReview: destination.IsRemote) { Owner = this }.ShowDialog() == true &&
+                    destination == CurrentDestination())
+                {
+                    reviewSavedContextFor = destination;
+                    await ShowPageNoticeAsync("Your next send will ask whether to share saved memory and project context. Nothing has been sent.", "Context preview");
+                }
+            }
             else if (preview.Notice is { } notice) await ShowPageNoticeAsync(notice, "Context preview");
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or System.Text.Json.JsonException) { Dialogs.Problem(this, "Couldn't prepare the context preview. " + ex.Message, "Context preview"); }

@@ -61,6 +61,7 @@ public partial class MainWindow
     internal bool ImportConversation(IReadOnlyList<ChatMessage> messages)
     {
         if (chatBusy || messages.Count == 0) return chatBusy ? false : true;
+        ResetDestinationReview();
         foreach (var m in messages) history.Add(Stamp(new ChatMessage(m.Role, m.Content)));
         Reveal(); _ = NavigateAsync("Chat").ContinueWith(_ => Dispatcher.BeginInvoke(async () => await RestoreChatAsync()));
         return true;

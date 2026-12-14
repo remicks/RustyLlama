@@ -66,8 +66,8 @@ internal sealed class ChatBarWindow : Window
         send.Click += async (_, _) => await AskAsync(); stop.Click += (_, _) => generation?.Cancel();
         start.Click += async (_, _) => { if (modelPicker.SelectedItem is ModelProfile chosen) app.Window.SelectProfile(chosen.Id); await app.Window.StartSelectedAsync(); Refresh(); };
         copy.Click += (_, _) => { try { Clipboard.SetText(answer.Text); status.Text = "Copied."; } catch (System.Runtime.InteropServices.COMException) { status.Text = "Clipboard is busy. Try again."; } };
-        openInChat.Click += (_, _) => { if (clipboardReply) return; if (app.Window.ImportConversation(conversation)) { Hide(); conversation.Clear(); answer.Text = ""; Refresh(); } else status.Text = "The main chat is busy. Try again when its reply finishes."; };
-        clear.Click += (_, _) => { clipboardReply = false; conversation.Clear(); answer.Text = ""; input.Clear(); Refresh(); input.Focus(); };
+        openInChat.Click += (_, _) => { if (clipboardReply) return; if (app.Window.ImportConversation(conversation)) { Hide(); conversation.Clear(); quickDestination.Reset(); answer.Text = ""; Refresh(); } else status.Text = "The main chat is busy. Try again when its reply finishes."; };
+        clear.Click += (_, _) => { clipboardReply = false; conversation.Clear(); quickDestination.Reset(); answer.Text = ""; input.Clear(); Refresh(); input.Focus(); };
         app.Server.Changed += ServerChanged; Closed += (_, _) => app.Server.Changed -= ServerChanged;
         Refresh();
     }
@@ -129,11 +129,22 @@ internal sealed class ChatBarWindow : Window
         status.Visibility = status.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateClipActions();
     }
+    private readonly DestinationConsent quickDestination = new();
     internal async Task AskAsync()
     {
         var text = input.Text.Trim();
-        if (text.Length == 0 || Busy || app.Window.MainChatBusy || text.Length > 8000 || app.Window.CurrentBackend(out _) is not { } backend) return;
-        await SendAsync(text, backend, clipboardOnly: false);
+        if (text.Length == 0 || Busy || app.Window.MainChatBusy || text.Length > 8000 || app.Window.CurrentBackend(out _) is null) return;
+        var destination = app.Window.CurrentDestination();
+        if (quickDestination.RequiresConsent(destination))
+        {
+            var result = Dialogs.Show(this, "Send to " + destination.Display + "?\n\nYes sends your draft and eligible recent Quick Chat turns. No clears previous turns and keeps this draft unsent. Cancel changes nothing.", "Review Quick Chat destination", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+            if (result == MessageBoxResult.No)
+            { conversation.Clear(); quickDestination.Reset(); answer.Text = ""; return; }
+            if (result != MessageBoxResult.Yes || destination != app.Window.CurrentDestination() || app.Window.MainChatBusy) return;
+        }
+        if (app.Window.CurrentBackend(out _) is not { } approvedBackend || destination != app.Window.CurrentDestination()) return;
+        quickDestination.Record(destination);
+        await SendAsync(text, approvedBackend, clipboardOnly: false);
     }
     private async Task SendAsync(string text, IChatBackend backend, bool clipboardOnly)
     {

@@ -147,19 +147,33 @@ function addMessage(role,text,time,extra){
   const actions=document.createElement('div');actions.className='actions';
   actions.append(button('Copy','Copy this message',()=>post({type:'copy',text:row.rawText})));
   if(user&&Number.isInteger(extra.index))actions.append(button('Edit','Edit this message and send it again',()=>post({type:'edit',index:extra.index}),true));
-  if(!user&&extra.last&&extra.truncated)actions.append(button('Continue','Ask the model to carry on where this reply stopped',()=>run('continue'),true));
-  if(!user&&extra.last&&Number.isInteger(extra.index))actions.append(button('Regenerate','Answer your last message again (replaces this reply)',()=>run('regenerate'),true));
+  const tailAction=(label,title,handler)=>{const b=button(label,title,handler,true);b.dataset.tailAction='true';actions.append(b);};
+  if(!user&&extra.last&&extra.truncated)tailAction('Continue','Ask the model to carry on where this reply stopped',()=>run('continue'));
+  if(!user&&extra.last&&Number.isInteger(extra.index))tailAction('Regenerate','Answer your last message again (replaces this reply)',()=>run('regenerate'));
   actions.append(button('Remember','Save something from this message to Memory',()=>post({type:'remember',text:row.rawText})));
   if(!user)actions.append(button('Use as image prompt','Send this reply to Images',()=>post({type:'imagePrompt',text:row.rawText})));
   const files=fileChips(extra.files||[]);
   content.append(header);if(files)content.append(files);content.append(bubble,actions);row.append(avatar,content);setHeader(row);
   messages.append(row);keepActivityLast();return row;
 }
+let lastSavedRow=null,savedMessageCount=0;
 function restoreMessages(items){
   const follow=nearBottom(),top=messages.scrollTop;
   liveRow=null;messages.replaceChildren();if(!items.length)messages.append(welcome.cloneNode(true));
-  items.forEach((item,i)=>addMessage(item.role,item.content,item.time,{model:item.model,usage:item.usage,files:item.files,index:i,truncated:item.truncated===true,last:i===items.length-1}));
+  lastSavedRow=null;savedMessageCount=items.length;
+  items.forEach((item,i)=>lastSavedRow=addMessage(item.role,item.content,item.time,{model:item.model,usage:item.usage,files:item.files,index:i,truncated:item.truncated===true,last:i===items.length-1}));
   keepActivityLast();messages.scrollTop=follow?messages.scrollHeight:top;
+}
+function appendSavedMessage(item){
+  if(item.index!==savedMessageCount || (savedMessageCount && lastSavedRow?.parentNode!==messages))return false;
+  const follow=nearBottom(),top=messages.scrollTop;
+  if(liveRow){liveRow.remove();liveRow=null;}
+  if(!savedMessageCount)messages.replaceChildren();
+  lastSavedRow?.querySelectorAll('[data-tail-action]').forEach(b=>b.remove());
+  lastSavedRow=addMessage(item.role,item.content,item.time,{model:item.model,usage:item.usage,files:item.files,index:item.index,truncated:item.truncated===true,last:true});
+  savedMessageCount++;
+  messages.scrollTop=follow?messages.scrollHeight:top;
+  return true;
 }
 // Follow new text only while the reader is at the bottom, so scrolling up to read isn't pulled back down.
 function nearBottom(){return messages.scrollHeight-messages.scrollTop-messages.clientHeight<80;}

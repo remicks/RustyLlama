@@ -298,15 +298,26 @@ public partial class MainWindow : Window
         string Brush(string name) { var c = ((SolidColorBrush)Application.Current.Resources[name]).Color; return $"#{c.R:X2}{c.G:X2}{c.B:X2}"; }
         return ScriptAsync("applyTheme", new { window = Brush("WindowBrush"), surface = Brush("SurfaceBrush"), raised = Brush("RaisedBrush"), text = Brush("TextBrush"), muted = Brush("MutedBrush"), border = Brush("SubtleBorderBrush"), accent = Brush("AccentBrush"), accentText = Brush("AccentTextBrush"), onAccent = Brush("OnAccentBrush"), dark = ThemeManager.Dark, font = (look ?? app.Settings).UiFont == "Windows system" ? "Segoe UI" : (look ?? app.Settings).UiFont });
     }
-    private async Task RestoreChatAsync()
+    private object RenderMessage(ChatMessage m, int index)
     {
-        await ScriptAsync("restoreMessages", history.Select(m =>
-        {
             var meta = Meta(m);
             string? usage = meta.Usage is { } u ? $"{u.InputTokens + u.OutputTokens:N0} tokens" + (u.Cost is { } c ? $" · ${c:0.0000}" : "") + (u.WebSearches > 0 ? $" · {u.WebSearches} web search{(u.WebSearches == 1 ? "" : "es")}" : "") : null;
-            return new { role = m.Role, content = m.Content, time = meta.Time.ToString("o"), model = meta.Model, usage, truncated = meta.Truncated,
+            return new { index, role = m.Role, content = m.Content, time = meta.Time.ToString("o"), model = meta.Model, usage, truncated = meta.Truncated,
                 files = meta.FileChips.Select(f => new { name = f.Name, kind = f.Kind }).ToArray() };
-        }).ToArray());
+    }
+    private async Task<bool> AppendChatTurnAsync(int index)
+    {
+        if (index < 0 || index >= history.Count || web?.CoreWebView2 is not { } core) return false;
+        try
+        {
+            var json = JsonSerializer.Serialize(RenderMessage(history[index], index));
+            return await core.ExecuteScriptAsync("appendSavedMessage(" + json + ");") == "true";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { return false; }
+    }
+    private async Task RestoreChatAsync()
+    {
+        await ScriptAsync("restoreMessages", history.Select(RenderMessage).ToArray());
         await ScriptAsync("setEditing", editIndex ?? -1);
         if (partialResponse.Length > 0) await ScriptAsync("updateAssistant", partialResponse);
         await ScriptAsync("setDraft", draftText);

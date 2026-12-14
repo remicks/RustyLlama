@@ -187,7 +187,27 @@ public partial class MainWindow
         if (text.Length == 0 && files.Count == 0) { await ScriptAsync("setBusy", false); return; }
         if (!backend.SupportsImages && files.Any(f => !f.IsText))
         { await ScriptAsync("showNotice", "The local model can read text and code files only. Remove images/PDFs or pick a cloud model."); await ScriptAsync("setBusy", false); return; }
-        var prepared = PrepareOutgoingContext(text, files, regenerate, draft?.ShortcutPreset);
+        var destination = CurrentDestination();
+        OutgoingContext? approvedContext = null;
+        bool requestedSavedReview = reviewSavedContextFor == destination;
+        reviewSavedContextFor = null;
+        if (chatDestination.RequiresConsent(destination) || requestedSavedReview)
+        {
+            var preview = PrepareOutgoingContext(text, files, regenerate, draft?.ShortcutPreset, shareSavedContext: true);
+            var choice = ReviewRemoteSend(destination, preview);
+            if (choice == RemoteSendChoice.StartFresh)
+            {
+                await NewChatAsync();
+                draftText = text;
+                await ScriptAsync("setDraft", text);
+                await ScriptAsync("showNotice", "New chat started. Review your draft and attach files again if you want to send them.");
+                return;
+            }
+            if (choice == RemoteSendChoice.Cancel || destination != CurrentDestination())
+            { await ScriptAsync("setBusy", false); return; }
+            if (choice == RemoteSendChoice.IncludeSaved) approvedContext = preview;
+        }
+        var prepared = approvedContext ?? PrepareOutgoingContext(text, files, regenerate, draft?.ShortcutPreset);
         var plan = prepared.Plan; var system = prepared.Prompt.System; var replySettings = prepared.Reply;
         int output = plan.ReservedOutputTokens;
         if (!plan.CanSend)
@@ -196,17 +216,24 @@ public partial class MainWindow
         var session = chatSession;
         var requestCancellation = new CancellationTokenSource(); generation = requestCancellation;
         bool finished = false;
+        bool appendOnly = !regenerate && editIndex is null;
         if (regenerate) history.RemoveRange(resendIndex + 1, history.Count - resendIndex - 1);
         else
         {
-            if (draftText.Trim() == text) draftText = "";
-            await ScriptAsync("acceptDraft", text);
+            if (draftText.Trim() == text)
+            {
+                draftText = "";
+                await ScriptAsync("setDraft", draftText);
+            }
+            else await ScriptAsync("acceptDraft", text);
             pendingAttachments.Clear(); await SendAttachmentsAsync();
             if (editIndex is int cut && cut >= 0 && cut < history.Count) history.RemoveRange(cut, history.Count - cut);
             history.Add(Stamp(new ChatMessage("user", text), files));
         }
         if (editIndex is not null) { editIndex = null; await ScriptAsync("setEditing", -1); }
-        await RestoreChatAsync();
+        bool appendedUser = appendOnly && await AppendChatTurnAsync(history.Count - 1);
+        if (!appendedUser) await RestoreChatAsync();
+        else await ScriptAsync("setBusy", true);
         var started = DateTime.UtcNow; cloudStatus = null;
         var status = new Progress<string>(phase => { if (!finished && session == chatSession) { cloudStatus = phase; if (IsVisible) _ = ScriptAsync("setActivity", DescribeActivity(started, backend)); } });
         long shownAt = 0; var shown = System.Diagnostics.Stopwatch.StartNew();
@@ -228,6 +255,12 @@ public partial class MainWindow
             var turns = plan.Turns;
             var options = new ChatOptions(WebSearch: app.Settings.WebSearchEnabled && backend.SupportsWebSearch, Status: status,
                 MaxTokens: replySettings.MaxTokens > 0 ? (backend.IsCloud ? replySettings.MaxTokens : output) : null, Temperature: backend.IsCloud ? null : replySettings.Temperature);
+            if (destination != CurrentDestination() || session != chatSession)
+            {
+                notice = "The chat destination changed before sending. Nothing was sent.";
+                return;
+            }
+            chatDestination.Record(destination);
             var reply = await backend.StreamAsync(system, turns, options, progress, requestCancellation.Token);
             if (session == chatSession)
             {
@@ -248,7 +281,9 @@ public partial class MainWindow
             if (ReferenceEquals(generation, requestCancellation)) generation = null;
             chatBusy = false;
             if (session == chatSession) { partialResponse = ""; SaveConversation(); }
-            await RestoreChatAsync();
+            if (!appendedUser || session != chatSession || history.LastOrDefault()?.Role != "assistant" ||
+                !await AppendChatTurnAsync(history.Count - 1)) await RestoreChatAsync();
+            else await ScriptAsync("setBusy", chatBusy);
             if (notice is not null && session == chatSession) await ScriptAsync("showNotice", notice);
         }
         void KeepPartial() { if (session == chatSession && partialResponse.Length > 0) history.Add(Stamp(new ChatMessage("assistant", partialResponse), model: backend.Label)); }
@@ -297,7 +332,7 @@ public partial class MainWindow
     internal async Task NewChatAsync()
     {
         if (chatBusy) return;
-        SaveConversation(); ResetEdit();
+        SaveConversation(); ResetEdit(); ResetDestinationReview();
         conversation = null; history.Clear(); partialResponse = ""; pendingAttachments.Clear();
         await SendAttachmentsAsync(); await RestoreChatAsync(); RefreshHistoryList(); RefreshChatProjects();
     }
@@ -306,7 +341,7 @@ public partial class MainWindow
         if (chatBusy) return;
         var store = Conversations;
         if (store.Load(id) is not { } loaded) return;
-        SaveConversation(); ResetEdit();
+        SaveConversation(); ResetEdit(); ResetDestinationReview();
         conversation = loaded; history.Clear(); partialResponse = "";
         foreach (var m in loaded.Messages)
         {

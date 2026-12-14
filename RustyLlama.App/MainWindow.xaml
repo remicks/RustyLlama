@@ -393,6 +393,10 @@
        <TextBlock Text="Name"/><TextBox x:Name="ProjectNameBox" MaxLength="80" Margin="0,6,0,12"/>
        <TextBlock Text="Instructions (how the model should behave in this project)"/>
        <TextBox x:Name="ProjectInstructionsBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="140" MaxLength="20000" VerticalScrollBarVisibility="Auto" Margin="0,6,0,12"/>
+       <TextBlock Text="Allowed chat destinations" Style="{StaticResource HeadingText}" Margin="0,10,0,8"/>
+       <TextBlock Text="Managed local is always allowed. Select a configured remote model in Chat to allow its exact destination here." TextWrapping="Wrap" Margin="0,0,0,8"/>
+       <ListBox x:Name="ProjectDestinations" DisplayMemberPath="Label" MaxHeight="130" Margin="0,0,0,6"/>
+       <WrapPanel Margin="0,0,0,10" local:Layout.RowGap="8"><Button Content="Allow current chat destination" Click="AllowProjectDestinationClick"/><Button Content="Remove selected destination" Click="RemoveProjectDestinationClick"/></WrapPanel>
        <TextBlock Text="Reference files (text and code)"/>
        <ListBox x:Name="ProjectFilesList" MinHeight="80" MaxHeight="200" Margin="0,6,0,6"/>
        <WrapPanel local:Layout.RowGap="8" Margin="0,0,0,14"><Button Content="Add files…" Click="AddProjectFilesClick"/><Button Content="Remove file" Click="RemoveProjectFileClick"/></WrapPanel>
@@ -494,6 +498,12 @@
       <TextBlock Text="Recent requests" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
       <TextBlock Text="Last 200 in-app requests, kept only for this session. External clients still update live token speed. RAM is the model process working set at completion, not GPU VRAM. Missing measurements are shown as unavailable." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,16"/>
       <WrapPanel Margin="0,0,0,16"><Button Content="Compare models…" Click="ModelComparisonClick" ToolTip="Run the same prompt on two local models"/><Button Content="Clear history" Click="ClearPerformanceClick"/></WrapPanel>
+      <WrapPanel local:Layout.RowGap="8" Margin="0,0,0,8">
+       <Button x:Name="OfflineBenchmarkButton" Content="Run synthetic diagnostic" Click="OfflineBenchmarkClick"/>
+       <Button x:Name="ManagedBenchmarkButton" Content="Benchmark running managed model" Click="ManagedBenchmarkClick"/>
+       <Button x:Name="CancelBenchmarkButton" Content="Cancel benchmark" Click="CancelBenchmarkClick" Visibility="Collapsed"/>
+      </WrapPanel>
+      <TextBlock x:Name="BenchmarkStatus" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,12"/>
       <TextBlock x:Name="PerformanceEmpty" Text="Send a chat message to record your first measurement." Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,14"/>
       <ItemsControl x:Name="PerformanceRows">
        <ItemsControl.ItemTemplate><DataTemplate>

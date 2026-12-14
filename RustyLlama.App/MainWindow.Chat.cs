@@ -188,6 +188,12 @@ public partial class MainWindow
         if (!backend.SupportsImages && files.Any(f => !f.IsText))
         { await ScriptAsync("showNotice", "The local model can read text and code files only. Remove images/PDFs or pick a cloud model."); await ScriptAsync("setBusy", false); return; }
         var destination = CurrentDestination();
+        var project = CurrentProjectId;
+        if (!ProjectDestinationAllowed(project, destination))
+        {
+            await ScriptAsync("showNotice", "This project does not allow the selected destination. Choose the managed model or review the project destination rules.");
+            await ScriptAsync("setBusy", false); return;
+        }
         OutgoingContext? approvedContext = null;
         bool requestedSavedReview = reviewSavedContextFor == destination;
         reviewSavedContextFor = null;
@@ -255,7 +261,7 @@ public partial class MainWindow
             var turns = plan.Turns;
             var options = new ChatOptions(WebSearch: app.Settings.WebSearchEnabled && backend.SupportsWebSearch, Status: status,
                 MaxTokens: replySettings.MaxTokens > 0 ? (backend.IsCloud ? replySettings.MaxTokens : output) : null, Temperature: backend.IsCloud ? null : replySettings.Temperature);
-            if (destination != CurrentDestination() || session != chatSession)
+            if (destination != CurrentDestination() || session != chatSession || project != CurrentProjectId || !ProjectDestinationAllowed(project, destination))
             {
                 notice = "The chat destination changed before sending. Nothing was sent.";
                 return;
@@ -329,19 +335,48 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { app.Server.Log("Chat could not be saved: " + ex.Message); }
     }
+    private async Task ForkChatAsync(int index)
+    {
+        if (chatBusy || app.ChatBar?.Busy == true || index < 0 || index >= history.Count) return;
+        if (!app.Settings.SaveChatHistory || conversation is null)
+        { await ScriptAsync("showNotice", "Forking requires a locally saved chat. Enable saved chats first."); return; }
+        if (!string.IsNullOrWhiteSpace(draftText) || pendingAttachments.Count != 0 || editIndex is not null)
+        { await ScriptAsync("showNotice", "Save or clear the current draft and attachments before forking."); return; }
+        try
+        {
+            var source = conversation.Id;
+            var store = Conversations;
+            var project = CurrentProjectId;
+            var tip = history[index];
+            // No inference and no writes to the original chat or its attachment folder.
+            chatBusy = true;
+            Conversation fork;
+            try { fork = await Task.Run(() => store.Fork(source, index, project, tip)); }
+            finally { chatBusy = false; }
+            await OpenConversationAsync(fork.Id, saveCurrent: false);
+            await ScriptAsync("showNotice", "Fork created locally. The original chat is unchanged.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        { await ScriptAsync("showNotice", "Could not create the fork. The original chat was not changed."); }
+    }
+
     internal async Task NewChatAsync()
     {
         if (chatBusy) return;
         SaveConversation(); ResetEdit(); ResetDestinationReview();
-        conversation = null; history.Clear(); partialResponse = ""; pendingAttachments.Clear();
+        activeProjectId = CurrentProjectId;
+        conversation = null; history.Clear(); partialResponse = ""; draftText = ""; pendingAttachments.Clear();
         await SendAttachmentsAsync(); await RestoreChatAsync(); RefreshHistoryList(); RefreshChatProjects();
     }
-    internal async Task OpenConversationAsync(string id)
+    internal async Task OpenConversationAsync(string id, bool saveCurrent = true)
     {
         if (chatBusy) return;
         var store = Conversations;
         if (store.Load(id) is not { } loaded) return;
-        SaveConversation(); ResetEdit(); ResetDestinationReview();
+        if (loaded.ProjectId != CurrentProjectId && (pendingAttachments.Count != 0 || !string.IsNullOrWhiteSpace(draftText)))
+        { await ScriptAsync("showNotice", "Clear or send the current draft before opening a chat in another project."); return; }
+        if (saveCurrent) SaveConversation();
+        ResetEdit(); ResetDestinationReview();
         conversation = loaded; history.Clear(); partialResponse = "";
         foreach (var m in loaded.Messages)
         {

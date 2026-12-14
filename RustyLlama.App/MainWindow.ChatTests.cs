@@ -285,7 +285,7 @@ public partial class MainWindow
             bar.SetInputForTest("quick question"); await bar.AskAsync();
             if (bar.AnswerText != "Simulated streamed response." || bar.Busy) throw new InvalidOperationException("Chat bar did not get an answer: " + bar.AnswerText);
             int before = history.Count;
-            if (!ImportConversation([new ChatMessage("user", "quick question"), new ChatMessage("assistant", bar.AnswerText)]) || history.Count != before + 2 || history[^2].Content != "quick question")
+            if (!ImportConversation([new ChatMessage("user", "quick question"), new ChatMessage("assistant", bar.AnswerText)], CurrentProjectId) || history.Count != before + 2 || history[^2].Content != "quick question")
                 throw new InvalidOperationException("Open in chat did not add the conversation.");
             SaveUiSnapshot("chat-bar.png", (FrameworkElement)bar.Content); bar.Hide();
             // Usage overlay: no focus, no Alt+Tab entry, click-through only when chosen, live model text.

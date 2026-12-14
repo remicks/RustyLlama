@@ -9,6 +9,7 @@ public partial class MainWindow
     private string? activeProjectId;
     private bool loadingProjects;
     private Project? editingProject;
+    internal string? CurrentProjectId => conversation is { } saved ? saved.ProjectId : activeProjectId;
     private async void ProjectsClick(object sender, RoutedEventArgs e) => await NavigateAsync("Projects");
     private async void MemoryClick(object sender, RoutedEventArgs e) => await NavigateAsync("Memory");
 
@@ -21,7 +22,7 @@ public partial class MainWindow
             var choices = new List<ProjectChoice> { new(null, "None") };
             choices.AddRange(Projects.List().Select(p => new ProjectChoice(p.Id, p.Name)));
             ChatProjectPicker.ItemsSource = choices;
-            var current = conversation?.ProjectId ?? activeProjectId;
+            var current = CurrentProjectId;
             ChatProjectPicker.SelectedItem = choices.FirstOrDefault(c => c.Id == current) ?? choices[0];
         }
         finally { loadingProjects = false; }
@@ -29,8 +30,15 @@ public partial class MainWindow
     private void ChatProjectChanged(object sender, SelectionChangedEventArgs e)
     {
         if (loadingProjects || ChatProjectPicker.SelectedItem is not ProjectChoice choice) return;
-        activeProjectId = choice.Id;
-        if (conversation is not null) { conversation.ProjectId = choice.Id; SaveConversation(); }
+        if (choice.Id == CurrentProjectId) return;
+        if (chatBusy || history.Count != 0 || pendingAttachments.Count != 0 || !string.IsNullOrWhiteSpace(draftText))
+        {
+            RefreshChatProjects();
+            _ = ShowPageNoticeAsync("Start a new chat before changing project. Existing turns and drafts stay in their current project.", "Change project");
+            return;
+        }
+        ResetDestinationReview(); activeProjectId = choice.Id;
+        if (conversation is not null) conversation.ProjectId = choice.Id;
     }
     internal void RefreshWebSearchToggle()
     {
@@ -54,7 +62,41 @@ public partial class MainWindow
         editingProject = project; ProjectEditor.IsEnabled = project is not null;
         ProjectNameBox.Text = project?.Name ?? ""; ProjectInstructionsBox.Text = project?.Instructions ?? "";
         ProjectFilesList.ItemsSource = project?.Files.ToList();
+        ProjectDestinations.ItemsSource = project?.Destinations?.ToList();
         ProjectStatus.Text = project is null ? "Create a project to get started." : "";
+    }
+    private void AllowProjectDestinationClick(object sender, RoutedEventArgs e)
+    {
+        if (editingProject is not { } project) return;
+        var target = CurrentDestination();
+        if (!target.IsRemote || CurrentBackend(out _) is null)
+        { ProjectStatus.Text = "Select and configure the remote model in Chat first."; return; }
+        if (Dialogs.Show(this, "Allow this project to send to " + target.Display + "? Saved context still requires separate approval.", "Allow project destination", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes || target != CurrentDestination()) return;
+        var rules = project.Destinations ??= [];
+        if (!rules.Any(rule => rule?.Kind == target.Kind && rule.Identity == target.Identity))
+            rules.Add(new(target.Kind, target.Identity, target.Display));
+        SaveProjectPolicy(project);
+    }
+    private void RemoveProjectDestinationClick(object sender, RoutedEventArgs e)
+    {
+        if (editingProject is not { } project || ProjectDestinations.SelectedItem is not ProjectDestinationRule rule) return;
+        project.Destinations?.Remove(rule);
+        SaveProjectPolicy(project);
+    }
+    private void SaveProjectPolicy(Project project)
+    {
+        try
+        {
+            Projects.Save(project);
+            ProjectDestinations.ItemsSource = project.Destinations?.ToList();
+            ProjectStatus.Text = "Project destinations saved.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            editingProject = Projects.Get(project.Id);
+            ProjectDestinations.ItemsSource = editingProject?.Destinations?.ToList();
+            ProjectStatus.Text = "Destination rule was not saved.";
+        }
     }
     private void ProjectSelectionChanged(object sender, SelectionChangedEventArgs e) => ShowProject(ProjectList.SelectedItem as Project);
     private void NewProjectClick(object sender, RoutedEventArgs e)
@@ -98,9 +140,11 @@ public partial class MainWindow
     }
     private async void ChatInProjectClick(object sender, RoutedEventArgs e)
     {
-        if (editingProject is null) return;
+        if (editingProject is not { } project || chatBusy) return;
+        if (pendingAttachments.Count != 0 || !string.IsNullOrWhiteSpace(draftText))
+        { ProjectStatus.Text = "Clear or send the current chat draft before opening another project."; return; }
         SaveProjectClick(sender, e);
-        await NewChatAsync(); activeProjectId = editingProject.Id; RefreshChatProjects();
+        await NewChatAsync(); activeProjectId = project.Id; RefreshChatProjects();
         await NavigateAsync("Chat");
     }
 

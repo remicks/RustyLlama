@@ -66,7 +66,7 @@ internal sealed class ChatBarWindow : Window
         send.Click += async (_, _) => await AskAsync(); stop.Click += (_, _) => generation?.Cancel();
         start.Click += async (_, _) => { if (modelPicker.SelectedItem is ModelProfile chosen) app.Window.SelectProfile(chosen.Id); await app.Window.StartSelectedAsync(); Refresh(); };
         copy.Click += (_, _) => { try { Clipboard.SetText(answer.Text); status.Text = "Copied."; } catch (System.Runtime.InteropServices.COMException) { status.Text = "Clipboard is busy. Try again."; } };
-        openInChat.Click += (_, _) => { if (clipboardReply) return; if (app.Window.ImportConversation(conversation)) { Hide(); conversation.Clear(); quickDestination.Reset(); answer.Text = ""; Refresh(); } else status.Text = "The main chat is busy. Try again when its reply finishes."; };
+        openInChat.Click += (_, _) => { if (clipboardReply) return; if (app.Window.ImportConversation(conversation, quickProjectId)) { Hide(); conversation.Clear(); quickDestination.Reset(); answer.Text = ""; Refresh(); } else { status.Text = "Open the original project in Main Chat and wait for any active reply before importing."; status.Visibility = Visibility.Visible; } };
         clear.Click += (_, _) => { clipboardReply = false; conversation.Clear(); quickDestination.Reset(); answer.Text = ""; input.Clear(); Refresh(); input.Focus(); };
         app.Server.Changed += ServerChanged; Closed += (_, _) => app.Server.Changed -= ServerChanged;
         Refresh();
@@ -130,11 +130,23 @@ internal sealed class ChatBarWindow : Window
         UpdateClipActions();
     }
     private readonly DestinationConsent quickDestination = new();
+    private string? quickProjectId;
     internal async Task AskAsync()
     {
         var text = input.Text.Trim();
         if (text.Length == 0 || Busy || app.Window.MainChatBusy || text.Length > 8000 || app.Window.CurrentBackend(out _) is null) return;
+        var project = app.Window.CurrentProjectId;
+        if (conversation.Count != 0 && quickProjectId != project)
+        {
+            status.Text = "Quick Chat has turns from another project. Choose New question before sending here.";
+            status.Visibility = Visibility.Visible; return;
+        }
         var destination = app.Window.CurrentDestination();
+        if (!app.Window.ProjectDestinationAllowed(project, destination))
+        {
+            status.Text = "This project does not allow the selected destination.";
+            status.Visibility = Visibility.Visible; return;
+        }
         if (quickDestination.RequiresConsent(destination))
         {
             var result = Dialogs.Show(this, "Send to " + destination.Display + "?\n\nYes sends your draft and eligible recent Quick Chat turns. No clears previous turns and keeps this draft unsent. Cancel changes nothing.", "Review Quick Chat destination", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
@@ -142,7 +154,9 @@ internal sealed class ChatBarWindow : Window
             { conversation.Clear(); quickDestination.Reset(); answer.Text = ""; return; }
             if (result != MessageBoxResult.Yes || destination != app.Window.CurrentDestination() || app.Window.MainChatBusy) return;
         }
-        if (app.Window.CurrentBackend(out _) is not { } approvedBackend || destination != app.Window.CurrentDestination()) return;
+        if (app.Window.CurrentBackend(out _) is not { } approvedBackend || destination != app.Window.CurrentDestination() ||
+            project != app.Window.CurrentProjectId || !app.Window.ProjectDestinationAllowed(project, destination)) return;
+        quickProjectId = project;
         quickDestination.Record(destination);
         await SendAsync(text, approvedBackend, clipboardOnly: false);
     }

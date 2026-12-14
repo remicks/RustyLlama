@@ -19,6 +19,9 @@ public partial class MainWindow
                 if (root.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String && root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.String)
                     await AddDroppedFileAsync(name.GetString() ?? "", data.GetString() ?? "");
                 return true;
+            case "fork":
+                if (root.TryGetProperty("index", out var branchAt) && branchAt.TryGetInt32(out var branchIndex)) await ForkChatAsync(branchIndex);
+                return true;
             case "edit":
                 if (root.TryGetProperty("index", out var at) && at.TryGetInt32(out var index)) await EditMessageAsync(index);
                 return true;

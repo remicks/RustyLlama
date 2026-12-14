@@ -13,6 +13,7 @@ public sealed class Project
     public string Instructions { get; set; } = "";
     /// <summary>Reference file names stored in the project's folder.</summary>
     public List<string> Files { get; set; } = [];
+    public List<ProjectDestinationRule>? Destinations { get; set; } = [];
     public DateTime Created { get; set; } = DateTime.Now;
 }
 
@@ -32,7 +33,16 @@ public sealed class ProjectStore(string folder)
         }
         return list.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
-    public Project? Get(string? id) => id is null || !ValidId(id) ? null : List().FirstOrDefault(p => p.Id == id);
+    public Project? Get(string? id)
+    {
+        if (string.IsNullOrEmpty(id) || !ValidId(id)) return null;
+        try
+        {
+            var project = JsonSerializer.Deserialize<Project>(File.ReadAllText(Path.Combine(Dir(id), "project.json")), ProfileStore.Json);
+            return project?.Id == id ? project : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
+    }
     public void Save(Project project) { Directory.CreateDirectory(Dir(project.Id)); ProfileStore.WriteAtomic(Path.Combine(Dir(project.Id), "project.json"), JsonSerializer.Serialize(project, ProfileStore.Json)); }
     public void Delete(string id) { if (Directory.Exists(Dir(id))) Directory.Delete(Dir(id), true); }
     public void AddFile(Project project, ChatAttachment file)

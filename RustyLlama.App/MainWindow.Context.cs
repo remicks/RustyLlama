@@ -6,7 +6,7 @@ public partial class MainWindow
 {
     private PromptSnapshot BuildPromptSnapshot(bool cloud, TaskPreset? shortcutPreset = null, bool includeSavedContext = true)
     {
-        var project = includeSavedContext ? Projects.Get(conversation?.ProjectId ?? activeProjectId) : null;
+        var project = includeSavedContext ? Projects.Get(CurrentProjectId) : null;
         var files = project is null ? [] : Projects.ReadFileDetails(project, cloud ? 400000 : 6000);
         var memory = includeSavedContext && app.Settings.MemoryEnabled ? Memory.Load() : [];
         var preset = shortcutPreset ?? TaskPresets.Find(app.Settings.TaskPreset, app.Settings);

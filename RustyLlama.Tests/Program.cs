@@ -153,6 +153,7 @@ try
     OverlayTests.Run(Path.Combine(root, "overlay"), Check);
     await PortableTests.RunAsync(Path.Combine(root, "portable"), Check);
     await CloudTests.RunAsync(Path.Combine(root, "cloud"), Check);
+    await ProjectChatToolsTests.RunAsync(Path.Combine(root, "project-chat-tools"), Check);
     await ModelWorkflowTests.RunAsync(Path.Combine(root, "workflow"), Check);
     ContextTests.Run(Path.Combine(root, "context"), Check);
     await EngineAdvisorTests.RunAsync(Check);

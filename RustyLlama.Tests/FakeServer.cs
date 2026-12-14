@@ -62,6 +62,7 @@ internal static class FakeServer
                     "data: [DONE]\n\n"
                 };
                 if (Path.GetFileName(Value("-m")) == "truncated.gguf") events = events[..2];
+                if (Path.GetFileName(Value("-m")) == "unsupported.gguf") events[3] = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n";
                 var size = events.Sum(x => Encoding.UTF8.GetByteCount(x));
                 try
                 {
@@ -87,6 +88,10 @@ internal static class FakeServer
         await using var server = new ModelServer(store);
         await server.StartAsync(profile);
         check(server.IsReady && server.Compute == "CPU", "Simulated backend starts without GPU inference");
+        var beforeBenchmark = server.Performance.Entries.Count;
+        var benchmark = await server.BenchmarkRunningModelAsync(default);
+        check(benchmark.FirstChunkMs is >= 0 && benchmark.Chunks == 3 && benchmark.Tokens == 3 && benchmark.RuntimeTokensPerSecond == 10 &&
+              server.Performance.Entries.Count == beforeBenchmark, "Managed benchmark measures real protocol events on isolated fake runtime without persisting performance history");
         var answer = await server.ChatAsync([new("user", "test")], default);
         check(answer.Contains("Simulated response"), "Chat requests use the authenticated owned backend");
         check(server.Tokens.LastRate == 42 && server.Tokens.LastTokens == 42, "Embedded chat completion timing reaches telemetry");
@@ -163,7 +168,13 @@ internal static class FakeServer
         var unsupportedDeadline = DateTime.UtcNow.AddSeconds(5);
         while (server.Tokens.Phase != "Speed unavailable" && DateTime.UtcNow < unsupportedDeadline) await Task.Delay(25);
         check(server.IsReady && server.Tokens.Phase == "Speed unavailable", "Unsupported telemetry leaves the model ready and reports unavailable");
+        var withoutUsage = await server.BenchmarkRunningModelAsync(default);
+        check(withoutUsage.Tokens is null && withoutUsage.RuntimeTokensPerSecond is null && withoutUsage.CharactersPerSecond is > 0,
+            "Managed benchmark reports observed characters rather than inventing tokens when the runtime omits usage");
         await server.StopAsync();
+        bool blockedBenchmark = false;
+        try { await server.BenchmarkRunningModelAsync(default); } catch (InvalidOperationException) { blockedBenchmark = true; }
+        check(blockedBenchmark && !server.IsReady, "Managed benchmark refuses a stopped model without starting it");
         profile.Model = model; profile.Port = Port();
         await server.StartAsync(profile);
         using var http = new HttpClient(new HttpClientHandler { UseProxy = false });

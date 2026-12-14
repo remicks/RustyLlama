@@ -146,6 +146,7 @@ function addMessage(role,text,time,extra){
   row.rawText=text;
   const actions=document.createElement('div');actions.className='actions';
   actions.append(button('Copy','Copy this message',()=>post({type:'copy',text:row.rawText})));
+  if(Number.isInteger(extra.index))actions.append(button('Fork','Create a separate chat ending here',()=>post({type:'fork',index:extra.index}),true));
   if(user&&Number.isInteger(extra.index))actions.append(button('Edit','Edit this message and send it again',()=>post({type:'edit',index:extra.index}),true));
   const tailAction=(label,title,handler)=>{const b=button(label,title,handler,true);b.dataset.tailAction='true';actions.append(b);};
   if(!user&&extra.last&&extra.truncated)tailAction('Continue','Ask the model to carry on where this reply stopped',()=>run('continue'));
@@ -155,6 +156,13 @@ function addMessage(role,text,time,extra){
   const files=fileChips(extra.files||[]);
   content.append(header);if(files)content.append(files);content.append(bubble,actions);row.append(avatar,content);setHeader(row);
   messages.append(row);keepActivityLast();return row;
+}
+function benchmarkSyntheticRender(text){
+  const start=performance.now(),probe=document.createElement('div');
+  probe.style.cssText='position:fixed;left:-2000px;top:0;width:640px;pointer-events:none;visibility:hidden';
+  document.body.append(probe);
+  try{renderContent(probe,text);probe.getBoundingClientRect();return performance.now()-start;}
+  finally{probe.remove();}
 }
 let lastSavedRow=null,savedMessageCount=0;
 function restoreMessages(items){

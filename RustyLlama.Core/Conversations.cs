@@ -132,6 +132,61 @@ public sealed class ConversationStore(string folder)
         return ConversationSummary.Order(ReadAll().Where(e => e.Summary!.Title.Contains(text, StringComparison.OrdinalIgnoreCase) || e.Text.Contains(text, StringComparison.OrdinalIgnoreCase))
             .Select(e => e.Summary!));
     }
+    public Conversation Fork(string sourceId, int index, string? expectedProjectId, ChatMessage? expectedTip = null)
+    {
+        var source = Load(sourceId);
+        if (source is null || source.Id != sourceId || source.ProjectId != expectedProjectId ||
+            source.Messages is null || index < 0 || index >= source.Messages.Count || source.Messages[0]?.Role != "user" || source.Messages[index] is null ||
+            (expectedTip is not null && (source.Messages[index].Role != expectedTip.Role || source.Messages[index].Content != expectedTip.Content)))
+            throw new InvalidDataException("The requested saved chat prefix is unavailable.");
+        var fork = new Conversation
+        {
+            Title = "Fork: " + source.Title[..Math.Min(source.Title.Length, 72)],
+            ProjectId = source.ProjectId,
+            ModelKey = source.ModelKey
+        };
+        try
+        {
+            foreach (var message in source.Messages.Take(index + 1))
+            {
+                if (message is null || message.Attachments is null) throw new InvalidDataException("A saved turn is unavailable.");
+                var copy = new StoredMessage { Role = message.Role, Content = message.Content, Time = message.Time,
+                    Model = message.Model, InputTokens = message.InputTokens, OutputTokens = message.OutputTokens, Cost = message.Cost };
+                foreach (var stored in message.Attachments)
+                {
+                    var file = ReadForkAttachment(source.Id, stored);
+                    copy.Attachments.Add(SaveAttachment(fork.Id, file));
+                }
+                fork.Messages.Add(copy);
+            }
+            Save(fork);
+            return fork;
+        }
+        catch
+        {
+            try { Delete(fork.Id); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    private ChatAttachment ReadForkAttachment(string sourceId, StoredAttachment stored)
+    {
+        if (stored is null || string.IsNullOrWhiteSpace(stored.File) || Path.GetFileName(stored.File) != stored.File ||
+            stored.File.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || stored.File is "." or "..")
+            throw new InvalidDataException("A saved attachment name is invalid.");
+        var folder = FilesFor(sourceId);
+        var path = Path.Combine(folder, stored.File);
+        if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0 ||
+            (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("A saved attachment cannot be a linked file.");
+        using var stream = File.OpenRead(path);
+        if (stream.Length != stored.Size || stream.Length > ChatAttachment.MaxBytes || stream.Length <= 0)
+            throw new InvalidDataException("A saved attachment size does not match.");
+        var data = new byte[(int)stream.Length];
+        stream.ReadExactly(data);
+        return new ChatAttachment(stored.Name, stored.MediaType, data);
+    }
+
     public StoredAttachment SaveAttachment(string conversationId, ChatAttachment file)
     {
         var dir = FilesFor(conversationId); Directory.CreateDirectory(dir);

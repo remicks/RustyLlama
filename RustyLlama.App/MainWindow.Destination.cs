@@ -28,6 +28,9 @@ public partial class MainWindow
     private static string DestinationIdentity(params string?[] parts) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(parts)));
 
+    internal bool ProjectDestinationAllowed(string? projectId, ChatDestination destination) =>
+        ProjectDestinationPolicy.Allows(projectId, !destination.IsRemote || projectId is null ? null : Projects.Get(projectId), destination);
+
     private RemoteSendChoice ReviewRemoteSend(ChatDestination destination, OutgoingContext preview)
     {
         if (app.IsUiTest) return RemoteSendChoice.Cancel;

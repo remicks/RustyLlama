@@ -58,8 +58,9 @@ public partial class MainWindow
     private void ToggleOverlayClick(object sender, RoutedEventArgs e) => app.ToggleOverlay();
     private void OpenChatBarClick(object sender, RoutedEventArgs e) => app.OpenChatBar();
     /// <summary>Moves a quick-chat conversation into the main chat. Refused while the main chat is answering.</summary>
-    internal bool ImportConversation(IReadOnlyList<ChatMessage> messages)
+    internal bool ImportConversation(IReadOnlyList<ChatMessage> messages, string? sourceProjectId)
     {
+        if (sourceProjectId != CurrentProjectId) return false;
         if (chatBusy || messages.Count == 0) return chatBusy ? false : true;
         ResetDestinationReview();
         foreach (var m in messages) history.Add(Stamp(new ChatMessage(m.Role, m.Content)));

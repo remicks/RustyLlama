@@ -12,6 +12,7 @@ public partial class MainWindow
         var exe = Path.Combine(app.Store.Folder, "test-runtime", "RustyLlama.Tests.exe");
         if (!File.Exists(exe)) throw new FileNotFoundException("UI tests require the simulated test runtime in the isolated data directory.");
         var model = Path.Combine(app.Store.Folder, "fake.gguf"); File.WriteAllText(model, "test fixture");
+        await RunProfileEditorTestAsync(exe, model);
         using var port = new TcpListener(IPAddress.Loopback, 0); port.Start();
         int number = ((IPEndPoint)port.LocalEndpoint).Port; port.Stop();
         async Task Wait(Func<Task<bool>> condition, string name)
@@ -46,20 +47,71 @@ public partial class MainWindow
             if (!await Js("(()=>{const b=document.querySelector('.assistant .bubble');return b.querySelector('h3').textContent==='Title'&&b.querySelector('strong').textContent==='bold'&&b.querySelector('em').textContent==='it'&&b.querySelector('code.inline').textContent==='code'&&b.querySelector('.link').textContent==='site (https://example.test)'&&b.querySelectorAll('ul li').length===3&&b.querySelector('ol li').textContent==='first'&&b.querySelectorAll('td').length===2&&b.querySelector('blockquote').textContent==='quoted'&&!!b.querySelector('hr')&&!b.querySelector('a,img,script')&&b.textContent.includes('learn C#')})()"))
                 throw new InvalidOperationException("A formatted reply did not render safely.");
             await SaveChatSnapshotAsync("chat-markdown.png");
-            // Collapsing the chat controls gives the conversation the room the title, status card and tool row took.
+            // With a model running the status card is one line and the options are folded, so the conversation gets the room.
+            // Both open and fold again on demand; the options choice is remembered.
             {
                 double oldWidth = Width, oldHeight = Height;
                 Width = 1120; Height = 780; await Task.Delay(300); UpdateLayout();
-                var expanded = web?.ActualHeight ?? 0;
-                ChatControlsToggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); await Task.Delay(150); UpdateLayout();
-                var collapsed = web?.ActualHeight ?? 0;
-                if (PageHeader.IsVisible || StatusCard.IsVisible || ChatToolbarExtras.IsVisible || !ChatPrivacyText.IsVisible || !app.Store.Load().ChatControlsCollapsed || collapsed < expanded + 250)
-                    throw new InvalidOperationException($"Collapsing the chat controls failed: chat {expanded:0} -> {collapsed:0}px.");
-                await SaveChatSnapshotAsync("chat-collapsed.png"); SaveUiSnapshot("chat-collapsed-window.png");
-                ChatControlsToggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); await Task.Delay(150); UpdateLayout();
-                if (!PageHeader.IsVisible || !StatusCard.IsVisible || !ChatToolbarExtras.IsVisible || app.Store.Load().ChatControlsCollapsed || Math.Abs((web?.ActualHeight ?? 0) - expanded) > 1)
-                    throw new InvalidOperationException("Expanding the chat controls did not restore them.");
+                void Press(Button b) { b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); UpdateLayout(); }
+                var folded = web?.ActualHeight ?? 0;
+                if (PageHeader.IsVisible || !StatusCard.IsVisible || StatusDetails.IsVisible || OptionsBody.IsVisible || !OptionsHeader.IsVisible || !ChatPrivacyText.IsVisible || OptionsSummary.Text.Length == 0 || folded < 520)
+                    throw new InvalidOperationException($"Chat did not start with its controls folded: chat {folded:0}px, summary '{OptionsSummary.Text}'.");
+                await SaveChatSnapshotAsync("chat-folded.png"); SaveUiSnapshot("chat-folded-window.png");
+                Press(StatusToggle); Press(OptionsToggle); await Task.Delay(150); UpdateLayout();
+                var open = web?.ActualHeight ?? 0;
+                if (!StatusDetails.IsVisible || !OptionsBody.IsVisible || !app.Store.Load().ChatOptionsExpanded || OptionsSummary.Text.Length != 0 || open > folded - 120)
+                    throw new InvalidOperationException($"Opening the status and options failed: chat {folded:0} -> {open:0}px.");
+                SaveUiSnapshot("chat-open-window.png");
+                Press(StatusToggle); Press(OptionsToggle); await Task.Delay(150); UpdateLayout();
+                if (StatusDetails.IsVisible || OptionsBody.IsVisible || app.Store.Load().ChatOptionsExpanded || Math.Abs((web?.ActualHeight ?? 0) - folded) > 1)
+                    throw new InvalidOperationException("Folding the status and options again did not restore the chat height.");
                 Width = oldWidth; Height = oldHeight; await Task.Delay(150);
+            }
+            // Pop out: the same chat (same WebView, same messages, same draft) moves into its own window, docks to the
+            // screen edge and comes back.
+            {
+                await ScriptAsync("setDraft", "draft survives");
+                var view = web; var messagesBefore = await web!.CoreWebView2.ExecuteScriptAsync("document.querySelectorAll('.message').length");
+                DetachChat(); await Task.Delay(400);
+                if (chatWindow is not { IsVisible: true } popped || ChatPage.Parent != popped.Host || !ReferenceEquals(web, view) || !ChatDetachedNotice.IsVisible || app.Store.Load().ChatDetached != true)
+                    throw new InvalidOperationException("The chat did not move into its own window.");
+                if (await web!.CoreWebView2.ExecuteScriptAsync("document.querySelectorAll('.message').length") != messagesBefore || !await Js("document.getElementById('prompt').value==='draft survives'"))
+                    throw new InvalidOperationException("The chat lost its messages or draft when it moved.");
+                if (popped.Status.Text != StatusText.Text || popped.StopButton.IsVisible != StopButton.IsEnabled || popped.StartButton.IsVisible != StartButton.IsEnabled) throw new InvalidOperationException("The chat window does not show the model status.");
+                SaveUiSnapshot("chat-popped-out.png", (FrameworkElement)popped.Content);
+                popped.SetDocked(true); await Task.Delay(500);
+                if (!popped.Topmost || popped.ActualWidth > app.Settings.SidebarWidth + 40 || !app.Store.Load().ChatWindowDocked) throw new InvalidOperationException($"The chat window did not dock: {popped.ActualWidth:0}px, topmost {popped.Topmost}.");
+                popped.SetDocked(false); await Task.Delay(300);
+                if (popped.Topmost || app.Store.Load().ChatWindowDocked) throw new InvalidOperationException("The chat window did not undock.");
+                popped.Close(); await Task.Delay(400);
+                if (chatWindow is not null || ChatPage.Parent != PageHost || !ReferenceEquals(web, view) || ChatDetachedNotice.IsVisible || app.Store.Load().ChatDetached || popped.IsVisible)
+                    throw new InvalidOperationException("Closing the chat window did not bring the chat back.");
+                if (!await Js("document.getElementById('prompt').value==='draft survives'")) throw new InvalidOperationException("The chat lost its draft coming back.");
+                await ScriptAsync("setDraft", "");
+            }
+            // Your own presets: saved from the presets window, listed under Task, and picked with a /shortcut that is not sent.
+            {
+                var presetsWindow = new PresetsWindow(this, app); presetsWindow.Show();
+                presetsWindow.FillForTest("Code", "x y", "Bad shortcut"); var refused = !presetsWindow.Save();
+                presetsWindow.FillForTest("Release notes", "/notes", "Write short, plain release notes.");
+                if (!refused || !presetsWindow.Save() || app.Store.Load().CustomPresets.SingleOrDefault() is not { Shortcut: "notes" }) throw new InvalidOperationException("The presets window did not validate and save a preset.");
+                SaveUiSnapshot("presets-window.png", (FrameworkElement)presetsWindow.Content); presetsWindow.Close(); RefreshTaskPresets();
+                var sent = history.Count;
+                await SubmitChatAsync("/notes");
+                if (app.Settings.TaskPreset != TaskPresets.CustomPrefix + app.Settings.CustomPresets[0].Id || TaskPresetPicker.Items.Count != 4 || history.Count != sent || !OptionsSummary.Text.Contains("Release notes"))
+                    throw new InvalidOperationException("Typing /notes did not switch to the custom preset (or it sent a message).");
+                TaskPresetPicker.SelectedItem = TaskPresetPicker.Items[0];
+                app.Settings.CustomPresets.Clear(); app.Save(); RefreshTaskPresets();
+            }
+            // Rename and pin the open chat: the new name and pin survive the next save of the conversation.
+            {
+                var keptConversation = conversation; var keptHistory = history.ToList();
+                var pinTest = new Conversation { Title = "Pin me" }; pinTest.Messages.Add(new StoredMessage { Role = "user", Content = "hello" }); Conversations.Save(pinTest);
+                await OpenConversationAsync(pinTest.Id);
+                RenameChat(pinTest.Id, "Renamed chat"); PinChat(pinTest.Id, true); SaveConversation();
+                if (Conversations.Load(pinTest.Id) is not { Title: "Renamed chat", Pinned: true } || Conversations.List()[0].Id != pinTest.Id) throw new InvalidOperationException("Rename or pin was lost when the chat was pinTest again.");
+                await NewChatAsync(); Conversations.Delete(pinTest.Id); // New chat saves the open one first
+                conversation = keptConversation; history.AddRange(keptHistory);
             }
             await RestoreChatAsync();
             if (!await Js("document.querySelectorAll('.message').length===2 && document.querySelectorAll('.message .actions .action').length===7 && document.querySelector('.message.user time').textContent.length>0"))
@@ -144,7 +196,7 @@ public partial class MainWindow
             if (ChatModelPicker.Items.Count != 4 || CloudSelected || ((ChatModelChoice)ChatModelPicker.Items[0]).Label != "ON THIS PC" || !((ChatModelChoice)ChatModelPicker.Items[0]).IsHeader) throw new InvalidOperationException("Without keys the picker should offer On this PC, the local model, a Cloud header and Connect a cloud model.");
             CloudKeys.Set(CloudProvider.Anthropic, "sk-ant-api03-UITESTUITESTUITESTUITEST");
             RefreshChatModels(); SelectChatModel("anthropic:claude-sonnet-5-5"); await ChatModelSwitchedAsync();
-            if (!CloudSelected || CurrentBackend(out _) is not AnthropicChatBackend || !ChatPrivacyText.Text.Contains("Anthropic") || ChatModelPicker.Items.Count != 7 || ChatModelLabel != "Claude Sonnet 5.5" || ((ChatModelChoice)ChatModelPicker.Items[2]).Label != "☁ CLOUD · CLAUDE (sent to Anthropic)"
+            if (!CloudSelected || CurrentBackend(out _) is not AnthropicChatBackend || !ChatPrivacyText.Text.Contains("Anthropic") || ChatModelPicker.Items.Count != 7 || ChatModelLabel != "Claude Sonnet 5.5" || ((ChatModelChoice)ChatModelPicker.Items[2]).Label != "CLOUD · CLAUDE (sent to Anthropic)" || ((ChatModelChoice)ChatModelPicker.Items[3]).Icon != CloudIcon
                 || CloudChatBadge.Visibility != Visibility.Visible || !CloudChatText.Text.Contains("Claude Sonnet 5.5 · cloud") || !StatusText.Text.StartsWith("Local model: "))
                 throw new InvalidOperationException($"Choosing a Claude model did not apply: {ChatPrivacyText.Text} | items {ChatModelPicker.Items.Count} | label {ChatModelLabel} | header {ChatModelPicker.Items[2]} | badge {CloudChatBadge.Visibility} {CloudChatText.Text} | status {StatusText.Text}");
             await Wait(() => Js("document.body.dataset.style.length>0 && ready"), "chat ready with a cloud model");
@@ -253,14 +305,35 @@ public partial class MainWindow
             if (app.Server.IsReady) throw new InvalidOperationException("Disabling Gaming mode started a model.");
             // While stopped, the chat's local entry names the model selected in the status card, not the last one that ran.
             RefreshChatModels();
-            if (LocalModelName != Selected?.Name || ((ChatModelChoice)ChatModelPicker.Items[1]).Label != "🖥 " + Selected?.Name) throw new InvalidOperationException("The stopped local model entry does not follow the selected model: " + ((ChatModelChoice)ChatModelPicker.Items[1]).Label);
+            if (LocalModelName != Selected?.Name || ((ChatModelChoice)ChatModelPicker.Items[1]).Label != Selected?.Name || ((ChatModelChoice)ChatModelPicker.Items[1]).Icon != PcIcon) throw new InvalidOperationException("The stopped local model entry does not follow the selected model: " + ((ChatModelChoice)ChatModelPicker.Items[1]).Label);
             if (CloudChatBadge.Visibility == Visibility.Visible || StatusText.Text.StartsWith("Local model")) throw new InvalidOperationException("The cloud badge showed for the local model.");
             // Default window size: the nav list fits without scrolling and the chat toolbar is one row with a one-line privacy note.
             await NavigateAsync("Chat"); WindowState = WindowState.Normal; Width = 1120; Height = 780; UpdateLayout(); await Task.Delay(100); UpdateLayout();
             if (NavScroll.ScrollableHeight > 0.5) throw new InvalidOperationException("The navigation list overflows at the default window size: " + NavScroll.ScrollableHeight);
+            // The navigation is never narrower than its longest label, in every bundled font; it can be dragged wider and reset.
+            var userFont = app.Settings.UiFont;
+            foreach (var font in FontCatalog.Names)
+            {
+                app.Settings.UiFont = font; ThemeManager.Apply(app.Settings); await Task.Delay(60); UpdateLayout(); FitNav(); UpdateLayout();
+                NavPane.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                if (NavPane.DesiredSize.Width > NavColumn.ActualWidth + 0.5) throw new InvalidOperationException($"The navigation cuts off labels in {font}: needs {NavPane.DesiredSize.Width:0}px, has {NavColumn.ActualWidth:0}px.");
+                if (font == "Montserrat") SaveUiSnapshot("nav-montserrat.png");
+            }
+            app.Settings.UiFont = userFont; ThemeManager.Apply(app.Settings); await Task.Delay(60); UpdateLayout();
+            {
+                var fit = NavColumn.MinWidth;
+                app.Settings.NavWidth = fit + 80; FitNav(); UpdateLayout();
+                if (Math.Abs(NavColumn.ActualWidth - (fit + 80)) > 1) throw new InvalidOperationException("A dragged navigation width was not applied.");
+                app.Settings.NavWidth = 10; FitNav(); UpdateLayout();
+                if (NavColumn.ActualWidth < fit - 0.5) throw new InvalidOperationException("The navigation got narrower than its labels.");
+                NavSplitterDoubleClick(NavSplitter, null!); UpdateLayout();
+                if (app.Store.Load().NavWidth != 0 || Math.Abs(NavColumn.ActualWidth - fit) > 1) throw new InvalidOperationException("Double-clicking the navigation edge did not reset its width.");
+            }
+            app.Settings.ChatOptionsExpanded = true; ApplyChatLayout(); UpdateLayout();
             if (ChatToolbar.ActualHeight > 50 || ChatPrivacyText.ActualHeight > 24 || Math.Abs(HistoryToggle.ActualHeight - ChatModelPicker.ActualHeight) > 1)
                 throw new InvalidOperationException($"Chat toolbar layout is off: row {ChatToolbar.ActualHeight}, note {ChatPrivacyText.ActualHeight}, button {HistoryToggle.ActualHeight} vs picker {ChatModelPicker.ActualHeight}; width {ChatToolbar.ActualWidth:0}: " + string.Join(", ", ChatToolbar.Children.OfType<FrameworkElement>().Select(c => c.ActualWidth.ToString("0"))));
             SaveUiSnapshot("chat-toolbar.png");
+            app.Settings.ChatOptionsExpanded = false; ApplyChatLayout(); UpdateLayout();
             await OpenAddModelsAsync(cloud: false);
             if (PageTitle.Text != "Add models" || CloudTabShown || LocalModelsPanel.Visibility != Visibility.Visible) throw new InvalidOperationException("Add models did not open on the local downloads tab.");
             SaveUiSnapshot("add-models-local.png");

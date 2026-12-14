@@ -14,6 +14,9 @@ internal sealed class ChatBarWindow : Window
     private readonly Button send = new() { Content = "Ask", Margin = new(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }, stop = new() { Content = "Stop", Margin = new(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }, start = new() { Content = "Start model" };
     private readonly Button copy = new() { Content = "Copy" }, openInChat = new() { Content = "Open in chat" }, clear = new() { Content = "New question" };
     private readonly StackPanel actions = new() { Orientation = Orientation.Horizontal, Margin = new(0, 10, 0, 0) };
+    /// <summary>One click asks about the text on the clipboard: Explain, Summarize, Fix or Translate.</summary>
+    private readonly WrapPanel clipActions = new() { Margin = new(0, 10, 0, 0) };
+    private string clipboardText = "";
     private readonly List<ChatMessage> conversation = [];
     private readonly System.Windows.Documents.Run brandModel = new() { FontSize = 12 };
     private CancellationTokenSource? generation;
@@ -45,9 +48,18 @@ internal sealed class ChatBarWindow : Window
         row.Children.Add(stop); row.Children.Add(send); row.Children.Add(field);
         foreach (var b in new UIElement[] { copy, openInChat, clear, modelPicker, start }) actions.Children.Add(b);
         var help = new TextBlock { Text = "Enter to ask · Shift+Enter for a new line · Esc to hide", FontSize = 11, Margin = new(2, 8, 0, 0) }; help.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
-        var stack = new StackPanel(); stack.Children.Add(header); stack.Children.Add(row); stack.Children.Add(status); stack.Children.Add(answer); stack.Children.Add(actions); stack.Children.Add(help);
+        var clipLabel = new TextBlock { Text = "Clipboard:", FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, Margin = new(2, 0, 8, 4) }; clipLabel.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+        clipActions.Children.Add(clipLabel);
+        foreach (var (key, label) in QuickActions.All)
+        {
+            var b = new Button { Content = label, Margin = new(0, 0, 6, 4), Padding = new(12, 4, 12, 4), FontSize = 12.5, Tag = key, ToolTip = label + " the text on your clipboard" };
+            b.SetResourceReference(StyleProperty, "QuietButton");
+            b.Click += async (_, _) => await AskAboutClipboardAsync(key);
+            clipActions.Children.Add(b);
+        }
+        var stack = new StackPanel(); stack.Children.Add(header); stack.Children.Add(row); stack.Children.Add(clipActions); stack.Children.Add(status); stack.Children.Add(answer); stack.Children.Add(actions); stack.Children.Add(help);
         frame.Child = stack; Content = frame;
-        input.TextChanged += (_, _) => hint.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        input.TextChanged += (_, _) => { hint.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; UpdateClipActions(); };
         input.PreviewKeyDown += async (_, e) => { if (e.Key == Key.Enter && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) { e.Handled = true; await AskAsync(); } };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Hide(); } };
         Deactivated += (_, _) => { if (!Busy && IsVisible) Hide(); };
@@ -65,8 +77,25 @@ internal sealed class ChatBarWindow : Window
     {
         var work = SystemParameters.WorkArea;
         Left = work.Left + (work.Width - Width) / 2; Top = work.Top + work.Height * 0.18;
-        Refresh(); Show(); Activate(); input.Focus(); input.SelectAll();
+        ReadClipboard(); Refresh(); Show(); Activate(); input.Focus(); input.SelectAll();
     }
+    /// <summary>Reads text from the clipboard when the bar opens (nothing is read while it is closed).</summary>
+    private void ReadClipboard()
+    {
+        try { clipboardText = Clipboard.ContainsText() ? Clipboard.GetText().Trim() : ""; }
+        catch (System.Runtime.InteropServices.COMException) { clipboardText = ""; }
+    }
+    private void UpdateClipActions() =>
+        clipActions.Visibility = clipboardText.Length > 0 && input.Text.Length == 0 && answer.Text.Length == 0 && !Busy ? Visibility.Visible : Visibility.Collapsed;
+    internal async Task AskAboutClipboardAsync(string key)
+    {
+        if (clipboardText.Length == 0 || Busy) return;
+        var language = System.Globalization.CultureInfo.CurrentUICulture is { IsNeutralCulture: false, Parent.EnglishName: { Length: > 0 } parent } ? parent : System.Globalization.CultureInfo.CurrentUICulture.EnglishName;
+        input.Text = QuickActions.Build(key, clipboardText, language);
+        await AskAsync();
+    }
+    internal void SetClipboardTextForTest(string text) { clipboardText = text; UpdateClipActions(); }
+    internal bool ClipActionsShownForTest => clipActions.IsVisible;
     private void Refresh()
     {
         var s = app.Server; bool hasAnswer = answer.Text.Length > 0;
@@ -89,6 +118,7 @@ internal sealed class ChatBarWindow : Window
         hint.Text = app.Window.SelectedCloudModel is { } cloud ? "Ask " + cloud.Label + " (sent to " + (cloud.Provider == CloudProvider.Anthropic ? "Anthropic" : "OpenAI") + ")…"
             : app.Window.ExternalSelected ? "Ask " + app.Window.ChatModelLabel + "…" : "Ask your local model…";
         status.Visibility = status.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateClipActions();
     }
     internal async Task AskAsync()
     {
@@ -105,7 +135,7 @@ internal sealed class ChatBarWindow : Window
         try
         {
             var turns = conversation.TakeLast(6).SkipWhile(m => m.Role != "user").Select(m => new ChatTurn(m.Role, m.Content)).ToList();
-            var result = await backend.StreamAsync("You are a helpful assistant answering quick questions. Be concise. Use fenced code blocks for code. " + TaskPresets.Find(app.Settings.TaskPreset).Instructions, turns, new ChatOptions(), progress, generation.Token);
+            var result = await backend.StreamAsync("You are a helpful assistant answering quick questions. Be concise. Use fenced code blocks for code. " + TaskPresets.Find(app.Settings.TaskPreset, app.Settings).Instructions, turns, new ChatOptions(), progress, generation.Token);
             var reply = result.Text;
             answer.Text = reply; conversation.Add(new ChatMessage("assistant", reply)); status.Text = result.Note ?? (result.Usage?.Cost is { } cost ? $"{result.Usage.InputTokens + result.Usage.OutputTokens:N0} tokens · ${cost:0.0000}" : "");
         }

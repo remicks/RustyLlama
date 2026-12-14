@@ -118,10 +118,11 @@ public sealed partial class ModelServer : IAsyncDisposable
         if (profile.Acceleration == "CPU") { Add("-ngl", "0"); if (profile.Runtime == "llama.cpp") Add("--device", "none"); }
         else
         {
-            Add("-ngl", "999");
+            Add("-ngl", profile.Runtime == "llama.cpp" && profile.GpuLayers != "all" ? profile.GpuLayers : "999");
             if (profile.Runtime == "llama.cpp" && profile.Acceleration == "Vulkan")
                 Add("--device", string.IsNullOrEmpty(profile.Device) ? "Vulkan0" : profile.Device);
         }
+        foreach (var a in LlamaOptions.Arguments(profile)) Add(a);
         if (profile.ExcludeOverlays)
         {
             info.Environment["VK_LOADER_LAYERS_DISABLE"] = "~implicit~";

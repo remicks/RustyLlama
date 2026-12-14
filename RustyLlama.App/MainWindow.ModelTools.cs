@@ -6,6 +6,25 @@ public partial class MainWindow
         if (initializing || TaskPresetPicker.SelectedItem is not TaskPreset preset) return;
         app.Settings.TaskPreset = preset.Id; app.Save();
     }
+    /// <summary>Built-in and custom presets in the Task picker, keeping the chosen one.</summary>
+    internal void RefreshTaskPresets()
+    {
+        var was = initializing; initializing = true;
+        try
+        {
+            var all = TaskPresets.For(app.Settings);
+            TaskPresetPicker.ItemsSource = all;
+            TaskPresetPicker.SelectedItem = all.FirstOrDefault(p => p.Id == app.Settings.TaskPreset) ?? all[0];
+        }
+        finally { initializing = was; }
+        UpdateOptionsSummary();
+    }
+    private void ManagePresetsClick(object sender, RoutedEventArgs e)
+    {
+        var window = new PresetsWindow(Window.GetWindow(TaskPresetPicker) ?? this, app);
+        window.ShowDialog();
+        if (window.Changed) RefreshTaskPresets();
+    }
     private async void ModelStorageClick(object sender, RoutedEventArgs e) => await OpenModelToolsAsync(true);
     private async void ModelComparisonClick(object sender, RoutedEventArgs e) => await OpenModelToolsAsync(false);
     private async Task OpenModelToolsAsync(bool storage)

@@ -79,6 +79,25 @@ internal static class CloudTests
         check(new ConversationStore(Path.Combine(root, "Chats")).List().Single().Messages == 3 && chats.Search("doubly linked").Count == 1 &&
               chats.Search("two pointers instead").Count == 1 && chats.Search("three pointers").Count == 0,
               "Chat search sees new messages and files changed on disk (the remembered index never goes stale)");
+        // Rename, pin and export.
+        var older = new Conversation { Title = "Older chat" }; older.Messages.Add(new StoredMessage { Role = "user", Content = "hi" }); chats.Save(older);
+        older.Updated = DateTime.Now.AddDays(-3); chats.Save(older, touch: false);
+        var keptDate = chats.Load(older.Id)!.Updated;
+        check(chats.List()[0].Id == c.Id && chats.SetPinned(older.Id, true) && chats.List()[0].Id == older.Id && chats.List()[0].Pinned && chats.Search("hi")[0].Id == older.Id &&
+              chats.Load(older.Id)!.Updated == keptDate, "Pinned chats stay on top, in search too, without changing their date");
+        check(chats.Rename(older.Id, "   Plan   the\n release  ") == "Plan the release" && chats.Rename(older.Id, "   ") == "Plan the release" && chats.Rename(older.Id, new string('x', 300))!.Length == 120 &&
+              chats.Rename("0123456789abcdef0123456789abcdef", "gone") is null, "Renaming tidies spaces, ignores blank names, caps the length and skips missing chats");
+        chats.Delete(older.Id);
+        var md = ChatExport.ToMarkdown(chats.Load(c.Id)!); var json = ChatExport.ToJson(chats.Load(c.Id)!);
+        check(md.StartsWith("# " + c.Title + "\n") && md.Contains("**You** · ") && md.Contains("**Claude Sonnet 5.5** · ") && md.Contains("Attached: " + a1.Name + " (") && md.Contains("Use two pointers instead.") && !md.Contains("\r"),
+              "Markdown export has the title, who said what, attachment names and the text");
+        using (var doc = System.Text.Json.JsonDocument.Parse(json))
+            check(doc.RootElement.GetProperty("format").GetString() == "rustyllama-chat" && doc.RootElement.GetProperty("messages").GetArrayLength() == 3 &&
+                  !json.Contains("\"data\"", StringComparison.OrdinalIgnoreCase) && doc.RootElement.GetProperty("messages")[0].GetProperty("attachments")[0].GetProperty("name").GetString() == a1.Name,
+                  "JSON export has every message and lists attachments without their contents");
+        var unsafeName = ChatExport.FileName(new Conversation { Title = "a/b:c*?\"<>|" }, "md");
+        check(unsafeName.StartsWith("a-b-c") && unsafeName.EndsWith(".md") && unsafeName.IndexOfAny(Path.GetInvalidFileNameChars()) < 0, "Export file names are safe on Windows");
+        check(ChatExport.FileName(new Conversation { Title = "..." }, "json") == "chat.json", "An export of an untitled chat gets a plain name");
         bool badId = false; try { chats.Load("../../escape"); } catch (ArgumentException) { badId = true; }
         chats.Delete(c.Id);
         check(badId && chats.List().Count == 0 && !Directory.Exists(Path.Combine(root, "Chats", c.Id)), "Deleting a chat removes its files; ids cannot point outside the folder");

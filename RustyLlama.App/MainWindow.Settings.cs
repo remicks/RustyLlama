@@ -49,7 +49,7 @@ public partial class MainWindow
             app.Settings.WindowWidth = bounds.Width; app.Settings.WindowHeight = bounds.Height; app.Save();
         }
     }
-    internal void HideToTray() { Hide(); _ = DetachHiddenChatAsync(); }
+    internal void HideToTray() { Hide(); if (!ChatDetached) _ = DetachHiddenChatAsync(); }
     private async Task DetachHiddenChatAsync()
     {
         var view = web;
@@ -57,7 +57,7 @@ public partial class MainWindow
         try
         {
             var draft = JsonSerializer.Deserialize<string>(await core.ExecuteScriptAsync("document.getElementById('prompt').value"));
-            if (ReferenceEquals(web, view) && !IsVisible)
+            if (ReferenceEquals(web, view) && !ChatHostVisible)
             {
                 if (draft is { Length: <= 24000 }) draftText = draft;
                 ReleaseChat(false);
@@ -227,27 +227,32 @@ public partial class MainWindow
             foreach (var look in Enum.GetValues<TrayLook>()) { using var trayIcon = TrayIconFactory.Create(look); if (trayIcon.Width <= 0) throw new InvalidOperationException("Tray icon failed: " + look); }
         }
         app.Settings.AccentName = "Midnight Purple"; app.Settings.ThemeMode = "Dark"; ThemeManager.Apply(app.Settings);
-        // Local-engine/model tools render without contacting an engine or loading weights.
+        // Local-engine/model tools render without contacting an engine or loading weights, and nothing in them is cut off.
+        var dialogProblems = new List<string>();
+        void Fits(Window w) => dialogProblems.AddRange(ClippedControls(w).Select(p => $"{w.Title}: {p}"));
         foreach (var mode in new[] { "Dark", "Light" })
         {
             app.Settings.ThemeMode = mode; ThemeManager.Apply(app.Settings);
             var localSetup = new LocalSetupWindow(app) { Owner = this }; localSetup.Show();
             var tabs = ((Grid)localSetup.Content).Children.OfType<TabControl>().Single();
             if (tabs.Items.Count != 3) throw new InvalidOperationException("Guided engine tabs missing.");
-            for (int i = 0; i < tabs.Items.Count; i++) { tabs.SelectedIndex = i; await Task.Delay(30); SaveUiSnapshot($"local-setup-{mode}-{i}.png", (FrameworkElement)localSetup.Content); }
+            for (int i = 0; i < tabs.Items.Count; i++) { tabs.SelectedIndex = i; await Task.Delay(30); Fits(localSetup); SaveUiSnapshot($"local-setup-{mode}-{i}.png", (FrameworkElement)localSetup.Content); }
             localSetup.Close();
             var dashboard = new EngineDashboardWindow(app) { Owner = this }; dashboard.Show(); await Task.Delay(50);
-            SaveUiSnapshot($"engine-dashboard-{mode}.png", (FrameworkElement)dashboard.Content); dashboard.Close();
+            Fits(dashboard); SaveUiSnapshot($"engine-dashboard-{mode}.png", (FrameworkElement)dashboard.Content); dashboard.Close();
             var advisor = new ModelAdvisorWindow(app) { Owner = this }; advisor.Show(); await Task.Delay(250);
-            SaveUiSnapshot($"model-advisor-{mode}.png", (FrameworkElement)advisor.Content); advisor.Close();
+            Fits(advisor); SaveUiSnapshot($"model-advisor-{mode}.png", (FrameworkElement)advisor.Content); advisor.Close();
             var preview = new ContextPreviewWindow(PrepareOutgoingContext("UI fixture draft", [])) { Owner = this }; preview.Show(); await Task.Delay(40);
-            SaveUiSnapshot($"context-preview-{mode}.png", (FrameworkElement)preview.Content); preview.Close();
+            Fits(preview); SaveUiSnapshot($"context-preview-{mode}.png", (FrameworkElement)preview.Content); preview.Close();
             foreach (var storage in new[] { true, false })
             {
                 var tools = new ModelToolsWindow(app, storage) { Owner = this }; tools.Show(); await Task.Delay(30);
-                SaveUiSnapshot($"model-tools-{mode}-{storage}.png", (FrameworkElement)tools.Content); tools.Close();
+                Fits(tools); SaveUiSnapshot($"model-tools-{mode}-{storage}.png", (FrameworkElement)tools.Content); tools.Close();
             }
+            var presets = new PresetsWindow(this, app); presets.Show(); await Task.Delay(30); Fits(presets); presets.Close();
+            var rename = new TextPromptWindow(this, "Rename chat", "Name", "A chat", "Rename"); rename.Show(); await Task.Delay(30); Fits(rename); SaveUiSnapshot($"rename-{mode}.png", (FrameworkElement)rename.Content); rename.Close();
         }
+        if (dialogProblems.Count > 0) throw new InvalidOperationException("Dialog controls are cut off: " + string.Join("; ", dialogProblems.Distinct().Take(8)));
         app.Settings.ThemeMode = "Dark"; ThemeManager.Apply(app.Settings);
         await NavigateAsync("Settings");
         await SaveSettingsAsync();
@@ -290,7 +295,13 @@ public partial class MainWindow
         var (gapX, gapY) = quick.HintOffsetForTest();
         if (gapX > 1 || gapY > 2) throw new InvalidOperationException($"Chat bar placeholder is offset from the caret by {gapX:0.#},{gapY:0.#} px.");
         if (!quick.ModelPickerShownForTest) throw new InvalidOperationException("Chat bar model picker is not shown while no model runs.");
-        SaveUiSnapshot("chat-bar-idle.png", (FrameworkElement)quick.Content); quick.Hide();
+        // Clipboard actions show for clipboard text while nothing is typed or answered.
+        quick.SetClipboardTextForTest("Bonjour tout le monde"); var clipShown = quick.ClipActionsShownForTest;
+        quick.SetInputForTest("typing"); var clipHiddenWhileTyping = !quick.ClipActionsShownForTest; quick.SetInputForTest("");
+        if (!clipShown || !clipHiddenWhileTyping) throw new InvalidOperationException("The chat bar's clipboard actions did not show and hide as expected.");
+        SaveUiSnapshot("chat-bar-idle.png", (FrameworkElement)quick.Content);
+        quick.SetClipboardTextForTest(""); if (quick.ClipActionsShownForTest) throw new InvalidOperationException("Clipboard actions showed with an empty clipboard.");
+        quick.Hide();
         // Copy to USB/folder: the dialog copies the app into a portable folder with its settings.
         var usb = Path.Combine(Path.GetTempPath(), "rl-usb-test-" + Guid.NewGuid().ToString("N"), "RustyLlama");
         var copier = new CopyWindow(app, CopyMode.CopyToFolder) { Owner = this }; copier.Show(); await Task.Delay(100);

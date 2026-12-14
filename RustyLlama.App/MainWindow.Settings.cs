@@ -65,10 +65,33 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException or JsonException) { }
     }
+    private bool MainWindowShowing => IsVisible && WindowState != WindowState.Minimized;
+    // Check native disablement as well as owned WPF windows; Windows file pickers don't appear in OwnedWindows.
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool IsWindowEnabled(nint hwnd);
+    internal bool TrayCommandsBlocked
+    {
+        get
+        {
+            // Detached chat intentionally has no owner and stays independently visible.
+            if (setupWizardOpen || localWorkflowOpen || OwnedWindows.OfType<Window>().Any(w => w.IsVisible)) return true;
+            var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            return handle != 0 && !IsWindowEnabled(handle);
+        }
+    }
+    internal string TrayWindowAction => TrayCommandsBlocked ? "Finish open dialog first" : MainWindowShowing ? "Hide RustyLlama" : "Open RustyLlama";
     internal void ToggleFromTray()
     {
-        if (IsVisible && WindowState != WindowState.Minimized) HideToTray();
+        if (TrayCommandsBlocked) return;
+        if (MainWindowShowing) HideToTray();
         else Reveal();
+    }
+    internal async Task OpenSettingsFromTrayAsync()
+    {
+        if (TrayCommandsBlocked) return;
+        Reveal();
+        await NavigateAsync("Settings");
     }
     private void UpdateLogTimer()
     {
@@ -382,8 +405,22 @@ public partial class MainWindow
         SetSidebar(false); await Task.Delay(400);
         if (NavPane.Visibility != Visibility.Visible || Math.Abs(ActualWidth - fullWidth) > 2 || app.Store.Load().SidebarEnabled)
             throw new InvalidOperationException($"Leaving sidebar mode did not restore the window ({ActualWidth} vs {fullWidth}).");
-        Reveal(); ToggleFromTray(); if (IsVisible) throw new InvalidOperationException("Tray click did not hide the window.");
-        ToggleFromTray(); if (!IsVisible) throw new InvalidOperationException("Tray click did not show the window.");
+        Reveal(); ToggleFromTray(); if (IsVisible || TrayWindowAction != "Open RustyLlama") throw new InvalidOperationException("Tray click did not hide the window or update the tray action.");
+        ToggleFromTray(); if (!IsVisible || TrayWindowAction != "Hide RustyLlama") throw new InvalidOperationException("Tray click did not show the window or update the tray action.");
+        await NavigateAsync("Chat");
+        var trayGuardFixture = new Window { Owner = this, ShowInTaskbar = false, Width = 240, Height = 100 };
+        try
+        {
+            trayGuardFixture.Show();
+            ToggleFromTray();
+            await OpenSettingsFromTrayAsync();
+            if (!IsVisible || !trayGuardFixture.IsVisible || currentPage != "Chat" || !TrayCommandsBlocked || TrayWindowAction != "Finish open dialog first")
+                throw new InvalidOperationException("Tray commands hid or navigated behind an open dialog.");
+        }
+        finally { trayGuardFixture.Close(); }
+        if (TrayCommandsBlocked) throw new InvalidOperationException("Tray commands stayed blocked after the dialog closed.");
+        await OpenSettingsFromTrayAsync();
+        if (currentPage != "Settings") throw new InvalidOperationException("The tray Settings command did not open Settings.");
         app.Settings.MinimizeToTray = true; WindowState = WindowState.Minimized; await Task.Delay(20);
         if (IsVisible) throw new InvalidOperationException("Minimize-to-tray failed.");
         Reveal(); app.Settings.MinimizeToTray = false; WindowState = WindowState.Minimized; await Task.Delay(20);

@@ -4,13 +4,19 @@ namespace RustyLlama;
 public partial class MainWindow
 {
     internal string RuntimeRoot => app.Store.PortableRoot is { } portable ? PortableLayout.RuntimesFolder(portable) : Path.Combine(app.Store.Folder, "Runtimes");
+    private bool setupWizardOpen;
     private void OpenSetupWizardClick(object sender, RoutedEventArgs e) => _ = RunSetupWizardAsync();
     /// <summary>Shows the wizard and applies its choices only when the user presses Finish.</summary>
     internal async Task<SetupOutcome> RunSetupWizardAsync(Action<SetupWizardWindow>? drive = null)
     {
         var wizard = new SetupWizardWindow(app, RuntimeRoot) { Owner = IsVisible ? this : null };
-        if (drive is null) wizard.ShowDialog();
-        else { wizard.Show(); drive(wizard); }
+        setupWizardOpen = true;
+        try
+        {
+            if (drive is null) wizard.ShowDialog();
+            else { wizard.Show(); drive(wizard); }
+        }
+        finally { setupWizardOpen = false; }
         var outcome = wizard.Outcome;
         if (outcome == SetupOutcome.Finished) await ApplySetupAsync(wizard.Choices);
         else if (outcome is SetupOutcome.Later or SetupOutcome.Skipped && app.Settings.SetupWizard != "Done")

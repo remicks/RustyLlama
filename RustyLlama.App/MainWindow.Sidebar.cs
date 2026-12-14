@@ -6,7 +6,7 @@ public partial class MainWindow
     private bool syncingSidebarPage;
     private static readonly (string Key, string Label)[] SidebarPages =
         [("Chat", "Chat"), ("Images", "Images"), ("Projects", "Projects"), ("Memory", "Memory"), ("Models", "Your models"), ("Downloads", "Add models"),
-         ("Appearance", "Appearance"), ("Settings", "Settings"), ("Updates", "Updates"), ("Performance", "Performance"), ("Logs", "Logs")];
+         ("Settings", "Settings"), ("Appearance", "Appearance"), ("Updates", "Updates"), ("Help", "Help & About"), ("Performance", "Performance"), ("Logs", "Logs")];
     internal bool SidebarActive => app.Settings.SidebarEnabled;
     private bool statusFolded; private string lastServerState = "";
 
@@ -50,12 +50,12 @@ public partial class MainWindow
         SidebarMonitorPicker.SelectedItem = choices.FirstOrDefault(c => c.Key == selected) ?? choices[0];
     }
     private void RefreshDisplaysClick(object sender, RoutedEventArgs e) => RefreshSidebarMonitors((SidebarMonitorPicker.SelectedItem as MonitorChoice)?.Key ?? "Current");
-    private void ReadSidebarSettings()
+    private void ReadSidebarSettings(Preferences target)
     {
-        app.Settings.SidebarEdge = SidebarEdgePicker.SelectedItem as string ?? "Right";
-        app.Settings.SidebarWidth = SidebarWidthPicker.SelectedItem is int width ? width : 400;
-        app.Settings.SidebarMonitor = (SidebarMonitorPicker.SelectedItem as MonitorChoice)?.Key ?? "Current";
-        app.Settings.SidebarReserveSpace = SidebarReserveSwitch.IsChecked == true;
+        target.SidebarEdge = SidebarEdgePicker.SelectedItem as string ?? "Right";
+        target.SidebarWidth = SidebarWidthPicker.SelectedItem is int width ? width : 400;
+        target.SidebarMonitor = (SidebarMonitorPicker.SelectedItem as MonitorChoice)?.Key ?? "Current";
+        target.SidebarReserveSpace = SidebarReserveSwitch.IsChecked == true;
     }
     private void EnterSidebarClick(object sender, RoutedEventArgs e) => SetSidebar(true);
     private void LeaveSidebarClick(object sender, RoutedEventArgs e) => SetSidebar(false);

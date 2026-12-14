@@ -41,13 +41,6 @@ public partial class MainWindow
         var meta = new ChatMeta { Attachments = files?.ToList() ?? [], Model = model, Usage = usage };
         chatMeta.AddOrUpdate(message, meta); return message;
     }
-    private void ReadChatView()
-    {
-        app.Settings.ChatStyle = ChatStyles[Math.Max(0, ChatStylePicker.SelectedIndex)].Key;
-        app.Settings.ChatDensity = ChatDensityPicker.SelectedIndex == 1 ? "compact" : "comfortable";
-        app.Settings.ChatTimestamps = ChatTimestampsSwitch.IsChecked == true;
-        app.Settings.ChatAvatars = ChatAvatarsSwitch.IsChecked == true;
-    }
     private Task SendChatViewAsync(Preferences? look = null) => SendChatViewCoreAsync(look ?? app.Settings);
     private Task SendChatViewCoreAsync(Preferences s) => ScriptAsync("applyChatView", new
     {

@@ -26,9 +26,10 @@
      <Button x:Name="ModelsNav" Click="ModelsClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE8F1;"/><TextBlock Text="Your models"/></StackPanel></Button>
      <Button x:Name="DownloadsNav" Click="DownloadsClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE896;"/><TextBlock Text="Add models"/></StackPanel></Button>
      <TextBlock Text="APP" Style="{StaticResource NavHeader}"/>
-     <Button x:Name="AppearanceNav" Click="AppearanceClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE790;"/><TextBlock Text="Appearance"/></StackPanel></Button>
      <Button x:Name="SettingsNav" Click="SettingsClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE713;"/><TextBlock Text="Settings"/></StackPanel></Button>
+     <Button x:Name="AppearanceNav" Click="AppearanceClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE790;"/><TextBlock Text="Appearance"/></StackPanel></Button>
      <Button x:Name="UpdatesNav" Click="UpdatesClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE895;"/><TextBlock Text="Updates"/></StackPanel></Button>
+     <Button x:Name="HelpNav" Click="HelpClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE897;"/><TextBlock Text="Help &amp; About"/></StackPanel></Button>
      <TextBlock Text="INSIGHTS" Style="{StaticResource NavHeader}"/>
      <Button x:Name="PerformanceNav" Click="PerformanceClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE9D9;"/><TextBlock Text="Performance"/></StackPanel></Button>
      <Button x:Name="LogsNav" Click="LogsClick" Style="{StaticResource NavButton}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE8A5;"/><TextBlock Text="Logs"/></StackPanel></Button>
@@ -38,7 +39,7 @@
      <Button x:Name="EnterSidebarButton" Click="EnterSidebarClick" Style="{StaticResource NavButton}" ToolTip="Dock RustyLlama to the edge of the screen as a narrow, always-on-top panel."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE145;"/><TextBlock Text="Sidebar mode"/></StackPanel></Button>
      <Button x:Name="GamingButton" Click="GamingClick" Style="{StaticResource NavButton}" ToolTip="Stop the owned model and pause all model starts until you turn Gaming mode off."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE7FC;"/><TextBlock x:Name="GamingLabel" Text="Gaming mode: Off"/></StackPanel></Button>
      <Button Click="ExitClick" Style="{StaticResource NavButton}" ToolTip="Stop the model owned by RustyLlama and close the app."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE7E8;"/><TextBlock Text="Exit and stop model" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Button>
-     <TextBlock x:Name="VersionLabel" Text="RustyLlama" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="12,6,0,0" ToolTip="Local chat stays on this PC. Private by design."/>
+     <TextBlock x:Name="VersionLabel" Text="RustyLlama" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="12,6,0,0" ToolTip="See Help &amp; About for where each chat request goes."/>
     </StackPanel>
    </Grid>
   </Border>
@@ -217,28 +218,50 @@
       </Border>
      </StackPanel>
     </ScrollViewer>
-    <ScrollViewer x:Name="AppearancePage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+    <Grid x:Name="AppearancePage" Visibility="Collapsed">
+     <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <ScrollViewer VerticalScrollBarVisibility="Auto">
      <StackPanel Margin="0,0,12,12">
-      <TextBlock Text="The same palette. The same feel." Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
-      <TextBlock Text="Themes, controls, and embedded fonts shared with Rusty's PC Toolkit." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,24"/>
-      <TextBlock Text="Mode"/><ComboBox x:Name="ModePicker"/>
-      <TextBlock Text="Accent"/><ComboBox x:Name="ThemePicker"/>
-      <TextBlock Text="Custom accent (#RRGGBB)"/><TextBox x:Name="CustomAccent" Margin="0,6,0,16"/>
-      <TextBlock Text="Font"/><ComboBox x:Name="FontPicker"/>
+      <TextBlock Text="Theme" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
+      <TextBlock Text="Theme mode"/><ComboBox x:Name="ModePicker" AutomationProperties.Name="Theme mode"/>
+      <TextBlock Text="Accent color"/><ComboBox x:Name="ThemePicker" AutomationProperties.Name="Accent color"/>
+      <TextBlock Text="Custom accent (#RRGGBB)"/><TextBox x:Name="CustomAccent" AutomationProperties.Name="Custom accent (#RRGGBB)" Margin="0,6,0,16"/>
+      <TextBlock Text="Windows High Contrast overrides the app’s interface colors. Chat appearance can be adjusted separately below." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+      <WrapPanel local:Layout.RowGap="8" Margin="0,0,0,8"><Button Content="Import palette" Click="ImportPaletteClick"/><Button Content="Export palette" Click="ExportPaletteClick"/><Button Content="Reset theme" Click="ResetThemeClick"/></WrapPanel>
+      <TextBlock Text="Palette files contain only the accent color. Import previews it without saving. Export uses the currently previewed accent." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,16"/>
+      <TextBlock Text="Font"/><ComboBox x:Name="FontPicker" AutomationProperties.Name="Font"/>
       <TextBlock Text="Chat" Style="{StaticResource HeadingText}" Margin="0,10,0,10"/>
       <TextBlock Text="Conversation style"/><ComboBox x:Name="ChatStylePicker"/>
       <TextBlock Text="Message spacing"/><ComboBox x:Name="ChatDensityPicker"/>
       <CheckBox x:Name="ChatTimestampsSwitch" Content="Show message times" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <CheckBox x:Name="ChatAvatarsSwitch" Content="Show avatars" Style="{StaticResource SettingSwitch}" Margin="0,0,0,16"/>
-      <TextBlock Text="Changes preview instantly across the app and chat." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,4,0,8"/>
-      <WrapPanel local:Layout.RowGap="8" Margin="0,0,0,6"><Button Content="Save appearance" Click="ApplyAppearanceClick" Style="{StaticResource PrimaryButton}"/><Button Content="Discard" Click="DiscardAppearanceClick"/></WrapPanel>
-      <TextBlock x:Name="AppearanceStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,0,0,28"/>
      </StackPanel>
-    </ScrollViewer>
+     </ScrollViewer>
+     <Border Grid.Row="1" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="0,1,0,0" Background="{DynamicResource SurfaceBrush}" Padding="0,12,0,0" Margin="0,10,0,0">
+      <StackPanel>
+       <WrapPanel local:Layout.RowGap="8"><Button Content="_Save appearance" Click="ApplyAppearanceClick" Style="{StaticResource PrimaryButton}"/><Button Content="Discard changes" Click="DiscardAppearanceClick"/></WrapPanel>
+       <TextBlock x:Name="AppearanceStatus" Text="Changes preview immediately. Save to keep them." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"/>
+      </StackPanel>
+     </Border>
+    </Grid>
     <Grid x:Name="SettingsPage" Visibility="Collapsed">
      <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto">
      <StackPanel Margin="0,0,12,16">
+      <TextBlock Text="Startup and tray" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
+      <TextBlock Text="One left-click on the tray icon shows or hides the window; right-click opens the tray menu. Start in tray also applies when you open the app manually with Windows startup off." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+      <CheckBox x:Name="StartupSwitch" Content="Start with Windows" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+      <CheckBox x:Name="StartInTraySwitch" Content="Start in tray" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+      <CheckBox x:Name="MinimizeSwitch" Content="Minimize to tray instead of the taskbar" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+      <CheckBox x:Name="TaskbarSwitch" Content="Show a taskbar button while the window is open (off: tray icon only)" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+      <CheckBox x:Name="CloseSwitch" Content="Close to tray instead of exiting" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+      <CheckBox x:Name="ConfirmExitSwitch" Content="Confirm exit while a model is running" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+      <CheckBox x:Name="NotificationsSwitch" Content="Show ready/error tray notifications while hidden" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+      <CheckBox x:Name="WindowSizeSwitch" Content="Remember the main window size" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+      <TextBlock Text="Model behavior" Style="{StaticResource HeadingText}" Margin="0,14,0,8"/>
+      <CheckBox x:Name="AutoModelSwitch" Content="Start the selected model when the app opens" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+      <TextBlock Text="Unload the local model when it's idle"/><ComboBox x:Name="IdleUnloadPicker"/>
+      <TextBlock Text="Frees graphics memory after the chosen quiet time. Your next chat message starts the model again. Requests from other apps count as use while the runtime reports its activity." Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,24"/>
       <TextBlock Text="Setup and runtime" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
       <TextBlock Text="The setup wizard downloads and verifies the official llama.cpp and stable-diffusion.cpp runtimes for you and helps pick a first model. You can also select your own llama-server.exe here. Image generation uses its own sd-cli.exe selected on Images." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
       <TextBlock Text="Text runtime (llama-server.exe)"/>
@@ -246,23 +269,8 @@
       <WrapPanel local:Layout.RowGap="8" Margin="0,0,0,18"><Button Content="Open setup wizard" Click="OpenSetupWizardClick" Style="{StaticResource PrimaryButton}" ToolTip="Install runtimes, pick a first model and change the basics."/><Button Content="Copy llama.cpp releases link" Click="CopyTextRuntimeLinkClick"/></WrapPanel>
       <TextBlock Text="Model download folder"/>
       <DockPanel Margin="0,6,0,24"><Button Content="Browse" Click="BrowseDownloadFolderClick" DockPanel.Dock="Right" Margin="8,0,0,0"/><TextBox x:Name="DownloadFolderBox"/></DockPanel>
-      <TextBlock Text="Startup and tray" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
-      <TextBlock Text="One left-click on the tray icon shows or hides the window; right-click opens the tray menu. Startup settings take effect the next time the app opens." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
-      <CheckBox x:Name="StartupSwitch" Content="Run RustyLlama when I sign in to Windows" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
-      <CheckBox x:Name="StartInTraySwitch" Content="Start in the system tray" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
-      <CheckBox x:Name="MinimizeSwitch" Content="Minimize to tray instead of the taskbar" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
-      <CheckBox x:Name="TaskbarSwitch" Content="Show a taskbar button while the window is open (off: tray icon only)" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
-      <CheckBox x:Name="CloseSwitch" Content="Close to tray instead of exiting" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
-      <CheckBox x:Name="AutoModelSwitch" Content="Start the selected model when the app opens" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
-      <CheckBox x:Name="ConfirmExitSwitch" Content="Confirm exit while a model is running" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
-      <CheckBox x:Name="NotificationsSwitch" Content="Show ready/error tray notifications while hidden" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
-      <CheckBox x:Name="WindowSizeSwitch" Content="Remember the main window size" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
-      <CheckBox x:Name="UpdateCheckSwitch" Content="Check GitHub for RustyLlama updates once a day" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
-      <CheckBox x:Name="PreviewUpdatesSwitch" Content="Include preview releases (early versions that may be less stable)" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
-      <TextBlock Text="Unload the local model when it's idle"/><ComboBox x:Name="IdleUnloadPicker"/>
-      <TextBlock Text="Frees graphics memory after the chosen quiet time. Your next chat message starts the model again. Requests from other apps count as use while the runtime reports its activity." Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,24"/>
       <TextBlock Text="Sidebar mode" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
-      <TextBlock Text="Dock RustyLlama to a screen edge as a narrow, always-on-top panel. Use Sidebar mode at the top of the window, or the tray menu." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+      <TextBlock Text="Dock RustyLlama to a screen edge as a narrow, always-on-top panel. Use Sidebar mode in navigation or in the tray menu." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
       <TextBlock Text="Edge"/><ComboBox x:Name="SidebarEdgePicker"/>
       <TextBlock Text="Display"/><DockPanel><Button Content="Refresh displays" Click="RefreshDisplaysClick" DockPanel.Dock="Right" Margin="8,0,0,0"/><ComboBox x:Name="SidebarMonitorPicker"/></DockPanel>
       <TextBlock Text="Width" Margin="0,8,0,0"/><ComboBox x:Name="SidebarWidthPicker"/>
@@ -274,8 +282,8 @@
       <TextBlock Text="Reply length" Margin="0,8,0,0"/><ComboBox x:Name="ReplyLengthPicker"/>
       <TextBlock Text="Temperature (local models)" Margin="0,8,0,0"/><ComboBox x:Name="ReplyTemperaturePicker"/>
       <TextBlock x:Name="ReplyStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,24"/>
-      <TextBlock Text="Cloud models and saved chats" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
-      <TextBlock Text="Connect Claude or OpenAI with your own API key on Add models. Saved chats stay on this PC." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+      <TextBlock Text="Privacy and saved chats" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
+      <TextBlock Text="Saved chats stay on this PC. Cloud and connected servers receive what you send to the selected destination; see Help &amp; About for details." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
       <Button Content="Connect a cloud model…" Click="ConnectCloudClick" HorizontalAlignment="Left" Margin="0,0,0,12"/>
       <CheckBox x:Name="SaveHistorySwitch" Content="Save chats on this PC (in your RustyLlama data folder)" Style="{StaticResource SettingSwitch}" Margin="0,0,0,8"/>
       <Button Content="Delete all saved chats" Click="DeleteAllChatsClick" HorizontalAlignment="Left" Margin="0,0,0,8"/>
@@ -441,16 +449,44 @@
     </ScrollViewer>
     <ScrollViewer x:Name="UpdatesPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
      <StackPanel Margin="0,0,12,12">
-      <TextBlock Text="Updates come from the public RustyLlama releases on GitHub. Previews are offered only when you include them in Settings. Checks send only a standard request with the app version; no prompts, hardware details or personal information. Turn daily checks on or off in Settings." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,10,0,18"/>
+      <TextBlock x:Name="UpdateDetails" TextWrapping="Wrap" Margin="0,0,0,12"/>
+      <TextBlock Text="Updates cover RustyLlama only, not its models or runtimes. Checking GitHub does not send prompts, logs or hardware details. Updates never install automatically." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,18"/>
       <WrapPanel local:Layout.RowGap="8"><Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="CheckUpdatesClick"/><Button Content="Copy release link" Click="CopyReleasesLinkClick"/></WrapPanel>
       <TextBlock x:Name="UpdateStatus" Text="Current version: —" TextWrapping="Wrap" Margin="0,16,0,16"/>
       <WrapPanel local:Layout.RowGap="8"><Button x:Name="StageUpdateButton" Content="Install update" Click="StageUpdateClick" IsEnabled="False" Style="{StaticResource PrimaryButton}"/><Button x:Name="CancelUpdateButton" Content="Cancel" Click="CancelUpdateClick" IsEnabled="False" Visibility="Collapsed"/><Button x:Name="RollbackUpdateButton" Content="Restore previous version" Click="RollbackUpdateClick" Visibility="Collapsed"/></WrapPanel>
-      <TextBlock Text="Installing first checks the release's signature, then downloads the portable ZIP, checks it against the signed SHA-256 checksum and for unsafe archive paths, stops the model, replaces only RustyLlama's own program files and restarts. Settings, chats, models and runtimes are untouched. The replaced files are kept in the _previous-version folder so you can restore them. Releases without a valid signature are never installed." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,18,0,0"/>
+      <TextBlock Text="Installing first checks the release's signature, then downloads the portable ZIP, checks it against the signed SHA-256 checksum and for unsafe archive paths, stops its own running model if needed, replaces only RustyLlama's program files and restarts. Settings, chats, models and runtimes are untouched. The replaced files are kept in the _previous-version folder so you can restore them. Releases without a valid signature are never installed." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,18,0,18"/>
+      <TextBlock Text="Update preferences" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
+      <CheckBox x:Name="UpdateCheckSwitch" Content="Check for updates in the background" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+      <CheckBox x:Name="PreviewUpdatesSwitch" Content="Include preview releases" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+      <TextBlock Text="Background checks run at most once a day. Preview releases may be less stable." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+      <WrapPanel local:Layout.RowGap="8"><Button Content="Save update preferences" Click="SaveUpdatePreferencesClick" Style="{StaticResource PrimaryButton}"/><Button Content="Discard changes" Click="DiscardUpdatePreferencesClick"/></WrapPanel>
+      <TextBlock x:Name="UpdatePreferencesStatus" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,8"/>
+     </StackPanel>
+    </ScrollViewer>
+    <ScrollViewer x:Name="HelpPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+     <StackPanel Margin="0,0,12,12">
+      <TextBlock Text="About RustyLlama" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
+      <TextBlock x:Name="HelpVersion" TextWrapping="Wrap" Margin="0,0,0,16"/>
+      <TextBlock Text="Get started" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
+      <TextBlock Text="Use setup to choose the runtime and your first local model. In Your models, select and start a model, then open Chat. Setup may need an internet connection for downloads." TextWrapping="Wrap" Margin="0,0,0,8"/>
+      <Button Content="Open setup wizard" Click="OpenSetupWizardClick" HorizontalAlignment="Left" Margin="0,0,0,16"/>
+      <TextBlock Text="Privacy and chat destinations" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
+      <TextBlock x:Name="HelpDestination" TextWrapping="Wrap" Margin="0,0,0,8"/>
+      <TextBlock Text="Managed local: prompts and attachments go to the runtime RustyLlama runs on this PC. Connected server: they go to the endpoint you configured. Cloud: they go to the selected provider under its policies. Saved chat history is local; it does not stop a remote destination from receiving what you send. Quick Chat’s clipboard commands only work with the ready, managed local model." TextWrapping="Wrap" Margin="0,0,0,16"/>
+      <TextBlock Text="Troubleshooting" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
+      <TextBlock Text="If a local model won’t start, check that its runtime and model files still exist, that the selected GPU backend is installed, and that Gaming mode is off. See Logs for runtime errors. Diagnostics do not upload or open anything; review the exact text before copying." TextWrapping="Wrap" Margin="0,0,0,8"/>
+      <WrapPanel local:Layout.RowGap="8"><Button Content="View logs" Click="LogsClick"/><Button Content="Preview diagnostics" Click="PreviewDiagnosticsClick"/><Button Content="Copy issue page link" Click="CopyIssueLinkClick"/></WrapPanel>
+      <StackPanel x:Name="DiagnosticsPreviewPanel" Visibility="Collapsed" Margin="0,10,0,0">
+       <TextBlock Text="Review for names, paths, model labels or other details before sharing." TextWrapping="Wrap" Margin="0,0,0,8"/>
+       <TextBox x:Name="DiagnosticsPreview" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MinHeight="100" MaxHeight="210" AutomationProperties.Name="Diagnostics preview"/>
+       <WrapPanel local:Layout.RowGap="8" Margin="0,8,0,0"><Button Content="Copy diagnostics" Click="CopyDiagnosticsClick"/><Button Content="Close preview" Click="CloseDiagnosticsClick"/></WrapPanel>
+       <TextBlock x:Name="DiagnosticsStatus" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+      </StackPanel>
      </StackPanel>
     </ScrollViewer>
     <Grid x:Name="LogsPage" Visibility="Collapsed">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-     <DockPanel Margin="0,0,0,12"><Button Content="Copy diagnostics" Click="CopyDiagnosticsClick" DockPanel.Dock="Right" ToolTip="Copy app version, Windows, runtime, GPU and recent errors for a bug report. Keys, chats and your user name are left out."/><TextBlock x:Name="DiagnosticsStatus" DockPanel.Dock="Right" Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="Latest server output · API keys are redacted · last 600 lines" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/></DockPanel>
+     <DockPanel Margin="0,0,0,12"><Button Content="Preview diagnostics" Click="PreviewDiagnosticsClick" DockPanel.Dock="Right"/><TextBlock Text="Latest server output · API keys are redacted · last 600 lines" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/></DockPanel>
      <TextBox x:Name="LogsText" Grid.Row="1" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
     </Grid>
     <ScrollViewer x:Name="PerformancePage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">

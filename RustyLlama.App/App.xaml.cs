@@ -198,13 +198,22 @@ public partial class App : Application
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         { if (!quiet) MessageBox.Show("RustyLlama could not be fully removed: " + ex.Message, "Uninstall RustyLlama", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
-    internal bool Save()
+    internal bool Save() => TrySave(Settings, showError: true);
+
+    internal bool CommitSettingsEdit(Preferences candidate)
     {
-        try { Store.Save(Settings); return true; }
+        if (!TrySave(candidate, showError: false)) return false;
+        Settings = candidate;
+        return true;
+    }
+
+    internal bool TrySave(Preferences candidate, bool showError)
+    {
+        try { Store.Save(candidate); return true; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Server.Log("Settings could not be saved: " + ex.Message);
-            MessageBox.Show("Settings could not be saved. Check free space and folder access.\n" + ex.Message, "RustyLlama");
+            if (showError) MessageBox.Show("Settings could not be saved. Check free space and folder access.\n" + ex.Message, "RustyLlama");
             return false;
         }
     }

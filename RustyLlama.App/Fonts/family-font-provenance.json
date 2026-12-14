@@ -1,0 +1,295 @@
+{
+  "files": [
+    {
+      "file": "Barlow-Regular.ttf",
+      "source": "ofl/barlow/Barlow-Regular.ttf",
+      "sha256": "95aa02c7c43096e0dd44d787ba6216864a67157e402adab59b35572e0c1577ea",
+      "gitBlob": "bb3faec4e243e812b288fbfb9235b12ea781eee4"
+    },
+    {
+      "file": "Barlow-SemiBold.ttf",
+      "source": "ofl/barlow/Barlow-SemiBold.ttf",
+      "sha256": "86577cb32f8abe3673db53ca0f4221e6856751a4f6730c867e00f720f8bb1fc5",
+      "gitBlob": "7c974a4aa67c689a4b2a844b48f624cb4eeaa6bd"
+    },
+    {
+      "file": "OFL-barlow.txt",
+      "source": "ofl/barlow/OFL.txt",
+      "sha256": "186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f",
+      "gitBlob": "2f22ba6ca4dbc12145ae40b14c3368f387cba0e2"
+    },
+    {
+      "file": "Rajdhani-Regular.ttf",
+      "source": "ofl/rajdhani/Rajdhani-Regular.ttf",
+      "sha256": "6e1fc228a8318251a6e569502ec57bac1e4656c582f92f59ccecc4688e039b98",
+      "gitBlob": "d25bd37233b672ef565e01d998a9412d761d7b00"
+    },
+    {
+      "file": "Rajdhani-SemiBold.ttf",
+      "source": "ofl/rajdhani/Rajdhani-SemiBold.ttf",
+      "sha256": "94bbd25a18ca665999feb05a537de9fd2b860dcfb78bbe9ca00270825bf235da",
+      "gitBlob": "d43750bd05c130d36c8e7fbeb06ecd7c5d3c3b17"
+    },
+    {
+      "file": "OFL-rajdhani.txt",
+      "source": "ofl/rajdhani/OFL.txt",
+      "sha256": "f62ef357d3a1c3d27edd35a6e1ba350e8a8d13499797964eeadefbf0b3b15d1f",
+      "gitBlob": "6dd809659a8ccace7ccee108d024d33cd4f936da"
+    },
+    {
+      "file": "AtkinsonHyperlegible-Regular.ttf",
+      "source": "ofl/atkinsonhyperlegible/AtkinsonHyperlegible-Regular.ttf",
+      "sha256": "7fb917c89019896d0b52ee84b7cbb3304c18cb90b19a62f5e32712bd23e97669",
+      "gitBlob": "b3cc4200fcf09d600eac74002ab4ea65b404a536"
+    },
+    {
+      "file": "AtkinsonHyperlegible-Bold.ttf",
+      "source": "ofl/atkinsonhyperlegible/AtkinsonHyperlegible-Bold.ttf",
+      "sha256": "5a3b0c8cc8ca545155150b4512a1fa248298df121c50d6557e651e61fbdab92f",
+      "gitBlob": "ca3f613847de62b8da83d2dab500ec391c8fe477"
+    },
+    {
+      "file": "OFL-atkinsonhyperlegible.txt",
+      "source": "ofl/atkinsonhyperlegible/OFL.txt",
+      "sha256": "f32d22b3908fcad2c86a74000614ec22e6a7f66ea7e867e616026a27aebdc143",
+      "gitBlob": "2befc89b0ee81d5a37e6ca6503bb0db099feb70f"
+    },
+    {
+      "sha256": "d636e4683231f931eda222d588e944d082bfd3bdba02f928bee461c0f185b251",
+      "file": "Lato-Regular.ttf",
+      "gitBlob": "0f3d0f837d24834b9b5b0a6b735459c56f5e75c3",
+      "source": "ofl/lato/Lato-Regular.ttf"
+    },
+    {
+      "sha256": "71b8b7decbe75a881ed267be539d402bd1e9420b799658aada4e0d1bd5af803c",
+      "file": "Lato-SemiBold.ttf",
+      "gitBlob": "3b1bcccc3384aef84a68242e331e1018c8e141e0",
+      "source": "ofl/lato/Lato-SemiBold.ttf"
+    },
+    {
+      "sha256": "74ba064d03f1f1c4a952da936c3eb71866c34404916734de3cae73b34357e59e",
+      "file": "OFL-lato.txt",
+      "gitBlob": "98383e3d835a5c5aea988a74b569193a30dcbcec",
+      "source": "ofl/lato/OFL.txt"
+    },
+    {
+      "sha256": "7e65201e9b79159e2300267cc885e16c8dcef2424cdfa09a29bfb0980a94a7ba",
+      "file": "Poppins-Regular.ttf",
+      "gitBlob": "0bda228ade88b0bb5aac7da2c881d0c3f64d0817",
+      "source": "ofl/poppins/Poppins-Regular.ttf"
+    },
+    {
+      "sha256": "d3bf1bdaf0550e83da9ac0b1d1d9fe6db086835a83aa28578e609a394b9a0286",
+      "file": "Poppins-SemiBold.ttf",
+      "gitBlob": "c30ad104723a0e6e00e54768626cb02c5fdf6aee",
+      "source": "ofl/poppins/Poppins-SemiBold.ttf"
+    },
+    {
+      "sha256": "6be04893d770899a015649c7aa3b582f871b272f8747a92b78b17c3e5c8b2573",
+      "file": "OFL-poppins.txt",
+      "gitBlob": "76df3b565672e3248a5715339d092d4cb6c75019",
+      "source": "ofl/poppins/OFL.txt"
+    },
+    {
+      "sha256": "01de158022f53077b52303e46de3b0ab5fb245222a7ffe25a2a57fdd9e969162",
+      "file": "Hind-Regular.ttf",
+      "gitBlob": "d354dbbcd295b1b7e09b015f0bd490864ad47aca",
+      "source": "ofl/hind/Hind-Regular.ttf"
+    },
+    {
+      "sha256": "1742a1b0aba97b49da1d3ee3af568fa997c59a3cfe73829f7bec293f416d25dd",
+      "file": "Hind-SemiBold.ttf",
+      "gitBlob": "1e1a35515b8338ab48fdff10ba2cb9af6a7b802e",
+      "source": "ofl/hind/Hind-SemiBold.ttf"
+    },
+    {
+      "sha256": "f62ef357d3a1c3d27edd35a6e1ba350e8a8d13499797964eeadefbf0b3b15d1f",
+      "file": "OFL-hind.txt",
+      "gitBlob": "6dd809659a8ccace7ccee108d024d33cd4f936da",
+      "source": "ofl/hind/OFL.txt"
+    },
+    {
+      "sha256": "9cc831490532009bae2b3ce0d39c62adfc889060beb421593bfd9d2396d0f10a",
+      "file": "PT_Sans-Web-Regular.ttf",
+      "gitBlob": "83a21b724c47127a95e725b5c6bdfa30fcc1a7be",
+      "source": "ofl/ptsans/PT_Sans-Web-Regular.ttf"
+    },
+    {
+      "sha256": "3128bd5ecf01816e59a23d54c57a7a6b14615b07db53ff277c77376010265b05",
+      "file": "PT_Sans-Web-Bold.ttf",
+      "gitBlob": "3d4e6fe2f9f5282806cda0553d3ab321605ae37c",
+      "source": "ofl/ptsans/PT_Sans-Web-Bold.ttf"
+    },
+    {
+      "sha256": "2758cf7a872827f39661cf8cc24188113c030447aefb5ca7145993650076ca8c",
+      "file": "OFL-ptsans.txt",
+      "gitBlob": "7b7cfbee39c52f036f5d8655431c6e4928c2df5c",
+      "source": "ofl/ptsans/OFL.txt"
+    },
+    {
+      "sha256": "a328b8fa366bdd94f507ad02e2721ac49cb4257a9ef1e49560b230079386010e",
+      "file": "Oxygen-Regular.ttf",
+      "gitBlob": "c32446f0356b52b75635d1c1846ef5ed6d11aa6f",
+      "source": "ofl/oxygen/Oxygen-Regular.ttf"
+    },
+    {
+      "sha256": "d86d9a11ad1aa242dbf50d2a2a3295baab2a11349dcf6db5bd28e36036b7f6c0",
+      "file": "Oxygen-Bold.ttf",
+      "gitBlob": "7a897d0a46e3d4dbe1af754275af80a809d9e2e8",
+      "source": "ofl/oxygen/Oxygen-Bold.ttf"
+    },
+    {
+      "sha256": "1e20933206ca06421c7c378184da5476d195314cf4bcda2bf122cd45d69a956e",
+      "file": "OFL-oxygen.txt",
+      "gitBlob": "5f3451c67586c7caabfd6a3cb9a5003e7217cfd6",
+      "source": "ofl/oxygen/OFL.txt"
+    },
+    {
+      "file": "Outfit-Regular.ttf",
+      "source": "fonts/ttf/Outfit-Regular.ttf",
+      "repository": "Outfitio/Outfit-Fonts",
+      "commit": "902773808eb372f70fb34e8946dd1ffe604efc79",
+      "sha256": "3b64ac4f6ab6a8eebddd4b0bc03c811c43602e11e176382ab0ee6be615ab861b",
+      "gitBlob": "6e783e96bcc6187fbfc34896c5ec444b21c1d25a"
+    },
+    {
+      "file": "Outfit-SemiBold.ttf",
+      "source": "fonts/ttf/Outfit-SemiBold.ttf",
+      "repository": "Outfitio/Outfit-Fonts",
+      "commit": "902773808eb372f70fb34e8946dd1ffe604efc79",
+      "sha256": "bf2e1d2a6ec2a67952e8b36edd2b2bb9f340c0cdd10b0ad5145b4dbbc1339608",
+      "gitBlob": "049908c5398269250bcfd754aa2112ada008f606"
+    },
+    {
+      "file": "OFL-outfit.txt",
+      "source": "OFL.txt",
+      "repository": "Outfitio/Outfit-Fonts",
+      "commit": "902773808eb372f70fb34e8946dd1ffe604efc79",
+      "sha256": "c676351bf8576b9aba743cd5eaa8c0e7ee0d51f805d720447b4df4ddb6a2e416",
+      "gitBlob": "723cd447edee83ed3bb07c3343f478d352aa7440"
+    },
+    {
+      "file": "Sora-Regular.ttf",
+      "source": "fonts/ttf/Sora-Regular.ttf",
+      "repository": "sora-xor/sora-font",
+      "commit": "7f9a9c5d0ccd1c099cfac420aa27133df1c5fdc4",
+      "sha256": "517e945dedbeeb8d700ccae77d189a6ef2a01f6dcc95ba5d032ef9a30f7f0de9",
+      "gitBlob": "d5f0422ebe4d88cbfe4750f40bfecfe6d240126b"
+    },
+    {
+      "file": "Sora-SemiBold.ttf",
+      "source": "fonts/ttf/Sora-SemiBold.ttf",
+      "repository": "sora-xor/sora-font",
+      "commit": "7f9a9c5d0ccd1c099cfac420aa27133df1c5fdc4",
+      "sha256": "b02621d4009da9a18eb8a5cbe277f084eb9c3f065ba08a6e77769e81863becf2",
+      "gitBlob": "195d45dae4e9e935d0e2359268b9265d14e4be46"
+    },
+    {
+      "file": "OFL-sora.txt",
+      "source": "OFL.txt",
+      "repository": "sora-xor/sora-font",
+      "commit": "7f9a9c5d0ccd1c099cfac420aa27133df1c5fdc4",
+      "sha256": "ba0b9729c9428ba79a0459ab8ec575791b51509dbec213e383d0316d37fec299",
+      "gitBlob": "f1d9d6af7ba46af6c2da765fa123d93239c913f5"
+    },
+    {
+      "file": "IBMPlexSans-Regular.ttf",
+      "source": "packages/plex-sans/fonts/complete/ttf/IBMPlexSans-Regular.ttf",
+      "repository": "IBM/plex",
+      "commit": "2e90fe366fdc27c12682db13e5aa20ded3d90908",
+      "sha256": "b47ebd72b5ce53b60f909033ff84d6fc12358cc147e2981f8c321ad3f36246b6",
+      "gitBlob": "6ef8dd899da4c15af7bc42f58d8109e07d843a94"
+    },
+    {
+      "file": "IBMPlexSans-SemiBold.ttf",
+      "source": "packages/plex-sans/fonts/complete/ttf/IBMPlexSans-SemiBold.ttf",
+      "repository": "IBM/plex",
+      "commit": "2e90fe366fdc27c12682db13e5aa20ded3d90908",
+      "sha256": "c51119b25f4a296da2b66edf3201b9aa1735091ed7efc1fca0313346f3851a4d",
+      "gitBlob": "691970511dddb58747bd244fbd92bb387a69847e"
+    },
+    {
+      "file": "OFL-ibmplexsans.txt",
+      "source": "packages/plex-sans/LICENSE.txt",
+      "repository": "IBM/plex",
+      "commit": "2e90fe366fdc27c12682db13e5aa20ded3d90908",
+      "sha256": "37784b44044a4ffd9256702b7c0982c37e5c8887ba90c6dca0479aea93dc898d",
+      "gitBlob": "c35c4c618fab33da8695177b3a6cefe0810b7b28"
+    },
+    {
+      "file": "SourceSans3-Regular.ttf",
+      "source": "TTF/SourceSans3-Regular.ttf",
+      "repository": "adobe-fonts/source-sans",
+      "commit": "87b37a2daaed80fcb8e8ccb0085c4d72ddade12e",
+      "sha256": "4644c81b86ec9caaa76b634889968ed3c4f4f52f054855933acc7c2b21e53b0f",
+      "gitBlob": "c5dd0b88cc8ff4edd7ebdcefee0290df15529657"
+    },
+    {
+      "file": "SourceSans3-Semibold.ttf",
+      "source": "TTF/SourceSans3-Semibold.ttf",
+      "repository": "adobe-fonts/source-sans",
+      "commit": "87b37a2daaed80fcb8e8ccb0085c4d72ddade12e",
+      "sha256": "a3f4f8dcf343a8f24dc61951de93f3ba1558b15cd250ba24af8a40e957081b7d",
+      "gitBlob": "4aff9a3aea9b5f1e746f03ed40e1b293740dc8a2"
+    },
+    {
+      "file": "OFL-sourcesans3.txt",
+      "source": "LICENSE.md",
+      "repository": "adobe-fonts/source-sans",
+      "commit": "87b37a2daaed80fcb8e8ccb0085c4d72ddade12e",
+      "sha256": "56af9b9c6715597e458284a474dc118a50a4150e9d547c70f7b4a33c3e6a9328",
+      "gitBlob": "22c601b82f29fc6bb801445098c9f23ffdca4f94"
+    },
+    {
+      "file": "Montserrat-Regular.ttf",
+      "source": "fonts/ttf/Montserrat-Regular.ttf",
+      "repository": "JulietaUla/Montserrat",
+      "commit": "555facfb2a18c72c3c0380f0d9c0f060453a9058",
+      "sha256": "3e8abe50c44c82e2242e97d1ec8c0d385c4890cdc50447bcdb8605c81a38cfb2",
+      "gitBlob": "3ef210ab1107142c0aa19cb916ae38a5f99e86ba"
+    },
+    {
+      "file": "Montserrat-SemiBold.ttf",
+      "source": "fonts/ttf/Montserrat-SemiBold.ttf",
+      "repository": "JulietaUla/Montserrat",
+      "commit": "555facfb2a18c72c3c0380f0d9c0f060453a9058",
+      "sha256": "b4e1563393d73fdff491a869441245aef31add2ec03d9c97a6dae4de07c52fd0",
+      "gitBlob": "e36320fb70339b14a9077f637637d6a459301e20"
+    },
+    {
+      "file": "OFL-montserrat.txt",
+      "source": "OFL.txt",
+      "repository": "JulietaUla/Montserrat",
+      "commit": "555facfb2a18c72c3c0380f0d9c0f060453a9058",
+      "sha256": "8b7141c03fa4f8d44e6345d5d4931709290f0f67875e452e95ac1fd3a027802e",
+      "gitBlob": "fe576a2ee1f96353b05d030c0b7620d525cc53a8"
+    }
+  ],
+  "commit": "06bfe0d62a98375cb09c942fa18e68bd32cff057",
+  "repository": "google/fonts",
+  "spaceGrotesk": {
+    "files": [
+      {
+        "sha256": "5ede28c4425f3fe4830c8f4754b39e9a87a93d0c3baa5e0a9924532aaa8a98bd",
+        "file": "SpaceGrotesk-Regular.ttf",
+        "source": "src/DegenHub.App/Assets/Fonts/SpaceGrotesk-Regular.ttf",
+        "gitBlob": "46aa5dada9c4833e55256a4f3437388f42c5f666"
+      },
+      {
+        "sha256": "7209bbb75fc0f5c546a5f5773b0db74ffc6abf04c2148c1105cace5765a96bdb",
+        "file": "SpaceGrotesk-Bold.ttf",
+        "source": "src/DegenHub.App/Assets/Fonts/SpaceGrotesk-Bold.ttf",
+        "gitBlob": "f8eb245d1ec7fd02d77f5a9b55ef6afc4c9ed1c1"
+      },
+      {
+        "sha256": "c6dec685825f73b18c20926fddc65e8315642e12986f15db0699170940a09efc",
+        "file": "OFL-spacegrotesk.txt",
+        "source": "src/DegenHub.App/Assets/Fonts/SpaceGrotesk-OFL.txt",
+        "gitBlob": "f831dbc69f05a4d5abbb54c530f0123bc0ff2d8b"
+      }
+    ],
+    "upstream": "https://github.com/floriankarsten/space-grotesk",
+    "revision": "05c1fe9afdb62dd93116cdf59d9dcd9e1ab5adca",
+    "repository": "remicks/DegenHub"
+  }
+}

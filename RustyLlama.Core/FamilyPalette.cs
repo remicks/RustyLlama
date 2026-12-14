@@ -19,7 +19,9 @@ public static class FamilyPalette
             count += read;
         }
         if (count > MaxBytes) throw new InvalidDataException("Palette files must be 4,096 bytes or smaller.");
-        using var document = JsonDocument.Parse(bytes.AsMemory(0, count), new JsonDocumentOptions { MaxDepth = 2 });
+        ReadOnlyMemory<byte> json = bytes.AsMemory(0, count);
+        if (json.Span.StartsWith("\uFEFF"u8)) json = json[3..];
+        using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 2 });
         if (document.RootElement.ValueKind != JsonValueKind.Object) throw Invalid();
         var fields = new HashSet<string>(StringComparer.Ordinal);
         string? accent = null;

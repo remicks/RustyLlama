@@ -27,6 +27,10 @@ try
         try { FamilyPalette.Read(stream); return false; }
         catch (Exception ex) when (ex is InvalidDataException or JsonException) { return true; }
     }
+    var bomPalette = "\uFEFF" + validPalette;
+    var bomAtLimit = bomPalette + new string(' ', FamilyPalette.MaxBytes - Encoding.UTF8.GetByteCount(bomPalette));
+    using (var bomInput = new MemoryStream(Encoding.UTF8.GetBytes(bomAtLimit)))
+        Check(FamilyPalette.Read(bomInput) == "#AB1234" && RejectPalette(bomAtLimit + " "), "optional UTF-8 BOM counts toward the palette size limit");
     Check(RejectPalette(validPalette + new string(' ', FamilyPalette.MaxBytes)) &&
           RejectPalette(validPalette[..^1]) && RejectPalette("[]"), "Palette rejects oversize, malformed JSON, and non-object data");
     Check(RejectPalette(validPalette.Replace("family-palette", "other")) &&

@@ -5,6 +5,22 @@ internal static class CloudTests
 {
     public static async Task RunAsync(string root, Action<bool, string> check)
     {
+        var consent = new DestinationConsent();
+        var cloud = new ChatDestination("cloud", "provider/account/model-A", "Provider");
+        var host = new ChatDestination("connected", "http://localhost:1234/model", "Connected server");
+        check(!consent.RequiresConsent(ChatDestination.Managed) && consent.RequiresConsent(cloud) && consent.RequiresConsent(host),
+            "New chats require destination approval before using any non-managed backend");
+        consent.Record(host);
+        check(!consent.RequiresConsent(host with { Display = "Renamed" }) &&
+              consent.RequiresConsent(host with { Identity = "http://localhost:5678/model" }) && consent.RequiresConsent(cloud),
+              "Consent binds to route identity, not display labels; switching servers or providers requires review");
+        consent.Record(ChatDestination.Managed);
+        check(consent.RequiresConsent(host), "Sending locally invalidates an old remote consent");
+        check(DestinationConsent.AllowsSavedContext(false, false) && !DestinationConsent.AllowsSavedContext(true, false) &&
+              DestinationConsent.AllowsSavedContext(true, true), "Saved memory and project context require explicit remote sharing");
+        consent.Record(cloud); consent.Reset();
+        check(consent.RequiresConsent(cloud), "Starting or reopening a conversation resets remote consent");
+
         Directory.CreateDirectory(root);
         // Keys: DPAPI-encrypted, never stored in plain text, validated by shape.
         var keys = new CloudKeyStore(Path.Combine(root, "local"));

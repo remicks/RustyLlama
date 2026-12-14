@@ -2,7 +2,7 @@ namespace RustyLlama;
 
 internal sealed class ContextPreviewWindow : DialogWindow
 {
-    internal ContextPreviewWindow(OutgoingContext data) : base("Context preview", 840, 730)
+    internal ContextPreviewWindow(OutgoingContext data, bool canRequestRemoteReview = false) : base("Context preview", 840, 730)
     {
         var grid = new Grid { Margin = new(22) }; grid.RowDefinitions.Add(new() { Height = GridLength.Auto }); grid.RowDefinitions.Add(new()); grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var header = new StackPanel { Margin = new(0, 0, 0, 12) }; grid.Children.Add(header);
@@ -24,8 +24,15 @@ internal sealed class ContextPreviewWindow : DialogWindow
         if (data.Prompt.ProjectInstructions.Length > 0) AddSection(sources, "Included project instructions", data.Prompt.ProjectInstructions);
         AddText(sources, "Project reference allowance: " + (data.Cloud ? "400,000" : "6,000") + " characters. This allowance is separate from total context capacity.");
         foreach (var file in data.Prompt.References) AddSection(sources, file.Name + " · " + (file.ExcludedReason ?? (file.Truncated ? $"shortened to {file.Text.Length:N0} characters" : $"included ({file.Text.Length:N0} characters)")), file.ExcludedReason ?? file.Text);
-        AddText(sources, data.Prompt.MemoryEnabled ? $"Memory enabled: {data.Prompt.Memory.Count} items included. These are also sent to a cloud provider when a cloud model is selected." : "Memory is off; no saved memory items are included.");
+        AddText(sources, data.Prompt.MemoryEnabled ? $"Saved memory included in this preview: {data.Prompt.Memory.Count} items." : "No saved memory items are included in this preview.");
+        if (data.Cloud || data.External) AddText(sources, "Saved memory and project context are excluded from remote requests unless you explicitly approve sharing them.");
         if (data.Prompt.Memory.Count > 0) AddSection(sources, "Included saved memory", string.Join("\n", data.Prompt.Memory.Select(m => m.Text)));
+        if (canRequestRemoteReview)
+        {
+            var review = new Button { Content = "Review saved context on next send", HorizontalAlignment = HorizontalAlignment.Left };
+            review.Click += (_, _) => DialogResult = true;
+            sources.Children.Add(review);
+        }
         var turns = new StackPanel { Margin = new(12) }; AddTab(tabs, "Conversation", turns);
         AddText(turns, $"{data.Plan.OmittedCount} older loaded messages excluded from this request. They remain in chat/history. No summarization, provider switch or deletion occurs.");
         if (data.Plan.OmittedMediaCount > 0) AddText(turns, $"{data.Plan.OmittedMediaCount} earlier image/PDF attachments will not be re-sent (over the 20 MB per-request media allowance). They stay in the saved chat.");

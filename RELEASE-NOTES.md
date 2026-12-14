@@ -1,6 +1,6 @@
-# RustyLlama v0.5.4
+# RustyLlama v0.5.5
 
-- Settings groups related controls and retains your last saved settings if saving fails.
-- Appearance previews changes without saving, restores your saved look if a save fails, and imports or exports accent-only family palettes.
-- Updates shows the current version, selected release channel and last successful check. Update preferences now live on that page.
-- Help & About explains setup and chat destinations offline. Preview diagnostics before explicitly copying the report; the app never uploads it.
+- Review a new cloud or connected destination in Main Chat and Quick Chat before sending. Saved memory and project context require separate approval for each remote request.
+- Update and restore now run exclusively. Cancel is available during staging, not after installation commits.
+- Normal chat messages append without redrawing the transcript; edits and regeneration still use the full view.
+- Space Grotesk joins the shared offline font library. Palette imports accept an optional UTF-8 BOM.

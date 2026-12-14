@@ -5,6 +5,20 @@ using System.Text;
 using RustyLlama;
 internal static class UpdateTests
 {
+    private static void VerifyUpdateGate(Action<bool, string> check)
+    {
+        var gate = new UpdateMutationGate();
+        check(gate.TryBegin(cancellable: true) && gate.CanCancel && !gate.TryBegin(cancellable: false),
+            "Staging is cancellable and blocks a competing restore");
+        gate.BeginCommit();
+        check(gate.Busy && !gate.CanCancel && !gate.TryBegin(cancellable: false),
+            "Commit disables Cancel while still blocking restore");
+        gate.End();
+        check(gate.TryBegin(cancellable: false) && !gate.CanCancel && !gate.TryBegin(cancellable: true),
+            "Restore is exclusive and non-cancellable");
+        gate.End();
+        check(!gate.Busy && !gate.CanCancel, "Finished update releases the mutation gate");
+    }
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> reply) : HttpMessageHandler
     { protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(reply(request)); }
     private static byte[] Zip(params (string Name, string Text)[] files)
@@ -31,6 +45,7 @@ internal static class UpdateTests
     private static UpdateService Api(string json) => new(new Handler(_ => new(HttpStatusCode.OK) { Content = new StringContent(json) }));
     public static async Task RunAsync(string root, Action<bool, string> check)
     {
+        VerifyUpdateGate(check);
         Directory.CreateDirectory(root);
         check(AppVersion.Normalize(new Version(0, 1, 5, 0)) == new Version(0, 1, 5) && UpdateService.Current.Revision == -1, "App version is compared as three parts (0.1.5.0 equals 0.1.5)");
         check(UpdateService.TrustedAsset(new(Asset("v0.1.5", "RustyLlama-0.1.5-win-x64.zip"))) &&

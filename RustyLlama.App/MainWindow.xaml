@@ -389,7 +389,7 @@
      </DockPanel>
      <ScrollViewer x:Name="ProjectEditorScroll" Grid.Column="1" Grid.RowSpan="2" VerticalScrollBarVisibility="Auto">
       <StackPanel x:Name="ProjectEditor" Margin="0,0,12,12" IsEnabled="False">
-       <TextBlock Text="A project gives its chats shared instructions and reference files. Pick the project in the chat toolbar. Local models get the first 6,000 characters of reference files; cloud models get much more." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+       <TextBlock Text="A project gives its chats shared instructions and reference files. Pick the project in the chat toolbar. The managed model gets up to 6,000 characters of reference files. Other destinations need explicit approval to receive saved project context." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
        <TextBlock Text="Name"/><TextBox x:Name="ProjectNameBox" MaxLength="80" Margin="0,6,0,12"/>
        <TextBlock Text="Instructions (how the model should behave in this project)"/>
        <TextBox x:Name="ProjectInstructionsBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="140" MaxLength="20000" VerticalScrollBarVisibility="Auto" Margin="0,6,0,12"/>
@@ -403,7 +403,7 @@
     </Grid>
     <ScrollViewer x:Name="MemoryPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
      <StackPanel Margin="0,0,12,12">
-      <TextBlock Text="Facts you want every model to know about you, like your name, your setup or how you like answers. They are kept on this PC and added to each chat while memory is on. With a cloud model they are sent to that company along with your messages." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+      <TextBlock Text="Facts you want every model to know about you, like your name, your setup or how you like answers. They are stored on this PC and included in managed chats while memory is on. Cloud providers and connected servers need explicit approval to receive saved memory." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
       <CheckBox x:Name="MemoryEnabledSwitch" Content="Use memory in chats" Style="{StaticResource SettingSwitch}" Click="MemoryEnabledClick" Margin="0,0,0,14"/>
       <TextBlock Text="Add something to remember"/>
       <DockPanel Margin="0,6,0,12"><Button Content="Remember" Click="AddMemoryClick" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource PrimaryButton}"/><TextBox x:Name="NewMemoryBox" MaxLength="500"/></DockPanel>

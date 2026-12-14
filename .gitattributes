@@ -1,2 +1,5 @@
 * text=auto eol=lf
 *.ttf -text
+
+# Preserve the publisher's exact license text, including its whitespace.
+RustyLlama.App/Fonts/OFL-spacegrotesk.txt -whitespace

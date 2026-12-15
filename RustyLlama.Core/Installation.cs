@@ -43,24 +43,36 @@ public sealed record SetupHandoff(string? TextRuntime, string? TextBackend, stri
 public sealed class Installation
 {
     public const string ProductName = "RustyLlama", Publisher = "Degenerates Inc.";
-    public static string DefaultFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "RustyLlama");
+    public const string SuiteFolderName = "Degenerate Apps";
+    public static string DefaultFolder => DefaultFolderUnder(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+    public static string DefaultFolderUnder(string localAppData) => Path.Combine(localAppData, SuiteFolderName, ProductName);
     public string UninstallKey { get; init; } = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\RustyLlama";
     public string RunKey { get; init; } = @"Software\Microsoft\Windows\CurrentVersion\Run";
     public string StartMenuFolder { get; init; } = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
     public string DesktopFolder { get; init; } = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-    public string StartMenuShortcut => Path.Combine(StartMenuFolder, "RustyLlama.lnk");
+    public string StartMenuShortcut => Path.Combine(StartMenuFolder, SuiteFolderName, "RustyLlama.lnk");
+    public string LegacyStartMenuShortcut => Path.Combine(StartMenuFolder, "RustyLlama.lnk");
     public string DesktopShortcut => Path.Combine(DesktopFolder, "RustyLlama.lnk");
 
     /// <summary>Folder of an existing per-user install, from its uninstall entry.</summary>
     public string? ExistingFolder()
     {
         using var key = Registry.CurrentUser.OpenSubKey(UninstallKey);
-        return key?.GetValue("InstallLocation") is string folder && File.Exists(Path.Combine(folder, "RustyLlama.exe")) ? folder : null;
+        return key?.GetValue("InstallLocation") is string folder && IsPathToExistingInstalledCopy(folder) ? Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) : null;
+    }
+    private static bool IsPathToExistingInstalledCopy(string folder)
+    {
+        try { return IsSafeTarget(folder) && !PortableLayout.IsPortable(folder) && File.Exists(Path.Combine(folder, "RustyLlama.exe")); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException) { return false; }
     }
     public static bool IsSafeTarget(string folder)
     {
         if (!Path.IsPathFullyQualified(folder) || folder.StartsWith(@"\\", StringComparison.Ordinal)) return false;
-        var full = Path.GetFullPath(folder).TrimEnd('\\');
+        var full = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (Path.GetFileName(full).Equals(SuiteFolderName, StringComparison.OrdinalIgnoreCase)) return false;
+        var parent = Path.GetDirectoryName(full);
+        if (parent is not null && Path.GetFileName(parent).Equals(SuiteFolderName, StringComparison.OrdinalIgnoreCase)
+            && (IsDirectoryLink(parent) || IsDirectoryLink(full))) return false;
         // Never install into a drive root or a shared system folder that holds other things.
         string[] forbidden = [Path.GetPathRoot(full)!.TrimEnd('\\'), Environment.GetFolderPath(Environment.SpecialFolder.Windows), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
@@ -87,7 +99,8 @@ public sealed class Installation
 
     /// <summary>True for a folder that does not exist yet, is empty, or already holds RustyLlama. Setup never installs into a folder with unrelated files.</summary>
     public static bool IsEmptyOrExistingInstall(string folder) =>
-        !Directory.Exists(folder) || !Directory.EnumerateFileSystemEntries(folder).Any() || File.Exists(Path.Combine(folder, "RustyLlama.exe"));
+        !Directory.Exists(folder) || !Directory.EnumerateFileSystemEntries(folder).Any()
+        || (!PortableLayout.IsPortable(folder) && File.Exists(Path.Combine(folder, "RustyLlama.exe")));
 
     /// <summary>Lists the program files RustyLlama put in an install folder, relative to it. Uninstall removes only these.</summary>
     public const string ManifestName = ".rustyllama-files.json";
@@ -164,16 +177,69 @@ public sealed class Installation
         key.SetValue("EstimatedSize", (int)Math.Min(int.MaxValue, bytes / 1024), RegistryValueKind.DWord);
         key.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"));
     }
+    private static bool IsOwnedStartup(object? value, string folder)
+    {
+        if (value is not string command) return false;
+        var exe = "\"" + Path.Combine(folder, "RustyLlama.exe") + "\"";
+        return string.Equals(command, exe + " --tray", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(command, exe + " --launch-to-tray", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(command, exe, StringComparison.OrdinalIgnoreCase);
+    }
+    public bool StartsWithWindows(string folder)
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+        return IsOwnedStartup(key?.GetValue("RustyLlama", null, RegistryValueOptions.DoNotExpandEnvironmentNames), folder);
+    }
     public void SetStartWithWindows(string folder, bool enabled)
     {
-        using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (enabled) key.SetValue("RustyLlama", "\"" + Path.Combine(folder, "RustyLlama.exe") + "\" --tray"); else key.DeleteValue("RustyLlama", false);
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey, true);
+        var current = key?.GetValue("RustyLlama", null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+        var ours = IsOwnedStartup(current, folder);
+        if (enabled && current is null)
+        {
+            using var writable = Registry.CurrentUser.CreateSubKey(RunKey);
+            if (writable.GetValue("RustyLlama", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not null)
+                throw new InvalidOperationException("Another sign-in entry appeared; it was left unchanged.");
+            writable.SetValue("RustyLlama", "\"" + Path.Combine(folder, "RustyLlama.exe") + "\" --tray");
+        }
+        else if (enabled && !ours) throw new InvalidOperationException("A different RustyLlama sign-in entry was left unchanged.");
+        else if (!enabled && ours) key?.DeleteValue("RustyLlama", false);
+    }
+    private static bool IsDirectoryLink(string path) =>
+        Directory.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+    private bool OrdinarySuiteDirectory()
+    {
+        var group = Path.GetDirectoryName(StartMenuShortcut)!;
+        return !Directory.Exists(group) || (File.GetAttributes(group) & FileAttributes.ReparsePoint) == 0;
     }
     public void CreateShortcuts(string folder, bool startMenu, bool desktop)
     {
         var exe = Path.Combine(folder, "RustyLlama.exe");
-        if (startMenu) Shortcut.Create(StartMenuShortcut, exe, folder, "Run local AI models on this PC"); else File.Delete(StartMenuShortcut);
-        if (desktop) Shortcut.Create(DesktopShortcut, exe, folder, "Run local AI models on this PC"); else File.Delete(DesktopShortcut);
+        var problems = new List<string>();
+        if (!OrdinarySuiteDirectory()) problems.Add("The Start menu group is a redirected folder and was left unchanged.");
+        else if (SetAppShortcut(StartMenuShortcut, folder, exe, startMenu))
+            RemoveOwnedShortcut(LegacyStartMenuShortcut, exe);
+        else problems.Add("An unrelated Start menu shortcut was left unchanged.");
+        if (!SetAppShortcut(DesktopShortcut, folder, exe, desktop)) problems.Add("An unrelated desktop shortcut was left unchanged.");
+        if (problems.Count > 0) throw new InvalidOperationException(string.Join(" ", problems));
+    }
+    private static bool SetAppShortcut(string path, string folder, string exe, bool enabled)
+    {
+        if (!enabled) { RemoveOwnedShortcut(path, exe); return true; }
+        if (File.Exists(path)) return Shortcut.IsInstallerLink(path, exe);
+        var temporary = Path.Combine(Path.GetDirectoryName(path)!, ".rustyllama-" + Guid.NewGuid().ToString("N") + ".lnk");
+        try
+        {
+            Shortcut.Create(temporary, exe, folder, "Run local AI models on this PC");
+            if (!Shortcut.IsInstallerLink(temporary, exe)) throw new IOException("Could not verify the new RustyLlama shortcut.");
+            File.Move(temporary, path); // Do not overwrite a link that appeared after the ownership check.
+            return true;
+        }
+        finally { File.Delete(temporary); }
+    }
+    private static void RemoveOwnedShortcut(string path, string exe)
+    {
+        if (Shortcut.IsInstallerLink(path, exe)) File.Delete(path);
     }
 
     /// <summary>Removes the program files of the install in <paramref name="folder"/>, then its shortcuts and registry entries.
@@ -206,10 +272,11 @@ public sealed class Installation
         }
         foreach (var dir in Directory.EnumerateDirectories(folder, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length)) try { if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); } catch (IOException) { }
         try { if (!Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder); } catch (IOException) { }
-        foreach (var link in new[] { StartMenuShortcut, DesktopShortcut })
-            if (File.Exists(link) && Shortcut.TargetOf(link) is { } target && target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) File.Delete(link);
-        using (var run = Registry.CurrentUser.OpenSubKey(RunKey, true))
-            if (run?.GetValue("RustyLlama") is string command && command.Contains(folder, StringComparison.OrdinalIgnoreCase)) run.DeleteValue("RustyLlama", false);
+        var exe = Path.Combine(folder, "RustyLlama.exe");
+        if (OrdinarySuiteDirectory()) RemoveOwnedShortcut(StartMenuShortcut, exe);
+        RemoveOwnedShortcut(LegacyStartMenuShortcut, exe);
+        RemoveOwnedShortcut(DesktopShortcut, exe);
+        SetStartWithWindows(folder, false);
         Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
     }
     private static bool IsModelFile(string path) => Path.GetExtension(path).ToLowerInvariant() is ".gguf" or ".safetensors" or ".partial";
@@ -229,16 +296,25 @@ public static class Shortcut
         }
         finally { Marshal.FinalReleaseComObject(link); }
     }
-    public static string? TargetOf(string path)
+    public static string? TargetOf(string path) => Read(path).Target;
+    public static bool IsInstallerLink(string path, string exe)
+    {
+        if (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return false;
+        var (target, arguments) = Read(path);
+        return arguments is "" && string.Equals(target, exe, StringComparison.OrdinalIgnoreCase);
+    }
+    private static (string? Target, string? Arguments) Read(string path)
     {
         var link = (IShellLinkW)new ShellLink();
         try
         {
             ((IPersistFile)link).Load(path, 0);
-            var buffer = new char[1024]; link.GetPath(buffer, buffer.Length, IntPtr.Zero, 0);
-            var text = new string(buffer).TrimEnd('\0'); return text.Length > 0 ? text : null;
+            var buffer = new char[1024]; link.GetPath(buffer, buffer.Length, IntPtr.Zero, 4); // SLGP_RAWPATH; never resolve or launch the target.
+            var text = new string(buffer).TrimEnd('\0');
+            var args = new char[1024]; link.GetArguments(args, args.Length);
+            return (text.Length > 0 ? text : null, new string(args).TrimEnd('\0'));
         }
-        catch (COMException) { return null; }
+        catch (COMException) { return (null, null); }
         finally { Marshal.FinalReleaseComObject(link); }
     }
     [ComImport, Guid("00021401-0000-0000-C000-000000000046")] private class ShellLink { }

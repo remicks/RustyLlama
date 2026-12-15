@@ -20,11 +20,45 @@ internal static class InstallTests
             Directory.CreateDirectory(root);
             using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
                 foreach (var name in new[] { "RustyLlama.exe", "RustyLlama.dll", "Chat/chat.js" }) { using var w = new StreamWriter(archive.CreateEntry(name).Open()); w.Write("v1 " + name); }
-            var folder = Path.Combine(root, "Programs", "RustyLlama");
+            var fresh = Installation.DefaultFolderUnder(root);
+            check(fresh == Path.Combine(root, "Degenerate Apps", "RustyLlama")
+                && Installation.IsSafeTarget(fresh) && !Installation.IsSafeTarget(Path.GetDirectoryName(fresh)!),
+                "A fresh install uses its own suite child; the suite itself is not a setup target");
+            var folder = Path.Combine(root, "Programs", "RustyLlama"); // a preexisting location from an earlier installer
             check(!Installation.IsSafeTarget(@"C:\") && !Installation.IsSafeTarget(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)) && Installation.IsSafeTarget(folder) && !Installation.IsSafeTarget(@"\\server\share\x"),
                   "The installer refuses drive roots, shared system folders and network paths");
             Installation.InstallFiles(zip, folder, Path.Combine(root, "work"));
-            install.Register(folder, 1_000_000); install.CreateShortcuts(folder, true, true); install.SetStartWithWindows(folder, true);
+            var installedExe = Path.Combine(folder, "RustyLlama.exe");
+            var unrelatedExe = Path.Combine(root, "other", "RustyLlama.exe");
+            var peerShortcut = Path.Combine(install.StartMenuFolder, Installation.SuiteFolderName, "OtherApp.lnk");
+            Shortcut.Create(peerShortcut, unrelatedExe, root, "Peer link");
+            Shortcut.Create(install.LegacyStartMenuShortcut, installedExe, folder, "Legacy RustyLlama link");
+            install.Register(folder, 1_000_000);
+            install.CreateShortcuts(folder, true, true);
+            check(!File.Exists(install.LegacyStartMenuShortcut) && File.Exists(peerShortcut)
+                && CopyTarget.Installed(install).ProgramFolder == folder,
+                "Setup verifies the new group link, retires the old owned link, and keeps this registered install in place");
+            Shortcut.Create(install.LegacyStartMenuShortcut, unrelatedExe, root, "Unrelated same-name link");
+            File.Delete(install.StartMenuShortcut);
+            Shortcut.Create(install.StartMenuShortcut, unrelatedExe, root, "Unrelated grouped link");
+            bool conflict = false;
+            try { install.CreateShortcuts(folder, true, true); } catch (InvalidOperationException) { conflict = true; }
+            check(conflict && Shortcut.TargetOf(install.StartMenuShortcut) == unrelatedExe
+                && Shortcut.TargetOf(install.LegacyStartMenuShortcut) == unrelatedExe,
+                "An unrelated grouped link is not overwritten and an unrelated flat link is never retired");
+            File.Delete(install.StartMenuShortcut); install.CreateShortcuts(folder, true, true);
+            install.SetStartWithWindows(folder, true);
+            check(install.StartsWithWindows(folder), "The new sign-in entry belongs to the installed executable");
+            using (var run = Registry.CurrentUser.OpenSubKey(install.RunKey, true))
+                run!.SetValue("RustyLlama", "\"" + unrelatedExe + "\" --tray");
+            install.SetStartWithWindows(folder, false);
+            bool foreignRefused = false;
+            try { install.SetStartWithWindows(folder, true); } catch (InvalidOperationException) { foreignRefused = true; }
+            using (var run = Registry.CurrentUser.OpenSubKey(install.RunKey))
+                check(foreignRefused && !install.StartsWithWindows(folder) && run?.GetValue("RustyLlama") is string cmd && cmd.Contains(unrelatedExe, StringComparison.Ordinal),
+                    "Setup neither overwrites nor unregisters an unrelated sign-in command");
+            using (var run = Registry.CurrentUser.OpenSubKey(install.RunKey, true)) run!.DeleteValue("RustyLlama");
+            install.SetStartWithWindows(folder, true);
             using (var key = Registry.CurrentUser.OpenSubKey(install.UninstallKey))
                 check(File.ReadAllText(Path.Combine(folder, "Chat", "chat.js")) == "v1 Chat/chat.js" && key?.GetValue("UninstallString") is string u && u.Contains("--uninstall") && install.ExistingFolder() == folder,
                       "Installing copies the app and registers an uninstall entry");
@@ -48,19 +82,46 @@ internal static class InstallTests
             File.WriteAllText(Path.Combine(folder, "my-notes.txt"), "keep");
             Directory.CreateDirectory(Path.Combine(folder, "Models")); File.WriteAllText(Path.Combine(folder, "Models", "mine.gguf"), "GGUF");
             var other = Path.Combine(install.DesktopFolder, "Other.lnk"); Shortcut.Create(other, Path.Combine(root, "elsewhere.exe"), root, "not ours");
+            var outsideData = Path.Combine(root, "profile-data"); Directory.CreateDirectory(outsideData);
+            var settingsFile = Path.Combine(outsideData, "settings.json"); File.WriteAllText(settingsFile, "prior profile bytes");
+            var upgradeZip = Path.Combine(root, "app-v2.zip");
+            using (var archive = ZipFile.Open(upgradeZip, ZipArchiveMode.Create))
+                foreach (var name in new[] { "RustyLlama.exe", "RustyLlama.dll", "Chat/chat.js" }) { using var w = new StreamWriter(archive.CreateEntry(name).Open()); w.Write("v2 " + name); }
+            Installation.InstallFiles(upgradeZip, install.ExistingFolder()!, Path.Combine(root, "work"));
+            check(install.ExistingFolder() == folder && install.StartsWithWindows(folder)
+                  && File.ReadAllText(Path.Combine(folder, "Chat", "chat.js")) == "v2 Chat/chat.js"
+                  && File.ReadAllText(Path.Combine(folder, "my-notes.txt")) == "keep"
+                  && File.ReadAllText(Path.Combine(folder, "Models", "mine.gguf")) == "GGUF"
+                  && File.ReadAllText(settingsFile) == "prior profile bytes",
+                  "The installer upgrades the old path in place and preserves model, profile, startup and unrelated bytes");
+            var portable = Path.Combine(root, "portable");
+            Directory.CreateDirectory(portable); File.WriteAllText(Path.Combine(portable, "RustyLlama.exe"), "portable exe");
+            File.WriteAllText(Path.Combine(portable, PortableLayout.MarkerName), "portable marker");
+            bool portableRefused = false;
+            try { Installation.InstallFiles(upgradeZip, portable, Path.Combine(root, "work")); } catch (InvalidOperationException) { portableRefused = true; }
+            check(portableRefused && File.ReadAllText(Path.Combine(portable, "RustyLlama.exe")) == "portable exe"
+                  && PortableLayout.IsPortable(portable), "Setup never overwrites a marked portable folder");
             using (var locked = new FileStream(Path.Combine(folder, "RustyLlama.exe"), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
                 install.Uninstall(folder, Path.Combine(root, "trash"));
             using (var run = Registry.CurrentUser.OpenSubKey(install.RunKey))
                 check(!File.Exists(Path.Combine(folder, "RustyLlama.exe")) && !File.Exists(Path.Combine(folder, "RustyLlama.dll")) && !Directory.Exists(Path.Combine(folder, "Chat")) &&
                       !File.Exists(Path.Combine(folder, Installation.ManifestName)) &&
                       File.ReadAllText(Path.Combine(folder, "my-notes.txt")) == "keep" && File.Exists(Path.Combine(folder, "Models", "mine.gguf")) &&
-                      !File.Exists(install.StartMenuShortcut) && !File.Exists(install.DesktopShortcut) && File.Exists(other) &&
+                      !File.Exists(install.StartMenuShortcut) && !File.Exists(install.DesktopShortcut) && File.Exists(other)
+                      && File.Exists(peerShortcut) && File.Exists(install.LegacyStartMenuShortcut) &&
                       Registry.CurrentUser.OpenSubKey(install.UninstallKey) is null && run?.GetValue("RustyLlama") is null,
                       "Uninstalling removes the app (even while running), its shortcuts, sign-in entry and uninstall entry, and keeps the user's own files");
             check(string.Equals(Path.GetPathRoot(Installation.TrashFolderFor(folder)), Path.GetPathRoot(folder), StringComparison.OrdinalIgnoreCase),
                   "Uninstall moves in-use files within the install folder's own drive");
             bool refused = false; try { install.Uninstall(Path.Combine(root, "desktop"), Path.Combine(root, "trash2")); } catch (InvalidOperationException) { refused = true; }
             check(refused, "Uninstall refuses a folder that is not a RustyLlama install");
+            bool suiteRefused = false; try { Installation.InstallFiles(zip, Path.GetDirectoryName(fresh)!, Path.Combine(root, "work")); } catch (InvalidOperationException) { suiteRefused = true; }
+            Installation.InstallFiles(zip, fresh, Path.Combine(root, "work"));
+            install.Register(fresh, 1_000_000);
+            install.CreateShortcuts(fresh, true, false);
+            install.Uninstall(fresh, Path.Combine(root, "trash-fresh"));
+            check(suiteRefused && Directory.Exists(Path.GetDirectoryName(fresh)) && !Directory.Exists(fresh) && File.Exists(peerShortcut),
+                "The install/uninstall entry point handles a suite child without deleting the suite or peer shortcut");
             var data = Path.Combine(root, "data"); var exe = Path.Combine(root, "rt.exe"); File.WriteAllText(exe, "");
             new SetupHandoff(exe, "Vulkan", Path.Combine(root, "gone.exe"), "Vulkan").Write(data);
             var prefs = new Preferences { Profiles = [new ModelProfile { Executable = Path.Combine(root, "missing.exe") }] };

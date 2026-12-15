@@ -1,12 +1,12 @@
 # RustyLlama
 
-Version **0.5.6** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **1.0.0** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
 ## Install
 
 Each release has two downloads:
 
-- **`RustyLlama-Setup-<version>-x64.exe`** — the installer. It installs for the current Windows user into `%LOCALAPPDATA%\Programs\RustyLlama` (no administrator rights), adds Start menu/desktop shortcuts and an entry in **Windows Settings > Apps > Installed apps** for uninstalling, and can download and install the runtimes (below) and Microsoft WebView2 during setup.
+- **`RustyLlama-Setup-<version>-x64.exe`** — the installer. It installs for the current Windows user into `%LOCALAPPDATA%\Degenerate Apps\RustyLlama` (no administrator rights). Existing installations update in place. Setup adds a Start menu shortcut under **Degenerate Apps** and an optional desktop shortcut and an entry in **Windows Settings > Apps > Installed apps** for uninstalling, and can download and install the runtimes (below) and Microsoft WebView2 during setup.
 - **`RustyLlama-<version>-win-x64.zip`** — the portable app. Extract the **entire** ZIP to a permanent folder and run RustyLlama.exe. This is also what in-app updates install.
 
 ## First run and the setup wizard

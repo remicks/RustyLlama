@@ -48,8 +48,10 @@ internal sealed class SetupWindow : Window
         SetResourceReference(BackgroundProperty, "WindowBrush"); SetResourceReference(ForegroundProperty, "TextBrush"); SetResourceReference(FontFamilyProperty, "UiFontFamily"); FontSize = 14;
         SourceInitialized += (_, _) => ThemeManager.TitleBar(this);
         heading.SetResourceReference(TextBlock.FontFamilyProperty, "HeadingFontFamily"); intro.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
-        folder.Text = install.ExistingFolder() ?? (testing ? Path.Combine(uiTestFolder!, "Programs", "RustyLlama") : Installation.DefaultFolder);
-        try { using var run = Registry.CurrentUser.OpenSubKey(install.RunKey); startup.IsChecked = run?.GetValue("RustyLlama") is not null; } catch (UnauthorizedAccessException) { }
+        var existing = install.ExistingFolder();
+        folder.Text = existing ?? (testing ? Installation.DefaultFolderUnder(Path.Combine(uiTestFolder!, "local")) : Installation.DefaultFolder);
+        folder.IsReadOnly = existing is not null;
+        try { startup.IsChecked = existing is not null && install.StartsWithWindows(existing); } catch (UnauthorizedAccessException) { }
         pages[Page.Welcome] = Welcome(); pages[Page.Options] = Options(); pages[Page.Runtimes] = Runtimes(); pages[Page.Installing] = Installing(); pages[Page.Done] = Done();
         foreach (var p in pages.Values) host.Children.Add(p);
 
@@ -97,7 +99,7 @@ internal sealed class SetupWindow : Window
     {
         var panel = new StackPanel();
         panel.Children.Add(new TextBlock { Text = "Install folder", Margin = new(0, 0, 0, 6) });
-        var browse = new Button { Content = "Browse…", Margin = new(8, 0, 0, 0) };
+        var browse = new Button { Content = "Browse…", Margin = new(8, 0, 0, 0), IsEnabled = !folder.IsReadOnly };
         browse.Click += (_, _) => { var d = new OpenFolderDialog { Title = "Choose where to install RustyLlama" }; if (d.ShowDialog(this) == true) folder.Text = Path.Combine(d.FolderName, "RustyLlama"); };
         var row = new DockPanel(); DockPanel.SetDock(browse, Dock.Right); row.Children.Add(browse); row.Children.Add(folder); panel.Children.Add(row);
         panel.Children.Add(Muted("Your settings, chats and models are stored separately and are kept when you update or uninstall."));
@@ -157,6 +159,7 @@ internal sealed class SetupWindow : Window
             case Page.Welcome: Go(Page.Options); break;
             case Page.Options:
                 var path = folder.Text.Trim();
+                if (install.ExistingFolder() is { } existing && !string.Equals(Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar), existing, StringComparison.OrdinalIgnoreCase)) { MessageBox.Show(this, "An installed copy already exists. Upgrade it in its current folder.", "Install folder"); return; }
                 if (!Installation.IsSafeTarget(path)) { MessageBox.Show(this, "Choose a dedicated folder for RustyLlama (for example " + Installation.DefaultFolder + ").", "Install folder"); return; }
                 if (!Installation.IsEmptyOrExistingInstall(Path.GetFullPath(path))) { MessageBox.Show(this, "That folder already has other files in it. Choose an empty folder or an existing RustyLlama folder (for example " + Installation.DefaultFolder + ").", "Install folder"); return; }
                 Go(Page.Runtimes); break;
@@ -198,6 +201,8 @@ internal sealed class SetupWindow : Window
         var problems = new List<string>();
         try
         {
+            if (install.ExistingFolder() is { } existing && !string.Equals(target.TrimEnd(Path.DirectorySeparatorChar), existing, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("An installed copy already exists. Upgrade it in its current folder.");
             while (IsRunningFrom(target))
                 if (MessageBox.Show(this, "RustyLlama is running from " + target + ".\n\nChoose Exit and stop model from its tray menu, then press OK. Press Cancel to stop setup.", "Close RustyLlama", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK)
                 { cts.Cancel(); cts.Token.ThrowIfCancellationRequested(); }

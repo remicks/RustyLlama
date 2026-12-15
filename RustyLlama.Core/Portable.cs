@@ -33,7 +33,7 @@ public enum CopyKind { Portable, Installed }
 public sealed record CopyTarget(CopyKind Kind, string ProgramFolder, string DataFolder, string ModelsFolder, string RuntimesFolder)
 {
     public static CopyTarget Portable(string folder) { var f = Path.GetFullPath(folder).TrimEnd('\\'); return new(CopyKind.Portable, f, PortableLayout.DataFolder(f), PortableLayout.ModelsFolder(f), PortableLayout.RuntimesFolder(f)); }
-    public static CopyTarget Installed() => new(CopyKind.Installed, Installation.DefaultFolder, ProfileStore.DefaultLocalFolder,
+    public static CopyTarget Installed(Installation? install = null) => new(CopyKind.Installed, (install ?? new Installation()).ExistingFolder() ?? Installation.DefaultFolder, ProfileStore.DefaultLocalFolder,
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "RustyLlama", "Models"), RuntimeInstaller.DefaultRoot);
 }
 /// <summary>A model file or runtime folder that can be included in a copy.</summary>

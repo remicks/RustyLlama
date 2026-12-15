@@ -32,7 +32,7 @@ internal sealed class CopyWindow : DialogWindow
         top.Children.Add(Heading(Title));
         top.Children.Add(Muted(mode switch
         {
-            CopyMode.InstallOnThisPc => "Installs this copy for your Windows account in " + Installation.DefaultFolder + " with shortcuts and an Installed apps entry. Settings, chosen models and runtimes are copied to this PC. The portable copy is left as it is.",
+            CopyMode.InstallOnThisPc => "Installs this copy for your Windows account in " + CopyTarget.Installed().ProgramFolder + " with shortcuts and an Installed apps entry. Settings, chosen models and runtimes are copied to this PC. The portable copy is left as it is.",
             CopyMode.SwitchToPortable => "Makes a portable copy that keeps its settings, models and runtimes in its own folder, then switches to it. Good for a USB stick or a second drive.",
             _ => "Makes a portable copy that runs on any Windows PC: plug the stick in and run RustyLlama.exe. Settings, the models and runtimes you pick travel with it.",
         }));

@@ -75,3 +75,10 @@ body.busy .when-idle,body.editing-mode .when-idle{display:none}
 .message.editing .bubble{outline:2px dashed var(--accentText);outline-offset:3px}
 body.dropping main{outline:2px dashed var(--accentText);outline-offset:-10px;border-radius:12px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@font-face{font-family:Inter;src:url('fonts/Inter-Regular.ttf')}
+@font-face{font-family:'Bowlby One';src:url('fonts/BowlbyOne-Regular.ttf')}
+@font-face{font-family:Bungee;src:url('fonts/Bungee-Regular.ttf')}
+@font-face{font-family:'Rubik Mono One';src:url('fonts/RubikMonoOne-Regular.ttf')}
+@font-face{font-family:Chicle;src:url('fonts/Chicle-Regular.ttf')}
+@font-face{font-family:Shrikhand;src:url('fonts/Shrikhand-Regular.ttf')}
+@font-face{font-family:Inter;src:url('fonts/Inter-Bold.ttf');font-weight:700}

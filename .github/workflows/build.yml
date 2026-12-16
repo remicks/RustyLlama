@@ -27,6 +27,15 @@ jobs:
       # The UI/smoke test harness is compiled only with UI_TESTS (Debug builds, see Directory.Build.targets): keep it building.
       - name: Build UI test harness (Debug)
         run: dotnet build RustyLlama.App/RustyLlama.App.csproj -c Debug
+      - name: Render detached appearance preview fixture
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP "rusty-appearance-fixture.txt"
+          $exe = Resolve-Path RustyLlama.App/bin/Debug/net10.0-windows/RustyLlama.exe
+          $p = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru -ArgumentList ('--appearance-fixture "' + $report + '"')
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Appearance fixture did not exit." }
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report }
+          if ($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "Appearance fixture failed: $($p.ExitCode)" }
       - name: Build installer with UI test harness (Debug)
         run: dotnet build RustyLlama.Setup/RustyLlama.Setup.csproj -c Debug
       - name: Verify profiles, lifecycle safeguards, and permissions

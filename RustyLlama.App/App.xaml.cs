@@ -19,6 +19,13 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+#if UI_TESTS
+        if (e.Args is ["--appearance-fixture", var report])
+        {
+            Shutdown(AppearanceFixture.Run(report));
+            return;
+        }
+#endif
         // Button, menu and tray handlers are async void: an error none of them expected must not close the app and drop the chat.
         DispatcherUnhandledException += (_, args) => { args.Handled = true; ReportUnexpected(args.Exception, true); };
         TaskScheduler.UnobservedTaskException += (_, args) => { args.SetObserved(); ReportUnexpected(args.Exception, false); };

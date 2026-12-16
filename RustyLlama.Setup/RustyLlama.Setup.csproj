@@ -12,6 +12,7 @@
   <!-- Same look as the app: shared theme code, styles, Barlow and the logo. -->
   <Compile Include="../RustyLlama.App/ThemeManager.cs" Link="Shared/ThemeManager.cs"/>
   <Compile Include="../RustyLlama.App/ThemeCatalog.cs" Link="Shared/ThemeCatalog.cs"/>
+  <Compile Include="../RustyLlama.App/SuiteAppearanceCatalog.cs" Link="Shared/SuiteAppearanceCatalog.cs"/>
   <Compile Include="../RustyLlama.App/FontCatalog.cs" Link="Shared/FontCatalog.cs"/>
   <Page Include="../RustyLlama.App/ThemeStyles.xaml" Link="ThemeStyles.xaml"/>
   <Resource Include="../RustyLlama.App/Fonts/Barlow-*.ttf" Link="Fonts/%(Filename)%(Extension)"/>

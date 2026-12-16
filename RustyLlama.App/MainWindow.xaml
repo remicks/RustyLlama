@@ -1,6 +1,6 @@
 <Window x:Class="RustyLlama.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:RustyLlama"
  Title="RustyLlama" Icon="Assets/RustyLlama.ico" Width="1120" Height="780" MinWidth="880" MinHeight="630" WindowStartupLocation="CenterScreen"
- Background="{DynamicResource WindowBrush}" Foreground="{DynamicResource TextBrush}" FontFamily="{DynamicResource UiFontFamily}" FontSize="14" UseLayoutRounding="True">
+ Background="{DynamicResource ShellBackgroundBrush}" Foreground="{DynamicResource TextBrush}" FontFamily="{DynamicResource UiFontFamily}" FontSize="14" UseLayoutRounding="True">
  <Grid>
   <Grid.ColumnDefinitions><ColumnDefinition x:Name="NavColumn" Width="210" MaxWidth="420"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
   <Border x:Name="NavPane" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="0,0,1,0" Padding="18,18,18,14">
@@ -225,12 +225,13 @@
      <StackPanel Margin="0,0,12,12">
       <TextBlock Text="Theme" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
       <TextBlock Text="Theme mode"/><ComboBox x:Name="ModePicker" AutomationProperties.Name="Theme mode"/>
-      <TextBlock Text="Accent color"/><ComboBox x:Name="ThemePicker" AutomationProperties.Name="Accent color"/>
+      <TextBlock Text="Theme preset"/><ComboBox x:Name="ThemePicker" AutomationProperties.Name="Theme preset"/>
       <TextBlock Text="Custom accent (#RRGGBB)"/><TextBox x:Name="CustomAccent" AutomationProperties.Name="Custom accent (#RRGGBB)" Margin="0,6,0,16"/>
       <TextBlock Text="Windows High Contrast overrides the app’s interface colors. Chat appearance can be adjusted separately below." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
       <WrapPanel local:Layout.RowGap="8" Margin="0,0,0,8"><Button Content="Import palette" Click="ImportPaletteClick"/><Button Content="Export palette" Click="ExportPaletteClick"/><Button Content="Reset theme" Click="ResetThemeClick"/></WrapPanel>
       <TextBlock Text="Palette files contain only the accent color. Import previews it without saving. Export uses the currently previewed accent." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,16"/>
       <TextBlock Text="Font"/><ComboBox x:Name="FontPicker" AutomationProperties.Name="Font"/>
+      <local:AppearancePreviewCard Margin="0,8,0,12"/>
       <TextBlock Text="Chat" Style="{StaticResource HeadingText}" Margin="0,10,0,10"/>
       <TextBlock Text="Conversation style"/><ComboBox x:Name="ChatStylePicker"/>
       <TextBlock Text="Message spacing"/><ComboBox x:Name="ChatDensityPicker"/>

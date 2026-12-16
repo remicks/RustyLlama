@@ -3,3 +3,12 @@
 
 # Preserve the publisher's exact license text, including its whitespace.
 RustyLlama.App/Fonts/OFL-spacegrotesk.txt -whitespace
+
+# Preserve originals from the verified suite catalog distribution.
+RustyLlama.App/SuiteAppearanceCatalog.cs -text
+RustyLlama.App/Fonts/OFL-BowlbyOne.txt -text whitespace=-blank-at-eol
+RustyLlama.App/Fonts/OFL-Bungee.txt -text whitespace=-blank-at-eol
+RustyLlama.App/Fonts/OFL-Chicle.txt -text whitespace=-blank-at-eol
+RustyLlama.App/Fonts/OFL-Inter.txt -text whitespace=-blank-at-eol
+RustyLlama.App/Fonts/OFL-RubikMonoOne.txt -text whitespace=-blank-at-eol
+RustyLlama.App/Fonts/OFL-Shrikhand.txt -text whitespace=-blank-at-eol

@@ -85,6 +85,26 @@ internal static class InstallTests
             var other = Path.Combine(install.DesktopFolder, "Other.lnk"); Shortcut.Create(other, Path.Combine(root, "elsewhere.exe"), root, "not ours");
             var outsideData = Path.Combine(root, "profile-data"); Directory.CreateDirectory(outsideData);
             var settingsFile = Path.Combine(outsideData, "settings.json"); File.WriteAllText(settingsFile, "prior profile bytes");
+            var transactionFolder = Path.Combine(root, "quiet-rollback");
+            var transactionStage = Path.Combine(root, "quiet-stage");
+            Directory.CreateDirectory(transactionFolder);
+            Directory.CreateDirectory(transactionStage);
+            File.WriteAllText(Path.Combine(transactionFolder, "RustyLlama.exe"), "old binary");
+            File.WriteAllText(Path.Combine(transactionFolder, "unrelated.txt"), "keep");
+            Installation.RecordProgramFiles(transactionFolder, ["RustyLlama.exe"]);
+            var manifestBefore = File.ReadAllBytes(Path.Combine(transactionFolder, Installation.ManifestName));
+            File.WriteAllText(Path.Combine(transactionStage, "RustyLlama.exe"), "new binary");
+            File.WriteAllText(Path.Combine(transactionStage, "new.dll"), "new file");
+            Installation.RecordProgramFiles(transactionStage, ["RustyLlama.exe", "new.dll"]);
+            bool postCheckRefused = false;
+            try { UpdateInstaller.Apply(transactionStage, transactionFolder, new Version(1, 0, 2), new Version(1, 0, 3),
+                () => throw new InvalidOperationException("Synthetic failure before registration")); }
+            catch (InvalidOperationException) { postCheckRefused = true; }
+            check(postCheckRefused && File.ReadAllText(Path.Combine(transactionFolder, "RustyLlama.exe")) == "old binary" &&
+                !File.Exists(Path.Combine(transactionFolder, "new.dll")) &&
+                File.ReadAllText(Path.Combine(transactionFolder, "unrelated.txt")) == "keep" &&
+                File.ReadAllBytes(Path.Combine(transactionFolder, Installation.ManifestName)).SequenceEqual(manifestBefore),
+                "Quiet transaction restores prior binary and manifest, removes new files, and preserves unowned data on failed verification");
             var upgradeZip = Path.Combine(root, "app-v2.zip");
             using (var archive = ZipFile.Open(upgradeZip, ZipArchiveMode.Create))
                 foreach (var name in new[] { "RustyLlama.exe", "RustyLlama.dll", "Chat/chat.js" }) { using var w = new StreamWriter(archive.CreateEntry(name).Open()); w.Write("v2 " + name); }

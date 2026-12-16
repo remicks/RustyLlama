@@ -195,6 +195,13 @@ internal sealed class SetupWindow : Window
     }
     private async Task InstallAsync()
     {
+        using var setupLock = QuietUpdate.NewSetupMutex(true, out var setupCreated);
+        if (!setupCreated)
+        {
+            Log("Another RustyLlama setup is already running. Close it and try again.");
+            Go(Page.Runtimes);
+            return;
+        }
         var cts = work = new CancellationTokenSource();
         var target = Path.GetFullPath(folder.Text.Trim());
         var temp = Path.Combine(Path.GetTempPath(), "RustyLlama-setup-" + Guid.NewGuid().ToString("N"));

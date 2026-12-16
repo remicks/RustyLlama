@@ -14,9 +14,8 @@ internal static class QuietUpdate
     private const int Failure = 1603, Busy = 1618;
 
     internal static bool IsRequested(string[] args) => args.Any(a =>
-        string.Equals(a, Mode, StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(a, DirectoryArg, StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(a, VersionArg, StringComparison.OrdinalIgnoreCase));
+        new[] { Mode, DirectoryArg, VersionArg }.Any(marker =>
+            a.Equals(marker, StringComparison.OrdinalIgnoreCase) || a.StartsWith(marker + "=", StringComparison.OrdinalIgnoreCase)));
 
     private static Version? Stable(string? value) =>
         value is not null && Regex.IsMatch(value, @"\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z") &&
@@ -56,19 +55,24 @@ internal static class QuietUpdate
             if (!appCreated || HasRunningCopy(target)) return Busy;
 
             var installation = new Installation();
-            using var key = Registry.CurrentUser.OpenSubKey(installation.UninstallKey, writable: true);
+            using var key = Registry.CurrentUser.OpenSubKey(installation.UninstallKey);
             var exe = Path.Combine(target, Executable);
             var uninstall = "\"" + exe + "\" --uninstall";
             var registeredVersion = key?.GetValue("DisplayVersion", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
             var prior = Stable(registeredVersion);
+            void CheckRegistration(RegistryKey? registration)
+            {
+                Require(registration is not null && registration.GetValue("DisplayName") as string == Installation.ProductName &&
+                    registration.GetValue("Publisher") as string == Installation.Publisher &&
+                    string.Equals(registration.GetValue("InstallLocation", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string, target, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(registration.GetValue("UninstallString") as string, uninstall, StringComparison.OrdinalIgnoreCase) &&
+                    registration.GetValue("DisplayVersion") as string == registeredVersion && prior is not null && prior <= expected);
+            }
             void CheckIdentity()
             {
-                Require(key is not null && key.GetValue("DisplayName") as string == Installation.ProductName &&
-                    key.GetValue("Publisher") as string == Installation.Publisher &&
-                    string.Equals(key.GetValue("InstallLocation", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string, target, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(key.GetValue("UninstallString") as string, uninstall, StringComparison.OrdinalIgnoreCase) &&
-                    key.GetValue("DisplayVersion") as string == registeredVersion && prior is not null && prior <= expected &&
-                    !PortableLayout.IsPortable(target) && File.Exists(exe) && BinaryVersion(exe) == expected);
+                using var freshRegistration = Registry.CurrentUser.OpenSubKey(installation.UninstallKey);
+                CheckRegistration(freshRegistration);
+                Require(!PortableLayout.IsPortable(target) && File.Exists(exe) && BinaryVersion(exe) == expected);
             }
 
             var owned = ReadTree(target, CheckIdentity);
@@ -93,7 +97,9 @@ internal static class QuietUpdate
             UpdateInstaller.Apply(staged, target, expected!, AppVersion.Current, () =>
             {
                 Require(BinaryVersion(exe) == AppVersion.Current);
-                key!.SetValue("DisplayVersion", AppVersion.Current.ToString(), RegistryValueKind.String);
+                using var currentRegistration = Registry.CurrentUser.OpenSubKey(installation.UninstallKey, writable: true);
+                CheckRegistration(currentRegistration);
+                currentRegistration!.SetValue("DisplayVersion", AppVersion.Current.ToString(), RegistryValueKind.String);
             });
             return 0;
         }

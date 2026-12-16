@@ -32,6 +32,8 @@ internal static class CloudTests
         bool rejected = false; try { keys.Set(CloudProvider.Anthropic, "sk-proj-not-an-anthropic-key-123"); } catch (ArgumentException) { rejected = true; }
         keys.Remove(CloudProvider.OpenAI);
         check(rejected && !keys.Has(CloudProvider.OpenAI) && keys.Has(CloudProvider.Anthropic), "Keys of the wrong shape are refused and keys can be removed");
+        check(keys.Saved() == (true, false) && keys.Revision().Length > 0 && !keys.Revision().Contains("TESTKEY") && new CloudKeyStore(Path.Combine(root, "no-keys")).Revision() == "",
+              "Which providers have keys is read in one pass, and the key revision stamp holds no key");
         var keyFile = Path.Combine(root, "local", "cloud-keys.dat"); bool blocked = false;
         using (new FileStream(keyFile, FileMode.Open, FileAccess.Read, FileShare.None))
             try { keys.Set(CloudProvider.OpenAI, fakeOpenAI); } catch (IOException) { blocked = true; }

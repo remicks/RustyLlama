@@ -19,19 +19,19 @@ public partial class MainWindow
         {
             var choices = new List<ChatModelChoice> { new("", "ON THIS PC", true), new("local", LocalModelName ?? "No local model yet", Icon: PcIcon) };
             choices.AddRange(EngineProfiles.Select(p => new ChatModelChoice(p.Key, p.Label, Icon: PcIcon)));
-            var keys = CloudKeys;
-            if (keys.Has(CloudProvider.Anthropic))
+            var saved = CloudKeys.Saved();
+            if (saved.Anthropic)
             {
                 choices.Add(new("", "CLOUD · CLAUDE (sent to Anthropic)", true));
                 choices.AddRange(CloudCatalog.Claude.Select(m => new ChatModelChoice(m.Key, m.Label, Icon: CloudIcon)));
             }
-            if (keys.Has(CloudProvider.OpenAI))
+            if (saved.OpenAI)
             {
                 choices.Add(new("", "CLOUD · OPENAI (sent to OpenAI)", true));
                 var listed = OpenAIModelsFromSettings().ToList();
                 choices.AddRange((listed.Count > 0 ? listed : CloudCatalog.OpenAIKnown.ToList()).Select(m => new ChatModelChoice(m.Key, m.Label, Icon: CloudIcon)));
             }
-            if (!keys.Has(CloudProvider.Anthropic) && !keys.Has(CloudProvider.OpenAI)) choices.Add(new("", "CLOUD", true));
+            if (!saved.Anthropic && !saved.OpenAI) choices.Add(new("", "CLOUD", true));
             choices.Add(new(AddCloudKey, "＋ Connect a cloud model…"));
             ChatModelPicker.ItemContainerStyle ??= HeaderAwareItemStyle();
             ChatModelPicker.ItemTemplate ??= (DataTemplate)FindResource("IconLabelTemplate");
@@ -170,9 +170,9 @@ public partial class MainWindow
         var keys = CloudKeys;
         string State(CloudProvider p) => keys.Get(p) is { } k ? "Key saved (ends in …" + k[^4..] + ")" : "No key saved";
         AnthropicKeyStatus.Text = State(CloudProvider.Anthropic); OpenAIKeyStatus.Text = State(CloudProvider.OpenAI);
-        var connected = new List<string>();
-        if (keys.Has(CloudProvider.Anthropic)) connected.AddRange(CloudCatalog.Claude.Select(m => m.Label));
-        if (keys.Has(CloudProvider.OpenAI)) { var listed = OpenAIModelsFromSettings().ToList(); connected.AddRange((listed.Count > 0 ? listed : CloudCatalog.OpenAIKnown.ToList()).Select(m => m.Label)); }
+        var connected = new List<string>(); var saved = keys.Saved();
+        if (saved.Anthropic) connected.AddRange(CloudCatalog.Claude.Select(m => m.Label));
+        if (saved.OpenAI) { var listed = OpenAIModelsFromSettings().ToList(); connected.AddRange((listed.Count > 0 ? listed : CloudCatalog.OpenAIKnown.ToList()).Select(m => m.Label)); }
         var summary = connected.Count == 0 ? "None connected yet. Add a Claude or OpenAI API key to use cloud models in chat."
             : connected.Count + " connected: " + string.Join(", ", connected.Take(8)) + (connected.Count > 8 ? " and " + (connected.Count - 8) + " more" : "") + ".";
         CloudModelsAvailable.Text = connected.Count == 0 ? summary : "Available in chat — " + summary;

@@ -21,6 +21,27 @@ internal static class ProjectChatToolsTests
               !ProjectDestinationPolicy.Allows(project.Id, projects.Get(project.Id), cloud with { Kind = "connected" }) &&
               !ProjectDestinationPolicy.Allows(project.Id, null, cloud),
               "Persisted policy matches exact destination and denies changed account, kind and missing project");
+        // Rules are tied to the destination, not the key: an old rule made with today's key moves to the stable identity once.
+        var oldRule = ChatDestination.LegacyIdentity("Anthropic", "claude-fixture", "sk-ant-api03-OLDKEYOLDKEYOLDKEY");
+        var stable = new ChatDestination("cloud", ChatDestination.StableIdentity("Anthropic", "claude-fixture"), "Anthropic (Fixture)", "revision-1");
+        var legacyProject = new Project { Name = "Legacy rules", Destinations = [new("cloud", oldRule, "Anthropic (Fixture)"), new("connected", ChatDestination.LegacyIdentity("LMStudio", "engine", "http://127.0.0.1:1234", "model", "blob"), "Other kind")] };
+        check(stable.Identity.StartsWith(ChatDestination.StablePrefix, StringComparison.Ordinal) && stable.Identity == ChatDestination.StableIdentity("Anthropic", "claude-fixture") &&
+              !ProjectDestinationPolicy.Allows(legacyProject.Id, legacyProject, stable) && ProjectDestinationPolicy.HasLegacyRule(legacyProject, "cloud") &&
+              !ProjectDestinationPolicy.MigrateLegacy(legacyProject, stable, ChatDestination.LegacyIdentity("Anthropic", "claude-fixture", "sk-ant-api03-NEWKEYNEWKEYNEWKEY")) &&
+              !ProjectDestinationPolicy.MigrateLegacy(legacyProject, cloud, oldRule),
+              "An old key-bound rule is recognised and is not migrated for a different key or a non-stable destination");
+        projects.Save(legacyProject);
+        check(ProjectDestinationPolicy.MigrateLegacy(legacyProject, stable, oldRule) && ProjectDestinationPolicy.Allows(legacyProject.Id, legacyProject, stable) &&
+              ProjectDestinationPolicy.Allows(legacyProject.Id, legacyProject, stable with { Credential = "revision-2" }) &&
+              !ProjectDestinationPolicy.HasLegacyRule(legacyProject, "cloud") && ProjectDestinationPolicy.HasLegacyRule(legacyProject, "connected") &&
+              legacyProject.Destinations!.Count == 2 && legacyProject.Destinations![0].Label == "Anthropic (Fixture)",
+              "Migrating keeps the rule's place and label, and later key changes keep the project's permission");
+        projects.Save(legacyProject);
+        check(!File.ReadAllText(Path.Combine(projects.Folder, legacyProject.Id, "project.json")).Contains(oldRule, StringComparison.Ordinal) &&
+              ProjectDestinationPolicy.Allows(legacyProject.Id, projects.Get(legacyProject.Id), stable), "A migrated project no longer stores the key-bound hash and reloads with the stable rule");
+        var consent = new DestinationConsent(); consent.Record(stable);
+        check(!consent.RequiresConsent(stable) && consent.RequiresConsent(stable with { Credential = "revision-2" }),
+              "A re-saved key or credential still asks for review in the open chat, without touching project rules");
         var store = new ConversationStore(Path.Combine(root, "chats"));
         var original = new Conversation { Title = "Original", ProjectId = project.Id };
         var file = ChatAttachment.FromBytes("sample.txt", Encoding.UTF8.GetBytes("synthetic attachment"));

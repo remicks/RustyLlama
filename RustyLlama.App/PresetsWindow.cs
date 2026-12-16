@@ -58,22 +58,25 @@ internal sealed class PresetsWindow : DialogWindow
         if (!presets.Contains(editing) && presets.Count >= TaskPresets.MaxCustom) { Status.Problem(status, $"You can keep up to {TaskPresets.MaxCustom} presets."); return false; }
         editing.Name = draft.Name; editing.Shortcut = draft.Shortcut; editing.Instructions = draft.Instructions;
         if (!presets.Contains(editing)) presets.Add(editing);
-        Commit(); Refresh(); list.SelectedItem = editing; status.Text = "Saved.";
+        bool saved = Commit(); Refresh(); list.SelectedItem = editing;
+        if (!saved) { Status.Problem(status, "The preset couldn't be saved. Check free space and folder access."); return false; }
+        status.Text = "Saved.";
         return true;
     }
     private void Delete()
     {
         if (editing is null || !presets.Contains(editing)) return;
         if (Dialogs.Show(this, "Delete the preset \"" + editing.Name + "\"?", "Delete preset", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        presets.Remove(editing); Commit(); Refresh();
+        presets.Remove(editing); bool saved = Commit(); Refresh();
         Edit(presets.FirstOrDefault() ?? new CustomPreset()); if (presets.Count > 0) list.SelectedIndex = 0;
-        status.Text = "Deleted.";
+        if (saved) status.Text = "Deleted."; else Status.Problem(status, "The change couldn't be saved. Check free space and folder access.");
     }
-    private void Commit()
+    private bool Commit()
     {
         app.Settings.CustomPresets = presets.Select(p => new CustomPreset { Id = p.Id, Name = p.Name, Shortcut = p.Shortcut, Instructions = p.Instructions }).ToList();
         if (app.Settings.TaskPreset.StartsWith(TaskPresets.CustomPrefix) && !app.Settings.CustomPresets.Any(p => TaskPresets.CustomPrefix + p.Id == app.Settings.TaskPreset)) app.Settings.TaskPreset = TaskPresets.All[0].Id;
-        app.Save(); Changed = true;
+        Changed = true;
+        return app.Save();
     }
     internal void FillForTest(string presetName, string presetShortcut, string text) { Edit(new CustomPreset()); name.Text = presetName; shortcut.Text = presetShortcut; instructions.Text = text; }
 }

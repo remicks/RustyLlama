@@ -101,7 +101,9 @@ public partial class MainWindow
     private void ProjectSelectionChanged(object sender, SelectionChangedEventArgs e) => ShowProject(ProjectList.SelectedItem as Project);
     private void NewProjectClick(object sender, RoutedEventArgs e)
     {
-        var project = new Project { Name = "New project" }; Projects.Save(project);
+        var project = new Project { Name = "New project" };
+        try { Projects.Save(project); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Status.Problem(ProjectStatus, "The project couldn't be created. Check free space and folder access."); return; }
         LoadProjectsPage(project.Id); RefreshChatProjects(); ProjectNameBox.Focus(); ProjectNameBox.SelectAll();
     }
     private void SaveProjectClick(object sender, RoutedEventArgs e)
@@ -110,7 +112,10 @@ public partial class MainWindow
         var name = ProjectNameBox.Text.Trim();
         if (name.Length == 0) { ProjectStatus.Text = "Give the project a name."; return; }
         editingProject.Name = name; editingProject.Instructions = ProjectInstructionsBox.Text;
-        Projects.Save(editingProject); LoadProjectsPage(editingProject.Id); RefreshChatProjects();
+        // On failure the editor keeps what was typed, so nothing is lost and Save can be tried again.
+        try { Projects.Save(editingProject); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Status.Problem(ProjectStatus, "The project wasn't saved. Check free space and folder access, then try again."); return; }
+        LoadProjectsPage(editingProject.Id); RefreshChatProjects();
         ProjectStatus.Text = "Project saved.";
     }
     private void DeleteProjectClick(object sender, RoutedEventArgs e)

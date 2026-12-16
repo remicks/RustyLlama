@@ -64,6 +64,7 @@ public partial class MainWindow
         if (chatBusy || messages.Count == 0) return chatBusy ? false : true;
         ResetDestinationReview();
         foreach (var m in messages) history.Add(Stamp(new ChatMessage(m.Role, m.Content)));
+        SaveConversation(); // kept even if the app closes before the next send
         Reveal(); _ = NavigateAsync("Chat").ContinueWith(_ => Dispatcher.BeginInvoke(async () => await RestoreChatAsync()));
         return true;
     }

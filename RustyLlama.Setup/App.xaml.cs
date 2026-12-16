@@ -5,6 +5,11 @@ public partial class SetupApp : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (QuietUpdate.IsRequested(e.Args))
+        {
+            Shutdown(QuietUpdate.Run(e.Args));
+            return;
+        }
         // Click handlers are async void: an error none of them expected shows a message instead of a raw .NET crash dialog,
         // which could otherwise appear after the files were copied but before setup finished.
         DispatcherUnhandledException += (_, args) => { args.Handled = true; ShowUnexpected(MainWindow, args.Exception); };

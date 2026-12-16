@@ -87,6 +87,9 @@ jobs:
       - name: Publish portable build
         shell: pwsh
         run: ./Build-Release.ps1
+      - name: Verify packaged quiet update on a disposable registered fixture
+        shell: pwsh
+        run: ./scripts/Test-QuietSetup.ps1 -Version $env:VERSION
       - name: Create checksums
         shell: pwsh
         run: |

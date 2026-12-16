@@ -211,20 +211,21 @@ public static class UpdateInstaller
     }
 
     /// <summary>Applies the extracted update to <paramref name="appDir"/>. On failure the original files are restored and the exception rethrown.</summary>
-    public static void Apply(string extractedDir, string appDir, Version from, Version to)
+    public static void Apply(string extractedDir, string appDir, Version from, Version to, Action? verifyAndCommit = null)
     {
         appDir = Path.GetFullPath(appDir);
         var backup = Path.Combine(appDir, BackupFolderName);
         var trash = Path.Combine(appDir, TrashFolderName);
         // Retire the previous backup. Its files may have belonged to a process that has since exited, so move rather than delete.
-        if (Directory.Exists(backup)) MoveDirectory(backup, Path.Combine(trash, "old-backup-" + Guid.NewGuid().ToString("N")));
+        var retiredBackup = Path.Combine(trash, "old-backup-" + Guid.NewGuid().ToString("N"));
+        if (Directory.Exists(backup)) MoveDirectory(backup, retiredBackup);
         Directory.CreateDirectory(backup);
         var journal = new Journal { FromVersion = from.ToString(), ToVersion = to.ToString() };
         var journalPath = Path.Combine(backup, JournalName);
         void Save() => WriteJournal(journalPath, journal);
-        Save();
         try
         {
+            Save();
             var files = Directory.EnumerateFiles(extractedDir, "*", SearchOption.AllDirectories)
                 .Select(f => Path.GetRelativePath(extractedDir, f))
                 // Swap the launcher last so a failure leaves the old executable in place for as long as possible.
@@ -239,11 +240,13 @@ public static class UpdateInstaller
                 File.Copy(Path.Combine(extractedDir, relative), target, false);
             }
             // Installed copies keep a list of their program files so uninstall removes only those.
-            if (File.Exists(Path.Combine(appDir, Installation.ManifestName))) Installation.RecordProgramFiles(appDir, files);
+            if (verifyAndCommit is null && File.Exists(Path.Combine(appDir, Installation.ManifestName))) Installation.RecordProgramFiles(appDir, files);
+            verifyAndCommit?.Invoke();
         }
         catch
         {
             Restore(appDir, journal, deleteBackup: true);
+            if (verifyAndCommit is not null) MoveDirectory(retiredBackup, backup);
             throw;
         }
     }

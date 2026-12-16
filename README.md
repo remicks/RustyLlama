@@ -1,6 +1,6 @@
 # RustyLlama
 
-Version **1.0.2** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
+Version **1.0.3** — a Windows x64 tray app for local text models and image generation, with embedded chat and RMPCS themes/fonts. The portable build includes .NET. Microsoft Edge WebView2 Evergreen Runtime is required for chat.
 
 ## Install
 
@@ -187,3 +187,11 @@ Open **Model advisor** from Your models, the catalog or guided GGUF setup. Windo
 Preview and Send use the same deterministic plan, counting current and historical text attachments as well as the system prompt. Send recomputes the plan before accepting the draft. Older exchanges omitted for context remain in history; edit/regenerate retain their normal intentional replacement behavior. Earlier images and PDFs are re-sent newest first while they fit a 20 MB per-request allowance; older ones are replaced by a short note in the request (the saved chat keeps them), and one message whose images and PDFs exceed 20 MB is refused with the draft kept. Project files are read only up to their existing allowance plus a character to detect shortening.
 
 Current counts are conservative UTF-8 text estimates, not tokenizer measurements. Images, PDFs, provider tools and chat templates can add tokens. Cloud context limits are not inferred from the app's text allowance, and external host context settings still need checking. A separately labeled previous backend-reported usage count is shown when available; it never substitutes for the current draft estimate. No new token-counting API, cloud request, summarization or provider fallback is performed. Very long display text is shortened in the inspector, with an explicit note; request content follows the shared plan.
+
+### Quiet update-only Setup (for verified release managers)
+
+Use the already verified Setup executable with exactly these arguments, in order:
+
+    --quiet-update-only --expected-install-dir "C:\fully\qualified\RustyLlama" --expected-installed-version 1.0.2
+
+Expect 0 for a verified update, 1618 when RustyLlama/Setup is busy, or 1603 when validation or application fails. The installed executable and its current-user registration must match; the target must be in the Windows user profile and contain no linked paths. A quiet run is never a fresh install or repair. It does not open windows, download runtimes, relaunch the app, or change shortcuts, preferences, or startup settings.

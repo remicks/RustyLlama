@@ -10,8 +10,8 @@ $root = Join-Path $env:USERPROFILE ('RustyLlama-QuietTest-' + [Guid]::NewGuid().
 $target = Join-Path $root 'Registered Fixture With Spaces'
 $fixtureProject = Join-Path $root 'fixture'
 $ownedKey = $false
-function Run-Quiet([string]$Expected, [int]$Code, [string]$Extra = '') {
-    $argsLine = '--quiet-update-only --expected-install-dir "' + $target + '" --expected-installed-version ' + $Expected + $Extra
+function Run-Quiet([string]$Expected, [int]$Code, [string]$Extra = '', [string]$Mode = '--quiet-update-only') {
+    $argsLine = if ($Mode -eq '--quiet-update-only') { $Mode + ' --expected-install-dir "' + $target + '" --expected-installed-version ' + $Expected + $Extra } else { $Mode }
     $p = Start-Process -FilePath $setup -WindowStyle Hidden -ArgumentList $argsLine -PassThru
     try {
         if (!$p.WaitForExit(90000)) { $p.Kill(); $p.WaitForExit(); throw 'Quiet Setup timed out.' }
@@ -37,12 +37,13 @@ try {
     'keep me' | Set-Content (Join-Path $target 'unowned-note.txt')
     $hash = (Get-FileHash -LiteralPath $exe).Hash
     Run-Quiet 1.0.2 1603
-    New-Item -Path $key | Out-Null; $ownedKey = $true
+    [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($key.Substring(6)).Dispose(); $ownedKey = $true
     @{'DisplayName'='RustyLlama'; 'Publisher'='Degenerates Inc.'; 'DisplayVersion'='1.0.2'; 'InstallLocation'=$target;
       'UninstallString'=('"' + $exe + '" --uninstall'); 'FixtureValue'='untouched'}.GetEnumerator() | ForEach-Object {
         New-ItemProperty -LiteralPath $key -Name $_.Key -Value $_.Value -PropertyType String | Out-Null
     }
     Run-Quiet 1.0.2 1603 ' --unrecognized'
+    Run-Quiet 1.0.2 1603 -Mode '--quiet-update-only=1'
     Run-Quiet 1.0.2-beta 1603
     Run-Quiet 1.0.1 1603
     if ((Get-FileHash -LiteralPath $exe).Hash -ne $hash) { throw 'Negative cases changed the executable.' }

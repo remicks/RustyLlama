@@ -37,6 +37,11 @@ jobs:
       - name: Publish portable Windows build
         shell: pwsh
         run: ./Build-Release.ps1
+      - name: Verify quiet update-only on a disposable registered fixture
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          ./scripts/Test-QuietSetup.ps1 -Version $version
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: RustyLlama-win-x64

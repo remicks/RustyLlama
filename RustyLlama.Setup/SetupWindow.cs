@@ -15,7 +15,7 @@ internal sealed class SetupWindow : Window
     private readonly TextBlock heading = new() { FontSize = 26, FontWeight = FontWeights.SemiBold, Margin = new(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock intro = new() { TextWrapping = TextWrapping.Wrap, Margin = new(0, 0, 0, 18) };
     // Enter presses the primary button and Esc presses Cancel, like any Windows installer.
-    private readonly Button back = new() { Content = "Back" }, next = new() { Content = "Next", MinWidth = 110, IsDefault = true }, cancel = new() { Content = "Cancel", IsCancel = true };
+    private readonly Button back = new() { Content = "Back", Width = 110, HorizontalContentAlignment = HorizontalAlignment.Center, Margin = new(0, 0, 8, 0) }, next = new() { Content = "Next", Width = 110, HorizontalContentAlignment = HorizontalAlignment.Center, IsDefault = true }, cancel = new() { Content = "Cancel", IsCancel = true };
     // Options
     private readonly TextBox folder = new();
     private readonly CheckBox startMenu = new() { Content = "Start menu shortcut", IsChecked = true }, desktop = new() { Content = "Desktop shortcut", IsChecked = true },

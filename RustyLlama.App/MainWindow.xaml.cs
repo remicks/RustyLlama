@@ -42,7 +42,7 @@ public partial class MainWindow : Window
         ChatDensityPicker.ItemsSource = new[] { "Comfortable", "Compact" }; ChatDensityPicker.SelectedIndex = app.Settings.ChatDensity == "compact" ? 1 : 0;
         ChatTimestampsSwitch.IsChecked = app.Settings.ChatTimestamps; ChatAvatarsSwitch.IsChecked = app.Settings.ChatAvatars;
         CustomAccent.Text = app.Settings.CustomAccent;
-        StartupSwitch.IsChecked = StartupEntryExists();
+        LoadStartupSwitch();
         LoadEditor();
         LoadWindowPreferences();
         UpdateStatus.Text = "Current version: " + UpdateService.Current; VersionLabel.Text = "RustyLlama · v" + UpdateService.Current; RefreshRollbackState(); LoadUpdatePreferences(); RefreshUpdateDetails();

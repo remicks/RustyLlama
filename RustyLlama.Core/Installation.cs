@@ -190,6 +190,12 @@ public sealed class Installation
         using var key = Registry.CurrentUser.OpenSubKey(RunKey);
         return IsOwnedStartup(key?.GetValue("RustyLlama", null, RegistryValueOptions.DoNotExpandEnvironmentNames), folder);
     }
+    /// <summary>True when the sign-in entry exists but starts another copy (another install, a portable copy or a development build), which this copy must leave alone.</summary>
+    public bool StartupOwnedByAnotherCopy(string folder)
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+        return key?.GetValue("RustyLlama", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is { } value && !IsOwnedStartup(value, folder);
+    }
     public void SetStartWithWindows(string folder, bool enabled)
     {
         using var key = Registry.CurrentUser.OpenSubKey(RunKey, true);

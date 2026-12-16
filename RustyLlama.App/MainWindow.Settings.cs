@@ -131,7 +131,7 @@ public partial class MainWindow
             pendingReplies.Clear();
             ShowInTaskbar = p.ShowInTaskbar;
             var problems = new List<string>();
-            if (!WriteStartupEntry()) problems.Add("Windows didn't allow changing the sign-in startup entry.");
+            if (WriteStartupEntry() is { } startupProblem) problems.Add(startupProblem);
             dock?.Configure(SidebarOptions.From(app.Settings));
             app.Overlay?.Configure();
             problems.AddRange(app.ApplyHotkeys());

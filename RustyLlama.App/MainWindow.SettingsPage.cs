@@ -1,10 +1,8 @@
-using Microsoft.Win32;
 namespace RustyLlama;
 
 /// <summary>Settings page bookkeeping: one Save for every section, and a prompt before unsaved changes are left behind.</summary>
 public partial class MainWindow
 {
-    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private string settingsSnapshot = "";
     private readonly Dictionary<string, ReplySettings> pendingReplies = [];
     private bool loadingReplies;
@@ -30,29 +28,37 @@ public partial class MainWindow
     private void MarkSettingsClean() => settingsSnapshot = SettingsSnapshot();
     internal bool SettingsDirty => settingsSnapshot.Length > 0 && settingsSnapshot != SettingsSnapshot();
 
-    private static bool StartupEntryExists()
+    /// <summary>Shows whether this copy starts with Windows. The installer's ownership checks decide: an entry that starts another copy
+    /// (the installed app, a portable copy or a development build) never shows as on here, and this copy can't change it.</summary>
+    private void LoadStartupSwitch()
     {
-        try { using var key = Registry.CurrentUser.OpenSubKey(RunKey); return key?.GetValue("RustyLlama") is string; }
-        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return false; }
+        bool ours = false, foreign = false;
+        try { var install = new Installation(); ours = install.StartsWithWindows(AppFolder); foreign = install.StartupOwnedByAnotherCopy(AppFolder); }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+        StartupSwitch.IsChecked = ours;
+        StartupSwitch.IsEnabled = !foreign;
+        StartupSwitch.Content = foreign ? "Start with Windows (another copy of RustyLlama already starts with Windows)" : "Start with Windows";
     }
-    /// <summary>Matches the Windows sign-in entry to the switch. Isolated UI tests never touch the real entry.</summary>
-    private bool WriteStartupEntry()
+    /// <summary>Matches this copy's Windows sign-in entry to the switch, and never changes or removes another copy's. Isolated UI tests never touch the real entry.</summary>
+    private string? WriteStartupEntry()
     {
         bool wanted = StartupSwitch.IsChecked == true;
-        if (app.IsUiTest || wanted == StartupEntryExists()) return true;
+        if (app.IsUiTest) return null;
         try
         {
-            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-            if (wanted) key.SetValue("RustyLlama", "\"" + Environment.ProcessPath + "\" --tray"); else key.DeleteValue("RustyLlama", false);
-            return true;
+            var install = new Installation();
+            if (wanted == install.StartsWithWindows(AppFolder)) return null;
+            install.SetStartWithWindows(AppFolder, wanted);
+            return null;
         }
-        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { StartupSwitch.IsChecked = !wanted; return false; }
+        catch (InvalidOperationException) { LoadStartupSwitch(); return "Another copy of RustyLlama starts with Windows, so its sign-in entry was left unchanged."; }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { LoadStartupSwitch(); return "Windows didn't allow changing the sign-in startup entry."; }
     }
     /// <summary>Puts every Settings section back to its saved values.</summary>
     private void DiscardSettings()
     {
         pendingReplies.Clear();
-        LoadSettingsPage(); StartupSwitch.IsChecked = StartupEntryExists();
+        LoadSettingsPage(); LoadStartupSwitch();
         LoadSidebarSettings(); LoadOverlaySettings(); LoadReplySettings();
         SettingsSaveStatus.Text = "Changes discarded.";
         MarkSettingsClean();

@@ -25,6 +25,8 @@ public partial class MainWindow
         ManagedBenchmarkButton.IsEnabled = OfflineBenchmarkButton.IsEnabled = false;
         CancelBenchmarkButton.Visibility = Visibility.Visible;
         BenchmarkStatus.Text = "Measuring the running managed model with a synthetic prompt.";
+        // The chat can't send meanwhile: show it as busy, with the reason, instead of ignoring a send.
+        await ScriptAsync("setBusy", true); await ScriptAsync("setActivity", new { phase = "thinking", label = "Running benchmark", detail = "", elapsed = "" });
         try
         {
             var result = await app.Server.BenchmarkRunningModelAsync(cancellation.Token);
@@ -45,7 +47,7 @@ public partial class MainWindow
             benchmarkCancellation = null; chatBusy = false;
             ManagedBenchmarkButton.IsEnabled = OfflineBenchmarkButton.IsEnabled = true;
             CancelBenchmarkButton.Visibility = Visibility.Collapsed;
-            await ScriptAsync("setBusy", false);
+            await ScriptAsync("setActivity", (object?)null!); await ScriptAsync("setBusy", false);
         }
     }
     private void CancelBenchmarkClick(object sender, RoutedEventArgs e) => benchmarkCancellation?.Cancel();

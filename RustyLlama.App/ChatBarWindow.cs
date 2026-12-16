@@ -20,6 +20,8 @@ internal sealed class ChatBarWindow : Window
     private readonly List<ChatMessage> conversation = [];
     private readonly System.Windows.Documents.Run brandModel = new() { FontSize = 12 };
     private CancellationTokenSource? generation;
+    /// <summary>The destination review dialog is open. Opening it deactivates the bar, which must not hide it then.</summary>
+    private bool reviewing;
     internal bool Busy => generation is not null;
     internal string AnswerText => answer.Text;
 
@@ -62,7 +64,7 @@ internal sealed class ChatBarWindow : Window
         input.TextChanged += (_, _) => { hint.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; UpdateClipActions(); };
         input.PreviewKeyDown += async (_, e) => { if (e.Key == Key.Enter && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) { e.Handled = true; await AskAsync(); } };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Hide(); } };
-        Deactivated += (_, _) => { if (!Busy && IsVisible) Hide(); };
+        Deactivated += (_, _) => { if (!Busy && !reviewing && IsVisible) Hide(); };
         send.Click += async (_, _) => await AskAsync(); stop.Click += (_, _) => generation?.Cancel();
         start.Click += async (_, _) => { if (modelPicker.SelectedItem is ModelProfile chosen) app.Window.SelectProfile(chosen.Id); await app.Window.StartSelectedAsync(); Refresh(); };
         copy.Click += (_, _) => { try { Clipboard.SetText(answer.Text); status.Text = "Copied."; } catch (System.Runtime.InteropServices.COMException) { status.Text = "Clipboard is busy. Try again."; } };
@@ -111,7 +113,9 @@ internal sealed class ChatBarWindow : Window
         answer.Visibility = hasAnswer ? Visibility.Visible : Visibility.Collapsed;
         copy.Visibility = clear.Visibility = hasAnswer && !Busy ? Visibility.Visible : Visibility.Collapsed;
         openInChat.Visibility = hasAnswer && !Busy && !clipboardReply ? Visibility.Visible : Visibility.Collapsed;
-        var backend = app.Window.CurrentBackend(out var problem);
+        // While answering, the backend is fixed; looking it up again would read and decrypt a cloud key on every streamed update.
+        string problem = "";
+        var backend = Busy ? null : app.Window.CurrentBackend(out problem);
         start.Visibility = !app.Window.CloudSelected && !app.Window.ExternalSelected && !s.IsReady && !s.GamingMode && !s.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         // With no model running, pick which one to start; shown only when there is something to choose.
         modelPicker.Visibility = start.Visibility == Visibility.Visible && app.Settings.Profiles.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -134,7 +138,7 @@ internal sealed class ChatBarWindow : Window
     internal async Task AskAsync()
     {
         var text = input.Text.Trim();
-        if (text.Length == 0 || Busy || app.Window.MainChatBusy || text.Length > 8000 || app.Window.CurrentBackend(out _) is null) return;
+        if (text.Length == 0 || Busy || reviewing || app.Window.MainChatBusy || text.Length > 8000 || app.Window.CurrentBackend(out _) is not { } approvedBackend) return;
         var project = app.Window.CurrentProjectId;
         if (conversation.Count != 0 && quickProjectId != project)
         {
@@ -144,18 +148,25 @@ internal sealed class ChatBarWindow : Window
         var destination = app.Window.CurrentDestination();
         if (!app.Window.ProjectDestinationAllowed(project, destination))
         {
-            status.Text = "This project does not allow the selected destination.";
+            status.Text = app.Window.ProjectDestinationProblem(project, destination);
             status.Visibility = Visibility.Visible; return;
         }
         if (quickDestination.RequiresConsent(destination))
         {
-            var result = Dialogs.Show(this, "Send to " + destination.Display + "?\n\nYes sends your draft and eligible recent Quick Chat turns. No clears previous turns and keeps this draft unsent. Cancel changes nothing.", "Review Quick Chat destination", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+            MessageBoxResult result;
+            reviewing = true;
+            try { result = Dialogs.Show(this, "Send to " + destination.Display + "?\n\nYes sends your draft and eligible recent Quick Chat turns. No clears previous turns and keeps this draft unsent. Cancel changes nothing.", "Review Quick Chat destination", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel); }
+            finally { reviewing = false; }
+            // The dialog took focus: bring the bar back so the answer streams where the user can see it.
+            if (IsVisible) { Activate(); input.Focus(); }
             if (result == MessageBoxResult.No)
-            { conversation.Clear(); quickDestination.Reset(); answer.Text = ""; return; }
+            { conversation.Clear(); quickDestination.Reset(); answer.Text = ""; Refresh(); return; }
             if (result != MessageBoxResult.Yes || destination != app.Window.CurrentDestination() || app.Window.MainChatBusy) return;
+            // Settings may have changed while the dialog was open.
+            if (app.Window.CurrentBackend(out _) is not { } reviewedBackend) return;
+            approvedBackend = reviewedBackend;
         }
-        if (app.Window.CurrentBackend(out _) is not { } approvedBackend || destination != app.Window.CurrentDestination() ||
-            project != app.Window.CurrentProjectId || !app.Window.ProjectDestinationAllowed(project, destination)) return;
+        if (destination != app.Window.CurrentDestination() || project != app.Window.CurrentProjectId || !app.Window.ProjectDestinationAllowed(project, destination)) return;
         quickProjectId = project;
         quickDestination.Record(destination);
         await SendAsync(text, approvedBackend, clipboardOnly: false);

@@ -29,6 +29,18 @@ public partial class MainWindow
         var previous = history.LastOrDefault(m => m.Role == "assistant" && Meta(m).Model == ChatModelLabel);
         return new(ChatModelLabel, cloud, ExternalSelected, prompt, candidates, plan, reply, previous is null ? null : Meta(previous).Usage);
     }
+    /// <summary>Remote destinations get saved memory and project context only when the user shares it for that request, even when the project
+    /// allows the destination (allowing a destination never shares context). Say so once per chat and destination instead of leaving it out silently.</summary>
+    private string? HeldBackContextNotice(ChatDestination destination, OutgoingContext sending)
+    {
+        if (!destination.IsRemote || sending.Prompt.ProjectName is not null || sending.Prompt.Memory.Count > 0 || heldBackNoticeFor == destination) return null;
+        var project = Projects.Get(CurrentProjectId);
+        bool projectContext = project is not null && (project.Instructions.Trim().Length > 0 || project.Files.Count > 0);
+        bool memory = app.Settings.MemoryEnabled && Memory.Load().Count > 0;
+        if (!projectContext && !memory) return null;
+        var what = projectContext && memory ? "Project instructions, reference files and saved memory were" : projectContext ? "Project instructions and reference files were" : "Saved memory was";
+        return what + " not sent to " + destination.Display + ". To share them for one request, open Context preview and choose Review saved context on next send.";
+    }
     private (OutgoingContext? Context, string? Notice) PrepareDraftPreview(string text, IReadOnlyList<ChatAttachment> files)
     {
         var draft = TaskPresets.ResolveDraft(text, app.Settings);

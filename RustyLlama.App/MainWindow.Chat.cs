@@ -157,18 +157,20 @@ public partial class MainWindow
     private Task SendAttachmentsAsync() => ScriptAsync("setAttachments", pendingAttachments.Select(a => new { name = a.Name, kind = a.IsImage ? "image" : a.IsPdf ? "pdf" : "text", size = a.Data.LongLength }).ToArray());
 
     // ---- Sending ---------------------------------------------------------------------------------
+    private void SelectTaskPreset(TaskPreset preset) =>
+        TaskPresetPicker.SelectedItem = TaskPresetPicker.Items.OfType<TaskPreset>().FirstOrDefault(p => p.Id == preset.Id);
     /// <summary>Sends a message. With regenerate, the last user message is answered again in place of the replies after it.</summary>
     private async Task SubmitChatAsync(string text, bool regenerate = false)
     {
         if (chatBusy) return;
         if (app.ChatBar?.Busy == true) { await ScriptAsync("showNotice", "Finish the quick chat request first."); await ScriptAsync("setBusy", false); return; }
+        var typedText = text;
         // "/code …" switches the task preset and sends the rest; "/code" alone only switches.
         var draft = regenerate ? null : TaskPresets.ResolveDraft(text, app.Settings);
         if (draft?.ShortcutPreset is { } chosen)
         {
-            TaskPresetPicker.SelectedItem = TaskPresetPicker.Items.OfType<TaskPreset>().FirstOrDefault(p => p.Id == chosen.Id);
             if (draftText.Trim() == text) draftText = draft.Text;
-            if (draft.ChangesPresetOnly(pendingAttachments.Count)) { await ScriptAsync("setDraft", ""); await ScriptAsync("showNotice", "Task: " + chosen.Label + "."); await ScriptAsync("setBusy", false); return; }
+            if (draft.ChangesPresetOnly(pendingAttachments.Count)) { SelectTaskPreset(chosen); await ScriptAsync("setDraft", ""); await ScriptAsync("showNotice", "Task: " + chosen.Label + "."); await ScriptAsync("setBusy", false); return; }
         }
         if (draft is not null) text = draft.Text;
         if (CanWakeLocal)
@@ -191,7 +193,7 @@ public partial class MainWindow
         var project = CurrentProjectId;
         if (!ProjectDestinationAllowed(project, destination))
         {
-            await ScriptAsync("showNotice", "This project does not allow the selected destination. Choose the managed model or review the project destination rules.");
+            await ScriptAsync("showNotice", ProjectDestinationProblem(project, destination));
             await ScriptAsync("setBusy", false); return;
         }
         OutgoingContext? approvedContext = null;
@@ -204,8 +206,9 @@ public partial class MainWindow
             if (choice == RemoteSendChoice.StartFresh)
             {
                 await NewChatAsync();
-                draftText = text;
-                await ScriptAsync("setDraft", text);
+                // Keep any "/shortcut" the user typed, since its task was not selected.
+                draftText = regenerate ? text : typedText;
+                await ScriptAsync("setDraft", draftText);
                 await ScriptAsync("showNotice", "New chat started. Review your draft and attach files again if you want to send them.");
                 return;
             }
@@ -218,11 +221,16 @@ public partial class MainWindow
         int output = plan.ReservedOutputTokens;
         if (!plan.CanSend)
         { await ScriptAsync("showNotice", plan.BlockReason ?? "This message is too long. Your draft has been kept; shorten it before sending."); await ScriptAsync("setBusy", false); return; }
+        // A "/shortcut" changes the selected task only once its message is cleared to send (this request already uses it).
+        if (draft?.ShortcutPreset is { } shortcut) SelectTaskPreset(shortcut);
+        var heldBack = HeldBackContextNotice(destination, prepared);
         chatBusy = true; partialResponse = "";
         var session = chatSession;
         var requestCancellation = new CancellationTokenSource(); generation = requestCancellation;
         bool finished = false;
         bool appendOnly = !regenerate && editIndex is null;
+        // Kept so a send stopped before anything leaves can be undone completely.
+        var historyBefore = history.ToList(); var editBefore = editIndex; bool rolledBack = false;
         if (regenerate) history.RemoveRange(resendIndex + 1, history.Count - resendIndex - 1);
         else
         {
@@ -241,7 +249,7 @@ public partial class MainWindow
         if (!appendedUser) await RestoreChatAsync();
         else await ScriptAsync("setBusy", true);
         var started = DateTime.UtcNow; cloudStatus = null;
-        var status = new Progress<string>(phase => { if (!finished && session == chatSession) { cloudStatus = phase; if (IsVisible) _ = ScriptAsync("setActivity", DescribeActivity(started, backend)); } });
+        var status = new Progress<string>(phase => { if (!finished && session == chatSession) { cloudStatus = phase; if (ChatHostVisible) _ = ScriptAsync("setActivity", DescribeActivity(started, backend)); } });
         long shownAt = 0; var shown = System.Diagnostics.Stopwatch.StartNew();
         var progress = new Progress<string>(value => {
             if (finished || session != chatSession) return;
@@ -263,7 +271,17 @@ public partial class MainWindow
                 MaxTokens: replySettings.MaxTokens > 0 ? (backend.IsCloud ? replySettings.MaxTokens : output) : null, Temperature: backend.IsCloud ? null : replySettings.Temperature);
             if (destination != CurrentDestination() || session != chatSession || project != CurrentProjectId || !ProjectDestinationAllowed(project, destination))
             {
-                notice = "The chat destination changed before sending. Nothing was sent.";
+                // Nothing left this PC: put the chat, the draft and its files back as they were, so the notice is true.
+                if (session == chatSession)
+                {
+                    history.Clear(); history.AddRange(historyBefore); editIndex = editBefore; rolledBack = true;
+                    if (!regenerate)
+                    {
+                        draftText = string.IsNullOrWhiteSpace(draftText) ? text : text + "\n" + draftText;
+                        pendingAttachments.InsertRange(0, files); await SendAttachmentsAsync();
+                    }
+                }
+                notice = "The chat destination changed before sending. Nothing was sent" + (regenerate ? "." : "; your message is back in the message box.");
                 return;
             }
             chatDestination.Record(destination);
@@ -276,6 +294,7 @@ public partial class MainWindow
             var omissions = plan.OmittedCount > 0 ? $"{plan.OmittedCount} older messages were left out of this request to fit the context; they are still saved in this chat. See Context preview." : null;
             if (plan.OmittedMediaCount > 0) omissions = (omissions is null ? "" : omissions + " ") + $"{plan.OmittedMediaCount} earlier image/PDF attachments were not re-sent, to keep the request within the provider's size limit.";
             if (prepared.Prompt.References.Any(f => f.ExcludedReason is not null || f.Truncated)) omissions = (omissions is null ? "" : omissions + " ") + "Some project references were shortened or excluded; see Context preview.";
+            if (heldBack is not null) { omissions = (omissions is null ? "" : omissions + " ") + heldBack; heldBackNoticeFor = destination; }
             notice = string.Join(" ", new[] { reply.Note, omissions }.Where(n => !string.IsNullOrWhiteSpace(n)));
         }
         catch (OperationCanceledException) when (requestCancellation.IsCancellationRequested) { notice = "Generation stopped. Any received text has been kept."; KeepPartial(); }
@@ -287,7 +306,7 @@ public partial class MainWindow
             if (ReferenceEquals(generation, requestCancellation)) generation = null;
             chatBusy = false;
             if (session == chatSession) { partialResponse = ""; SaveConversation(); }
-            if (!appendedUser || session != chatSession || history.LastOrDefault()?.Role != "assistant" ||
+            if (rolledBack || !appendedUser || session != chatSession || history.LastOrDefault()?.Role != "assistant" ||
                 !await AppendChatTurnAsync(history.Count - 1)) await RestoreChatAsync();
             else await ScriptAsync("setBusy", chatBusy);
             if (notice is not null && session == chatSession) await ScriptAsync("showNotice", notice);
@@ -349,10 +368,10 @@ public partial class MainWindow
             var project = CurrentProjectId;
             var tip = history[index];
             // No inference and no writes to the original chat or its attachment folder.
-            chatBusy = true;
+            chatBusy = true; await ScriptAsync("setBusy", true);
             Conversation fork;
             try { fork = await Task.Run(() => store.Fork(source, index, project, tip)); }
-            finally { chatBusy = false; }
+            finally { chatBusy = false; await ScriptAsync("setBusy", false); }
             await OpenConversationAsync(fork.Id, saveCurrent: false);
             await ScriptAsync("showNotice", "Fork created locally. The original chat is unchanged.");
         }

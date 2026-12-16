@@ -93,7 +93,7 @@ public sealed class ConversationStore(string folder)
     public Conversation? Load(string id)
     {
         try { return File.Exists(FileFor(id)) ? JsonSerializer.Deserialize<Conversation>(File.ReadAllText(FileFor(id)), ProfileStore.Json) : null; }
-        catch (Exception ex) when (ex is JsonException or IOException) { return null; }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return null; }
     }
     /// <param name="touch">False for changes that aren't new messages (rename, pin), so the chat keeps its place by date.</param>
     public void Save(Conversation conversation, bool touch = true)

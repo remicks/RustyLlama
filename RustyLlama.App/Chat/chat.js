@@ -239,8 +239,17 @@ document.addEventListener('keydown',event=>{
 applyChatView(view);
 // Working status under the conversation (like "Writing · 52 tok/s · 12s"), driven by the app while a reply is in progress.
 const activity=document.getElementById('activity');
+// Screen readers hear only a change of phase (and a reminder every 30 s), not the elapsed time ticking twice a second.
+const activityAnnounce=document.getElementById('activity-announce');let announcedLabel='',announcedAt=0;
+function announceActivity(label,elapsed){
+  const now=Date.now();
+  if(label===announcedLabel&&now-announcedAt<30000)return;
+  activityAnnounce.textContent=label===announcedLabel&&elapsed?label+', '+elapsed:label;
+  announcedLabel=label;announcedAt=now;
+}
 function setActivity(state){
-  if(!state){activity.hidden=true;return;}
+  if(!state){activity.hidden=true;announcedLabel='';activityAnnounce.textContent='';return;}
+  announceActivity(String(state.label||'Working'),state.elapsed?String(state.elapsed):'');
   activity.querySelector('.activity-label').textContent=String(state.label||'Working');
   activity.querySelector('.activity-detail').textContent=state.detail?String(state.detail):'';
   activity.querySelector('.activity-time').textContent=state.elapsed?String(state.elapsed):'';
@@ -264,7 +273,7 @@ function setAttachments(list){
   pending.forEach((f,i)=>{
     const chip=document.createElement('span');chip.className='file pending';
     chip.textContent=(kinds[f.kind]||'📎')+' '+String(f.name).slice(0,60);
-    const x=document.createElement('button');x.type='button';x.className='remove';x.textContent='×';x.title='Remove '+f.name;x.addEventListener('click',()=>post({type:'removeAttachment',index:i}));
+    const x=document.createElement('button');x.type='button';x.className='remove';x.textContent='×';x.title='Remove '+f.name;x.setAttribute('aria-label','Remove '+f.name);x.addEventListener('click',()=>post({type:'removeAttachment',index:i}));
     chip.append(x);box.append(chip);
   });
   box.hidden=pending.length===0;

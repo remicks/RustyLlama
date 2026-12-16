@@ -136,9 +136,9 @@ public partial class MainWindow
     {
         var choices = app.Settings.Profiles.Select(p => new ChatModelChoice("profile:" + p.Id, p.Name, Icon: PcIcon)).ToList();
         choices.AddRange(EngineProfiles.Select(p => new ChatModelChoice(p.Key, p.Label, Icon: PcIcon)));
-        var keys = CloudKeys;
-        if (keys.Has(CloudProvider.Anthropic)) choices.AddRange(CloudCatalog.Claude.Select(m => new ChatModelChoice(m.Key, m.Label, Icon: CloudIcon)));
-        if (keys.Has(CloudProvider.OpenAI)) { var listed = OpenAIModelsFromSettings().ToList(); choices.AddRange((listed.Count > 0 ? listed : CloudCatalog.OpenAIKnown.ToList()).Select(m => new ChatModelChoice(m.Key, m.Label, Icon: CloudIcon))); }
+        var saved = CloudKeys.Saved();
+        if (saved.Anthropic) choices.AddRange(CloudCatalog.Claude.Select(m => new ChatModelChoice(m.Key, m.Label, Icon: CloudIcon)));
+        if (saved.OpenAI) { var listed = OpenAIModelsFromSettings().ToList(); choices.AddRange((listed.Count > 0 ? listed : CloudCatalog.OpenAIKnown.ToList()).Select(m => new ChatModelChoice(m.Key, m.Label, Icon: CloudIcon))); }
         ReplyLengthPicker.ItemsSource = ReplyLimits.Lengths.Select(n => n == 0 ? "Automatic" : $"{n:N0} tokens").ToArray();
         ReplyTemperaturePicker.ItemsSource = ReplyLimits.Temperatures.Select(TemperatureLabel).ToArray();
         loadingReplies = true;

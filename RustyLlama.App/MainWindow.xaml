@@ -144,6 +144,7 @@
         <Button x:Name="DeleteChatButton" Content="Delete" Click="DeleteChatClick" ToolTip="Delete the selected saved chat and its attached files"/>
        </WrapPanel>
        <ListBox x:Name="HistoryList" SelectionChanged="HistorySelectionChanged" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}"><Style.Triggers><DataTrigger Binding="{Binding Pinned}" Value="True"><Setter Property="AutomationProperties.Name" Value="{Binding Title, StringFormat='Pinned, {0}'}"/></DataTrigger></Style.Triggers></Style></ListBox.ItemContainerStyle>
         <ListBox.ItemTemplate><DataTemplate><StackPanel Margin="2,4"><DockPanel><TextBlock x:Name="PinMark" DockPanel.Dock="Right" Style="{StaticResource NavIcon}" Width="Auto" Margin="6,0,0,0" FontSize="12" Text="&#xE718;" Foreground="{DynamicResource AccentTextBrush}" Visibility="Collapsed" ToolTip="Pinned"/><TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/></DockPanel><TextBlock Text="{Binding Updated, StringFormat='{}{0:MMM d, h:mm tt}'}" FontSize="11" Foreground="{DynamicResource MutedBrush}"/></StackPanel><DataTemplate.Triggers><DataTrigger Binding="{Binding Pinned}" Value="True"><Setter TargetName="PinMark" Property="Visibility" Value="Visible"/></DataTrigger></DataTemplate.Triggers></DataTemplate></ListBox.ItemTemplate>
        </ListBox>
       </DockPanel>

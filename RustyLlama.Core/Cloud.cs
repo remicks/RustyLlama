@@ -82,6 +82,14 @@ public sealed class CloudKeyStore(string folder)
     }
     private static string Name(CloudProvider p) => p == CloudProvider.Anthropic ? "anthropic" : "openai";
     public bool Has(CloudProvider provider) => ReadOrEmpty().ContainsKey(Name(provider));
+    /// <summary>Which providers have a key, from one read of the file.</summary>
+    public (bool Anthropic, bool OpenAI) Saved() { var keys = ReadOrEmpty(); return (keys.ContainsKey(Name(CloudProvider.Anthropic)), keys.ContainsKey(Name(CloudProvider.OpenAI))); }
+    /// <summary>Changes whenever the saved keys are written, without reading or decrypting them. Used to notice a key change; never a secret.</summary>
+    public string Revision()
+    {
+        try { var file = new FileInfo(FilePath); return file.Exists ? file.LastWriteTimeUtc.Ticks + ":" + file.Length : ""; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "unreadable"; }
+    }
     public string? Get(CloudProvider provider) => ReadOrEmpty().TryGetValue(Name(provider), out var key) ? key : null;
     /// <summary>Saves a key. Throws <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/> when the saved keys can't be read right now, leaving them untouched.</summary>
     public void Set(CloudProvider provider, string key)

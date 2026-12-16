@@ -48,14 +48,15 @@ internal static class InstallTests
                 "An unrelated grouped link is not overwritten and an unrelated flat link is never retired");
             File.Delete(install.StartMenuShortcut); install.CreateShortcuts(folder, true, true);
             install.SetStartWithWindows(folder, true);
-            check(install.StartsWithWindows(folder), "The new sign-in entry belongs to the installed executable");
+            check(install.StartsWithWindows(folder) && !install.StartupOwnedByAnotherCopy(folder) && install.StartupOwnedByAnotherCopy(Path.Combine(root, "portable-copy")),
+                "The new sign-in entry belongs to the installed executable, and other copies see it as another copy's");
             using (var run = Registry.CurrentUser.OpenSubKey(install.RunKey, true))
                 run!.SetValue("RustyLlama", "\"" + unrelatedExe + "\" --tray");
             install.SetStartWithWindows(folder, false);
             bool foreignRefused = false;
             try { install.SetStartWithWindows(folder, true); } catch (InvalidOperationException) { foreignRefused = true; }
             using (var run = Registry.CurrentUser.OpenSubKey(install.RunKey))
-                check(foreignRefused && !install.StartsWithWindows(folder) && run?.GetValue("RustyLlama") is string cmd && cmd.Contains(unrelatedExe, StringComparison.Ordinal),
+                check(foreignRefused && !install.StartsWithWindows(folder) && install.StartupOwnedByAnotherCopy(folder) && run?.GetValue("RustyLlama") is string cmd && cmd.Contains(unrelatedExe, StringComparison.Ordinal),
                     "Setup neither overwrites nor unregisters an unrelated sign-in command");
             using (var run = Registry.CurrentUser.OpenSubKey(install.RunKey, true)) run!.DeleteValue("RustyLlama");
             install.SetStartWithWindows(folder, true);

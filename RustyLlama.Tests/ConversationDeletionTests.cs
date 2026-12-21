@@ -17,8 +17,9 @@ internal static class ConversationDeletionTests
         check(failed && store.Load(original.Id) is not null && Directory.Exists(Path.Combine(root, original.Id)),
             "A conflicting pending deletion leaves live chat and attachments intact");
         Directory.Delete(conflictStage);
-        check(store.Delete(original.Id) is { Removed: true, CleanupPending: false } && store.List().Count == 0,
-            "Successful deletion removes metadata and staged attachments");
+        check(store.Delete(original.Id) is { Removed: true, CleanupPending: false } && store.List().Count == 0 &&
+            !Directory.Exists(Path.Combine(root, ".pending-deletion")),
+            "Successful deletion removes metadata, staged attachments and an empty staging directory");
         var good = new Conversation();
         store.Save(good);
         var retryId = Guid.NewGuid().ToString("N");

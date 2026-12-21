@@ -146,6 +146,10 @@ public sealed class ConversationStore(string folder)
                 if (Directory.Exists(stagedFiles)) Directory.Delete(stagedFiles, true);
                 if (File.Exists(stagedFile)) File.Delete(stagedFile);
                 Directory.Delete(stage);
+                // A completed cleanup should not leave even an empty staging directory.
+                // Delete only if empty; another pending chat remains untouched.
+                try { Directory.Delete(PendingDeletionRoot); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
                 return new(removed, false);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

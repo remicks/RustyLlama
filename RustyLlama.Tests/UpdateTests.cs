@@ -144,5 +144,62 @@ internal static class UpdateTests
         File.WriteAllText(Path.Combine(backup, "update-journal.json"), System.Text.Json.JsonSerializer.Serialize(new UpdateInstaller.Journal { FromVersion = "0.1.4", ToVersion = "0.1.5", Replaced = ["RustyLlama.exe"] }));
         UpdateInstaller.RestorePrevious(app); UpdateInstaller.CleanTrash(app);
         check(File.ReadAllText(Path.Combine(app, "RustyLlama.exe")) == "old exe" && !UpdateInstaller.HasBackup(app), "Rolling back an interrupted update never removes a file whose backup was not made yet");
+        VerifyRollbackChain(root, check);
+    }
+
+    internal static void VerifyRollbackChain(string root, Action<bool, string> check)
+    {
+        var app = Path.Combine(root, "chain-install");
+        var second = Path.Combine(root, "chain-v2");
+        var third = Path.Combine(root, "chain-v3");
+        Directory.CreateDirectory(app);
+        Directory.CreateDirectory(second);
+        Directory.CreateDirectory(third);
+        var exe = "RustyLlama.exe";
+        File.WriteAllText(Path.Combine(app, exe), "v1");
+        Installation.RecordProgramFiles(app, [exe]);
+        File.WriteAllText(Path.Combine(second, exe), "v2");
+        File.WriteAllText(Path.Combine(third, exe), "v3");
+        File.WriteAllText(Path.Combine(third, "third.dll"), "v3 only");
+        UpdateInstaller.Apply(second, app, new(1, 0, 0), new(1, 0, 1));
+        var manifest = File.ReadAllBytes(Path.Combine(app, Installation.ManifestName));
+        bool restartFailed = false;
+        try { UpdateInstaller.Apply(third, app, new(1, 0, 1), new(1, 0, 2), () => throw new IOException("Synthetic restart error"), recordInstalledManifest: true); }
+        catch (IOException ex) { restartFailed = ex.Message == "Synthetic restart error"; }
+        UpdateInstaller.CleanTrash(app);
+        check(restartFailed && File.ReadAllText(Path.Combine(app, exe)) == "v2" &&
+            !File.Exists(Path.Combine(app, "third.dll")) &&
+            File.ReadAllBytes(Path.Combine(app, Installation.ManifestName)).SequenceEqual(manifest) &&
+            UpdateInstaller.ReadJournal(app) is { FromVersion: "1.0.0", ToVersion: "1.0.1" },
+            "A restart failure restores the current version, its inventory, and the older rollback even after cleanup");
+        Directory.CreateDirectory(Path.Combine(app, "third.dll")); // physically prevents the copy without touching real executables
+        bool copyFailed = false;
+        try { UpdateInstaller.Apply(third, app, new(1, 0, 1), new(1, 0, 2)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { copyFailed = ex is not UpdateRecoveryException; }
+        check(copyFailed && File.ReadAllText(Path.Combine(app, exe)) == "v2" && UpdateInstaller.ReadJournal(app)?.FromVersion == "1.0.0",
+            "A copy failure preserves the current version and the older rollback without a restart hook");
+        check(UpdateInstaller.RestorePrevious(app) == "1.0.0" && File.ReadAllText(Path.Combine(app, exe)) == "v1",
+            "The previous backup remains usable after both failures");
+
+        var interrupted = Path.Combine(root, "chain-recovery-failure");
+        Directory.CreateDirectory(interrupted);
+        File.WriteAllText(Path.Combine(interrupted, exe), "v1");
+        UpdateInstaller.Apply(second, interrupted, new(1, 0, 0), new(1, 0, 1));
+        bool recoveryFailure = false;
+        try
+        {
+            UpdateInstaller.Apply(third, interrupted, new(1, 0, 1), new(1, 0, 2), () =>
+            {
+                File.Move(Path.Combine(interrupted, exe), Path.Combine(interrupted, "synthetic-blocked-update"));
+                Directory.CreateDirectory(Path.Combine(interrupted, exe));
+                throw new IOException("Synthetic failed restart and file restoration");
+            });
+        }
+        catch (UpdateRecoveryException ex) { recoveryFailure = ex.InnerException is AggregateException; }
+        UpdateInstaller.CleanTrash(interrupted);
+        var retained = Directory.EnumerateDirectories(Path.Combine(interrupted, UpdateInstaller.RecoveryFolderName)).Single();
+        check(recoveryFailure && File.ReadAllText(Path.Combine(retained, exe)) == "v1" &&
+            File.ReadAllText(Path.Combine(interrupted, UpdateInstaller.BackupFolderName, exe)) == "v2",
+            "Unverified recovery reports failure and leaves both backup generations outside trash cleanup");
     }
 }

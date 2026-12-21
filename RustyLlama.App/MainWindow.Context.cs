@@ -1,7 +1,14 @@
 namespace RustyLlama;
 
 internal sealed record PromptSnapshot(string System, string? ProjectName, string ProjectInstructions, IReadOnlyList<ProjectReference> References, IReadOnlyList<MemoryItem> Memory, bool MemoryEnabled, TaskPreset Preset);
-internal sealed record OutgoingContext(string Model, bool Cloud, bool External, PromptSnapshot Prompt, IReadOnlyList<ChatTurn> Candidates, ContextPlan Plan, ReplySettings Reply, ChatUsage? PreviousUsage);
+internal sealed class RemoteContextSelection
+{
+    public HashSet<ContextAttachment> Attachments { get; } = new(ReferenceEqualityComparer.Instance);
+    public HashSet<int> References { get; } = [];
+    public HashSet<int> Memory { get; } = [];
+    public bool ShareProjectInstructions { get; set; }
+}
+internal sealed record OutgoingContext(string Model, bool Cloud, bool External, PromptSnapshot Prompt, IReadOnlyList<ContextTurn> Candidates, ContextSelection Plan, ReplySettings Reply, ChatUsage? PreviousUsage);
 public partial class MainWindow
 {
     private PromptSnapshot BuildPromptSnapshot(bool cloud, TaskPreset? shortcutPreset = null, bool includeSavedContext = true)
@@ -23,12 +30,26 @@ public partial class MainWindow
         int output = cloud ? reply.MaxTokens : ReplyLimits.Local(context!.Value, reply.MaxTokens);
         int cut = regenerate ? history.FindLastIndex(m => m.Role == "user") : editIndex ?? history.Count;
         if (cut < 0 || cut > history.Count) cut = history.Count;
-        var candidates = history.Take(cut).Select(m => new ChatTurn(m.Role, m.Content, m.Role == "user" ? Meta(m).Attachments : null)).ToList();
-        candidates.Add(new("user", text, files));
-        var plan = ContextPlanner.Create(prompt.System, candidates, context, output, cloud);
+        var candidates = history.Take(cut).Select(m => new ContextTurn(m.Role, m.Content, m.Role == "user" ? Meta(m).AttachmentCandidates() : null)).ToList();
+        candidates.Add(new("user", text, regenerate ? Meta(history[cut]).AttachmentCandidates() : files.Select(ContextAttachment.FromMemory).ToArray()));
+        var plan = ContextPlanner.Select(prompt.System, candidates, context, output, cloud);
         var previous = history.LastOrDefault(m => m.Role == "assistant" && Meta(m).Model == ChatModelLabel);
         return new(ChatModelLabel, cloud, ExternalSelected, prompt, candidates, plan, reply, previous is null ? null : Meta(previous).Usage);
     }
+    private static OutgoingContext SelectReviewedContext(OutgoingContext reviewed, RemoteContextSelection selection)
+    {
+        var original = reviewed.Prompt;
+        var references = original.References.Where((f, i) => f.ExcludedReason is null && selection.References.Contains(i)).ToArray();
+        var memory = original.Memory.Where((_, i) => selection.Memory.Contains(i)).ToArray();
+        var instructions = selection.ShareProjectInstructions ? original.ProjectInstructions : "";
+        var project = original.ProjectName is not null && (selection.ShareProjectInstructions || references.Length > 0)
+            ? new Project { Name = original.ProjectName, Instructions = instructions } : null;
+        var system = SystemPrompt.Build(project, references.Select(f => (f.Name, f.Text)).ToArray(), memory) + "\n\nTask preference: " + original.Preset.Instructions;
+        var prompt = original with { System = system, ProjectName = project?.Name, ProjectInstructions = instructions, References = references, Memory = memory, MemoryEnabled = memory.Length > 0 };
+        var plan = ContextPlanner.FilterReviewed(reviewed.Plan, reviewed.Candidates, prompt.System, selection.Attachments, reviewed.Cloud);
+        return reviewed with { Prompt = prompt, Plan = plan };
+    }
+
     /// <summary>Remote destinations get saved memory and project context only when the user shares it for that request, even when the project
     /// allows the destination (allowing a destination never shares context). Say so once per chat and destination instead of leaving it out silently.</summary>
     private string? HeldBackContextNotice(ChatDestination destination, OutgoingContext sending)
@@ -66,7 +87,7 @@ public partial class MainWindow
                     destination == CurrentDestination())
                 {
                     reviewSavedContextFor = destination;
-                    await ShowPageNoticeAsync("Your next send will ask whether to share saved memory and project context. Nothing has been sent.", "Context preview");
+                    await ShowPageNoticeAsync("Your next send will let you choose which eligible files and saved context to share. Nothing has been sent.", "Context preview");
                 }
             }
             else if (preview.Notice is { } notice) await ShowPageNoticeAsync(notice, "Context preview");

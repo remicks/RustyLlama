@@ -1,6 +1,7 @@
-# RustyLlama v1.0.3
+# RustyLlama v1.0.4
 
-- Setup supports a strict, quiet upgrade of an existing registered, per-user RustyLlama installation under the Windows user profile. It never installs fresh, starts RustyLlama, downloads runtimes, or changes shortcuts or startup settings.
-- Interactive Setup remains available for fresh installs and for existing installations that do not meet quiet-upgrade checks.
-
-- Appearance now includes all 53 shared themes and 26 font options, bundled artwork for the four botanical themes, and an inline live preview with explicit Save or Discard.
+- If an update cannot copy its files or start the replacement process, RustyLlama preserves the earlier rollback until recovery is verified. If recovery cannot be verified, the app says so and retains both backups.
+- Context Preview plans from attachment metadata. Sending reads and validates only the files selected for that request.
+- Remote context review lets you choose attachments, project files and instructions, and individual saved memories for one request. Saved context is off by default.
+- Deleting chats stages their files for retry. Settings can retry cleanup of already-deleted chats without deleting live chats.
+- Added a matched local-model benchmark guide in `docs/matched-model-benchmark.md`. No benchmark results are claimed.

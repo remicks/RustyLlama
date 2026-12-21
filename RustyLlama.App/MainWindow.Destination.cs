@@ -12,7 +12,7 @@ public partial class MainWindow
         chatDestination.Reset();
         reviewSavedContextFor = null; heldBackNoticeFor = null;
     }
-    private enum RemoteSendChoice { Cancel, StartFresh, DraftAndTurns, IncludeSaved }
+    private enum RemoteSendChoice { Cancel, StartFresh, SendSelected }
 
     /// <summary>The selected destination. Its identity holds no key or credential, so this never reads or decrypts a key;
     /// <see cref="ChatDestination.Credential"/> still changes when the key or credential is saved again, which asks for review again.</summary>
@@ -61,18 +61,16 @@ public partial class MainWindow
             ? "This project does not allow the selected destination. Its older rules were tied to an API key or credential, so a rule saved before the key changed no longer matches: allow the destination again on the Projects page."
             : "This project does not allow the selected destination. Choose the managed model or review the project destination rules.";
 
-    private RemoteSendChoice ReviewRemoteSend(ChatDestination destination, OutgoingContext preview)
+    private RemoteSendChoice ReviewRemoteSend(ChatDestination destination, OutgoingContext preview, out RemoteContextSelection? selected)
     {
+        selected = null;
         if (app.IsUiTest) return RemoteSendChoice.Cancel;
-        new ContextPreviewWindow(preview) { Owner = this }.ShowDialog();
-        var answer = Dialogs.Show(this, "Send to " + destination.Display + "?\n\nYes continues with the draft and eligible turns and attachments. No starts a new chat and keeps the draft unsent. Cancel does not send anything.", "Review remote chat destination", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+        var window = new ContextPreviewWindow(preview, reviewForSend: true) { Owner = this };
+        if (window.ShowDialog() != true) return RemoteSendChoice.Cancel;
+        var answer = Dialogs.Show(this, "Send to " + destination.Display + "?\n\nYes sends the draft, eligible turns, and the sources selected in your review. No starts a new chat and keeps the draft unsent. Cancel does not send anything.", "Review remote chat destination", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
         if (answer == MessageBoxResult.No) return RemoteSendChoice.StartFresh;
         if (answer != MessageBoxResult.Yes) return RemoteSendChoice.Cancel;
-        if (preview.Prompt.Memory.Count > 0 || preview.Prompt.ProjectName is not null)
-        {
-            var share = Dialogs.Show(this, "Also share the saved memory and project context shown in the preview with this destination for this request only?", "Share saved context", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-            if (share == MessageBoxResult.Yes) return RemoteSendChoice.IncludeSaved;
-        }
-        return RemoteSendChoice.DraftAndTurns;
+        selected = window.ReviewSelection;
+        return RemoteSendChoice.SendSelected;
     }
 }

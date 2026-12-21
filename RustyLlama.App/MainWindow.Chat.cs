@@ -13,10 +13,12 @@ public partial class MainWindow
     {
         public DateTime Time = DateTime.Now;
         private List<ChatAttachment>? attachments;
-        /// <summary>Reads a reopened chat's files from disk. Set instead of loading them all when the chat opens; runs on first use.</summary>
-        public Func<List<ChatAttachment>>? LoadAttachments;
-        /// <summary>The files' bytes, needed only to send them again (or preview what would be sent). Loaded on first use.</summary>
-        public List<ChatAttachment> Attachments { get => attachments ??= LoadAttachments?.Invoke() ?? []; set => attachments = value; }
+        /// <summary>Stored attachment metadata carries a bounded deferred reader, never a disk read during preview.</summary>
+        public Func<StoredAttachment, ChatAttachment?>? ReadStored;
+        public List<ChatAttachment> Attachments { get => attachments ??= []; set => attachments = value; }
+        public IReadOnlyList<ContextAttachment> AttachmentCandidates() => attachments is not null
+            ? attachments.Select(ContextAttachment.FromMemory).ToArray()
+            : Stored is { } stored ? stored.Select(a => new ContextAttachment(a.Name, a.MediaType, a.Size, () => ReadStored?.Invoke(a))).ToArray() : [];
         /// <summary>Name and kind of each file for the chat page, without reading any file.</summary>
         public IEnumerable<(string Name, string Kind)> FileChips => attachments is null && Stored is { } stored
             ? stored.Select(a => (a.Name, ChatAttachment.KindOf(a.MediaType)))
@@ -185,8 +187,8 @@ public partial class MainWindow
         int resendIndex = regenerate ? history.FindLastIndex(m => m.Role == "user") : -1;
         if (regenerate && resendIndex < 0) { await ScriptAsync("setBusy", false); return; }
         if (regenerate) text = history[resendIndex].Content;
-        var files = regenerate ? Meta(history[resendIndex]).Attachments.ToList() : pendingAttachments.ToList();
-        if (text.Length == 0 && files.Count == 0) { await ScriptAsync("setBusy", false); return; }
+        List<ChatAttachment> files = regenerate ? [] : pendingAttachments.ToList();
+        if (text.Length == 0 && (regenerate ? Meta(history[resendIndex]).AttachmentCandidates().Count : files.Count) == 0) { await ScriptAsync("setBusy", false); return; }
         if (!backend.SupportsImages && files.Any(f => !f.IsText))
         { await ScriptAsync("showNotice", "The local model can read text and code files only. Remove images/PDFs or pick a cloud model."); await ScriptAsync("setBusy", false); return; }
         var destination = CurrentDestination();
@@ -202,7 +204,7 @@ public partial class MainWindow
         if (chatDestination.RequiresConsent(destination) || requestedSavedReview)
         {
             var preview = PrepareOutgoingContext(text, files, regenerate, draft?.ShortcutPreset, shareSavedContext: true);
-            var choice = ReviewRemoteSend(destination, preview);
+            var choice = ReviewRemoteSend(destination, preview, out var selectedContext);
             if (choice == RemoteSendChoice.StartFresh)
             {
                 await NewChatAsync();
@@ -212,15 +214,24 @@ public partial class MainWindow
                 await ScriptAsync("showNotice", "New chat started. Review your draft and attach files again if you want to send them.");
                 return;
             }
-            if (choice == RemoteSendChoice.Cancel || destination != CurrentDestination())
+            if (choice == RemoteSendChoice.Cancel || selectedContext is null || destination != CurrentDestination() || CurrentProjectId != project)
             { await ScriptAsync("setBusy", false); return; }
-            if (choice == RemoteSendChoice.IncludeSaved) approvedContext = preview;
+            approvedContext = SelectReviewedContext(preview, selectedContext);
         }
         var prepared = approvedContext ?? PrepareOutgoingContext(text, files, regenerate, draft?.ShortcutPreset);
         var plan = prepared.Plan; var system = prepared.Prompt.System; var replySettings = prepared.Reply;
         int output = plan.ReservedOutputTokens;
         if (!plan.CanSend)
         { await ScriptAsync("showNotice", plan.BlockReason ?? "This message is too long. Your draft has been kept; shorten it before sending."); await ScriptAsync("setBusy", false); return; }
+        IReadOnlyList<ChatTurn> turns;
+        try { turns = plan.Load(); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            await ScriptAsync("showNotice", "A selected attachment could not be read. Nothing was sent. Reattach the file and try again.");
+            await ScriptAsync("setBusy", false); return;
+        }
+        if (string.IsNullOrWhiteSpace(text) && (turns[^1].Attachments?.Count ?? 0) == 0)
+        { await ScriptAsync("showNotice", "The selected sources leave the newest message empty. Nothing was sent."); await ScriptAsync("setBusy", false); return; }
         // A "/shortcut" changes the selected task only once its message is cleared to send (this request already uses it).
         if (draft?.ShortcutPreset is { } shortcut) SelectTaskPreset(shortcut);
         var heldBack = HeldBackContextNotice(destination, prepared);
@@ -266,7 +277,6 @@ public partial class MainWindow
         activity.Start(); _ = ScriptAsync("setActivity", DescribeActivity(started, backend));
         try
         {
-            var turns = plan.Turns;
             var options = new ChatOptions(WebSearch: app.Settings.WebSearchEnabled && backend.SupportsWebSearch, Status: status,
                 MaxTokens: replySettings.MaxTokens > 0 ? (backend.IsCloud ? replySettings.MaxTokens : output) : null, Temperature: backend.IsCloud ? null : replySettings.Temperature);
             if (destination != CurrentDestination() || session != chatSession || project != CurrentProjectId || !ProjectDestinationAllowed(project, destination))
@@ -403,8 +413,7 @@ public partial class MainWindow
             chatMeta.AddOrUpdate(message, new ChatMeta
             {
                 Time = m.Time, Model = m.Model, Stored = m.Attachments,
-                // Files are read only if this message is sent again, not every attachment of the chat on opening it.
-                LoadAttachments = m.Attachments.Count == 0 ? null : () => m.Attachments.Select(a => store.LoadAttachment(loaded.Id, a)).OfType<ChatAttachment>().ToList(),
+                ReadStored = a => store.LoadAttachment(loaded.Id, a),
                 Usage = m.InputTokens is { } i && m.OutputTokens is { } o ? new ChatUsage(i, o, m.Cost) : null,
             });
             history.Add(message);

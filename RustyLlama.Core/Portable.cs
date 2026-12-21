@@ -45,7 +45,7 @@ public sealed record CopyItem(string Kind, string Label, string Source, long Byt
 
 public static class AppCopy
 {
-    private static readonly string[] SkippedTopFolders = ["Data", "Models", "Runtimes", UpdateInstaller.BackupFolderName, UpdateInstaller.TrashFolderName];
+    private static readonly string[] SkippedTopFolders = ["Data", "Models", "Runtimes", UpdateInstaller.BackupFolderName, UpdateInstaller.TrashFolderName, UpdateInstaller.RecoveryFolderName];
     public static string Size(long bytes) => bytes >= 1_000_000_000 ? $"{bytes / 1_000_000_000d:0.0} GB" : $"{bytes / 1_000_000d:0} MB";
     private static long FolderBytes(string folder) => Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
     /// <summary>Program files of the running app, without per-copy data, models, runtimes or update leftovers.</summary>

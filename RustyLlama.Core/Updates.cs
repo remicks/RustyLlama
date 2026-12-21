@@ -90,7 +90,8 @@ public sealed class UpdateService : IDisposable
             if (name.Length > 512 || name.StartsWith('/') || name.Contains(':') || name.Split('/').Any(x => x == "..") || !names.Add(name) ||
                 (e.ExternalAttributes >> 16 & 0xf000) == 0xa000 || e.Length > 536_870_912 || size > 2_147_483_648)
                 throw new IOException("Unsafe or oversized update archive.");
-            if (name.Split('/')[0].Equals(UpdateInstaller.BackupFolderName, StringComparison.OrdinalIgnoreCase) || name.Split('/')[0].Equals(UpdateInstaller.TrashFolderName, StringComparison.OrdinalIgnoreCase))
+            if (name.Split('/')[0].Equals(UpdateInstaller.BackupFolderName, StringComparison.OrdinalIgnoreCase) || name.Split('/')[0].Equals(UpdateInstaller.TrashFolderName, StringComparison.OrdinalIgnoreCase) ||
+                name.Split('/')[0].Equals(UpdateInstaller.RecoveryFolderName, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("The update archive uses a reserved folder name.");
         }
         if (!names.Contains("RustyLlama.exe")) throw new IOException("This package does not contain RustyLlama.exe.");
@@ -141,10 +142,14 @@ public static class AppVersion
 /// so each file the update replaces is moved into a backup folder (same volume) and the new file is copied in.
 /// Files not in the package (models, runtimes, user files) are never touched. Any failure restores the backup.
 /// </summary>
+public sealed class UpdateRecoveryException(string message, Exception updateError, Exception recoveryError)
+    : IOException(message, new AggregateException(updateError, recoveryError));
+
 public static class UpdateInstaller
 {
     public const string BackupFolderName = "_previous-version";
     public const string TrashFolderName = "_update-trash";
+    public const string RecoveryFolderName = "_update-recovery";
     private const string JournalName = "update-journal.json";
     public sealed class Journal
     {
@@ -211,20 +216,22 @@ public static class UpdateInstaller
     }
 
     /// <summary>Applies the extracted update to <paramref name="appDir"/>. On failure the original files are restored and the exception rethrown.</summary>
-    public static void Apply(string extractedDir, string appDir, Version from, Version to, Action? verifyAndCommit = null)
+    public static void Apply(string extractedDir, string appDir, Version from, Version to, Action? verifyAndCommit = null, bool recordInstalledManifest = false)
     {
         appDir = Path.GetFullPath(appDir);
         var backup = Path.Combine(appDir, BackupFolderName);
         var trash = Path.Combine(appDir, TrashFolderName);
-        // Retire the previous backup. Its files may have belonged to a process that has since exited, so move rather than delete.
-        var retiredBackup = Path.Combine(trash, "old-backup-" + Guid.NewGuid().ToString("N"));
-        if (Directory.Exists(backup)) MoveDirectory(backup, retiredBackup);
-        Directory.CreateDirectory(backup);
+        // Keep the last known-good backup out of normal trash cleanup until this update commits.
+        var retainedBackup = Path.Combine(appDir, RecoveryFolderName, "prior-" + Guid.NewGuid().ToString("N"));
+        bool retained = false, started = false;
         var journal = new Journal { FromVersion = from.ToString(), ToVersion = to.ToString() };
         var journalPath = Path.Combine(backup, JournalName);
         void Save() => WriteJournal(journalPath, journal);
         try
         {
+            if (Directory.Exists(backup)) { MoveDirectory(backup, retainedBackup); retained = true; }
+            Directory.CreateDirectory(backup);
+            started = true;
             Save();
             var files = Directory.EnumerateFiles(extractedDir, "*", SearchOption.AllDirectories)
                 .Select(f => Path.GetRelativePath(extractedDir, f))
@@ -240,15 +247,41 @@ public static class UpdateInstaller
                 File.Copy(Path.Combine(extractedDir, relative), target, false);
             }
             // Installed copies keep a list of their program files so uninstall removes only those.
-            if (verifyAndCommit is null && File.Exists(Path.Combine(appDir, Installation.ManifestName))) Installation.RecordProgramFiles(appDir, files);
+            if ((recordInstalledManifest || verifyAndCommit is null) && File.Exists(Path.Combine(appDir, Installation.ManifestName)))
+            {
+                // The generated uninstall inventory must roll back with the program files.
+                var manifest = Installation.ManifestName;
+                if (!journal.Replaced.Contains(manifest, StringComparer.OrdinalIgnoreCase) && !journal.Added.Contains(manifest, StringComparer.OrdinalIgnoreCase))
+                {
+                    journal.Replaced.Add(manifest); Save();
+                    var live = Inside(appDir, manifest);
+                    var saved = Inside(backup, manifest);
+                    MoveInto(live, saved);
+                    File.Copy(saved, live, false);
+                }
+                Installation.RecordProgramFiles(appDir, files);
+            }
             verifyAndCommit?.Invoke();
         }
-        catch
+        catch (Exception updateError)
         {
-            Restore(appDir, journal, deleteBackup: true);
-            if (verifyAndCommit is not null) MoveDirectory(retiredBackup, backup);
+            try
+            {
+                if (started) Restore(appDir, journal, deleteBackup: true);
+                if (retained) MoveDirectory(retainedBackup, backup);
+            }
+            catch (Exception recoveryError)
+            {
+                throw new UpdateRecoveryException(
+                    "The update failed and recovery could not be verified. Do not run the updated app. The recovery files were left in its folder.",
+                    updateError, recoveryError);
+            }
             throw;
         }
+        // The restart/verification succeeded. A failure to tidy the old backup is not a failed update.
+        if (retained)
+            try { MoveDirectory(retainedBackup, Path.Combine(trash, Path.GetFileName(retainedBackup))); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>Restores the version recorded in the backup folder. Returns the restored version.</summary>

@@ -104,11 +104,53 @@ public sealed class ConversationStore(string folder)
         ProfileStore.WriteAtomic(path, JsonSerializer.Serialize(conversation, ProfileStore.Json));
         try { index[path] = Describe(new FileInfo(path), conversation); } catch (IOException) { index.TryRemove(path, out _); }
     }
-    public void Delete(string id)
+    public sealed record DeleteResult(bool Removed, bool CleanupPending);
+    public sealed record DeleteReport(int Removed, int CleanupPending, int Failed);
+    private string PendingDeletionRoot => Path.Combine(Folder, ".pending-deletion");
+    private static readonly object DeletionGate = new();
+
+    // Stage metadata and attachments into a retryable, per-chat directory. A cleanup error no longer
+    // strands files in an unlisted chat folder; Delete all retries pending cleanup without needing its list row.
+    public DeleteResult Delete(string id)
     {
-        index.TryRemove(FileFor(id), out _);
-        if (File.Exists(FileFor(id))) File.Delete(FileFor(id));
-        if (Directory.Exists(FilesFor(id))) Directory.Delete(FilesFor(id), true);
+        lock (DeletionGate)
+        {
+            var file = FileFor(id);
+            var files = FilesFor(id);
+            var stage = Path.Combine(PendingDeletionRoot, id);
+            var stagedFile = Path.Combine(stage, "chat.json");
+            var stagedFiles = Path.Combine(stage, "attachments");
+            if (!File.Exists(file) && !Directory.Exists(files) && !Directory.Exists(stage)) return new(false, false);
+            foreach (var path in new[] { Folder, PendingDeletionRoot, stage, files, file, stagedFile, stagedFiles })
+                if ((File.Exists(path) || Directory.Exists(path)) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("A linked chat item cannot be deleted automatically.");
+            Directory.CreateDirectory(stage);
+            if (File.Exists(file) && File.Exists(stagedFile)) throw new IOException("A pending deletion conflicts with a saved chat.");
+            if (Directory.Exists(files) && Directory.Exists(stagedFiles)) throw new IOException("A pending deletion conflicts with live attachments.");
+
+            bool removed = File.Exists(file);
+            if (Directory.Exists(files)) Directory.Move(files, stagedFiles);
+            try { if (removed) File.Move(file, stagedFile); }
+            catch (Exception moveError) when (moveError is IOException or UnauthorizedAccessException)
+            {
+                // Restore before reporting that the chat is still present. If that fails the deterministic stage is kept for retry.
+                if (Directory.Exists(stagedFiles))
+                    try { Directory.Move(stagedFiles, files); }
+                    catch (Exception restoreError) when (restoreError is IOException or UnauthorizedAccessException)
+                    { throw new IOException("The chat is still saved, but its attachments are in pending deletion. Retry deletion after closing anything using them.", new AggregateException(moveError, restoreError)); }
+                throw;
+            }
+            index.TryRemove(file, out _);
+            try
+            {
+                if (Directory.Exists(stagedFiles)) Directory.Delete(stagedFiles, true);
+                if (File.Exists(stagedFile)) File.Delete(stagedFile);
+                Directory.Delete(stage);
+                return new(removed, false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { return new(removed, true); }
+        }
     }
     /// <summary>Renames a saved chat; a blank name is ignored. Returns the saved title, or null if the chat is gone.</summary>
     public string? Rename(string id, string title)
@@ -124,7 +166,32 @@ public sealed class ConversationStore(string folder)
         if (Load(id) is not { } c) return false;
         c.Pinned = pinned; Save(c, touch: false); return true;
     }
-    public int DeleteAll() { var all = List(); foreach (var c in all) Delete(c.Id); return all.Count; }
+    public DeleteReport DeleteAll() => DeleteMany(List().Select(c => c.Id).Concat(PendingDeletionIds()));
+    public DeleteReport RetryDeletedFiles() => DeleteMany(PendingDeletionIds()
+        // Retry final cleanup only, never start deleting a live saved chat.
+        .Where(id => !File.Exists(FileFor(id)) && !Directory.Exists(FilesFor(id))));
+    private string[] PendingDeletionIds()
+    {
+        if (!Directory.Exists(PendingDeletionRoot)) return [];
+        if ((File.GetAttributes(PendingDeletionRoot) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("A linked pending-deletion folder cannot be opened automatically.");
+        return Directory.EnumerateDirectories(PendingDeletionRoot).Select(Path.GetFileName).OfType<string>().Where(ValidId).ToArray();
+    }
+    private DeleteReport DeleteMany(IEnumerable<string> ids)
+    {
+        int removed = 0, pending = 0, failed = 0;
+        foreach (var id in ids.Distinct(StringComparer.Ordinal).ToArray())
+        {
+            try
+            {
+                var result = Delete(id);
+                if (result.Removed) removed++;
+                if (result.CleanupPending) pending++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failed++; }
+        }
+        return new(removed, pending, failed);
+    }
     /// <summary>Conversations whose title or text contains <paramref name="text"/>.</summary>
     public IReadOnlyList<ConversationSummary> Search(string text)
     {
@@ -172,7 +239,7 @@ public sealed class ConversationStore(string folder)
     private ChatAttachment ReadForkAttachment(string sourceId, StoredAttachment stored)
     {
         if (stored is null || string.IsNullOrWhiteSpace(stored.File) || Path.GetFileName(stored.File) != stored.File ||
-            stored.File.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || stored.File is "." or "..")
+            stored.File.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || stored.File.IndexOfAny(['/', '\\', ':']) >= 0 || stored.File is "." or "..")
             throw new InvalidDataException("A saved attachment name is invalid.");
         var folder = FilesFor(sourceId);
         var path = Path.Combine(folder, stored.File);
@@ -180,10 +247,11 @@ public sealed class ConversationStore(string folder)
             (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
             throw new InvalidDataException("A saved attachment cannot be a linked file.");
         using var stream = File.OpenRead(path);
-        if (stream.Length != stored.Size || stream.Length > ChatAttachment.MaxBytes || stream.Length <= 0)
+        if (stream.Length != stored.Size || stream.Length > ChatAttachment.MaxBytes || stream.Length < 0)
             throw new InvalidDataException("A saved attachment size does not match.");
         var data = new byte[(int)stream.Length];
         stream.ReadExactly(data);
+        if (stream.ReadByte() != -1) throw new InvalidDataException("A saved attachment size changed while reading.");
         return new ChatAttachment(stored.Name, stored.MediaType, data);
     }
 
@@ -197,9 +265,8 @@ public sealed class ConversationStore(string folder)
     }
     public ChatAttachment? LoadAttachment(string conversationId, StoredAttachment stored)
     {
-        var path = Path.GetFullPath(Path.Combine(FilesFor(conversationId), stored.File));
-        if (!path.StartsWith(Path.GetFullPath(FilesFor(conversationId)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) return null;
-        return new ChatAttachment(stored.Name, stored.MediaType, File.ReadAllBytes(path));
+        try { return ReadForkAttachment(conversationId, stored); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return null; }
     }
 }
 

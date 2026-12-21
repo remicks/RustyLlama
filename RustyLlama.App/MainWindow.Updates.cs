@@ -110,7 +110,10 @@ public partial class MainWindow
         try
         {
             await Task.Run(() => UpdateInstaller.RestorePrevious(AppFolder));
-            await RestartIntoInstalledAsync("Restored " + version + ".");
+            try { StartUpdatedProcess(CreateUpdatedProcessInfo()); }
+            catch (Exception) { UpdateStatus.Text = "Restored " + version + " on disk, but couldn’t restart it. Close this window and open RustyLlama again."; return; }
+            UpdateStatus.Text = "Restored " + version + ".";
+            FinishRestart();
         }
         catch (Exception ex) { UpdateStatus.Text = "Restore failed: " + ex.Message; }
         finally
@@ -161,10 +164,12 @@ public partial class MainWindow
                 CancelUpdateButton.Visibility = Visibility.Collapsed;
                 UpdateStatus.Text = "Stopping the model and installing " + release.Version + "…";
                 await app.Server.StopAsync();
-                await Task.Run(() => UpdateInstaller.Apply(extracted, AppFolder, UpdateService.Current, release.Version));
-                try { Directory.Delete(extracted, true); File.Delete(zip); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                var info = CreateUpdatedProcessInfo();
+                await Task.Run(() => UpdateInstaller.Apply(extracted, AppFolder, UpdateService.Current, release.Version,
+                    () => StartUpdatedProcess(info), recordInstalledManifest: true));
                 restarting = true;
-                await RestartIntoInstalledAsync(null);
+                try { Directory.Delete(extracted, true); File.Delete(zip); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                FinishRestart();
             }
             else
             {
@@ -176,6 +181,9 @@ public partial class MainWindow
             }
         }
         catch (OperationCanceledException) { UpdateStatus.Text = "Update cancelled or timed out. Nothing was installed."; }
+        catch (UpdateRecoveryException ex) { UpdateStatus.Text = ex.Message; }
+        catch (UpdateRestartException)
+        { UpdateStatus.Text = "The new version could not be started. Your previous version and rollback were restored."; }
         catch (Exception ex) { UpdateStatus.Text = (install ? "Update not installed: " : "") + ex.Message; }
         finally
         {
@@ -188,28 +196,26 @@ public partial class MainWindow
         ? "RustyLlama " + UpdateService.Current + " is up to date."
         : "RustyLlama " + availableUpdate.Version + (availableUpdate.Prerelease ? " (preview)" : "") + " is available. You have " + UpdateService.Current + "." +
           (availableUpdate.Signature is null ? " It isn't signed for in-app updates, so download it from the release page instead." : "");
-    private async Task RestartIntoInstalledAsync(string? note)
+    private ProcessStartInfo CreateUpdatedProcessInfo()
     {
-        var exe = Path.Combine(AppFolder, "RustyLlama.exe");
-        try
-        {
-            var info = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = AppFolder };
-            info.ArgumentList.Add("--after-update"); info.ArgumentList.Add(Environment.ProcessId.ToString());
-            info.ArgumentList.Add("--previous-version"); info.ArgumentList.Add(UpdateService.Current.ToString());
-            if (!IsVisible) info.ArgumentList.Add("--tray");
-            Process.Start(info)?.Dispose();
-        }
-        catch (Exception ex)
-        {
-            // The new files could not be launched: put the old ones back so this install keeps working.
-            try { UpdateInstaller.RestorePrevious(AppFolder); } catch { }
-            UpdateStatus.Text = "The updated app could not be started, so the previous version was restored. " + ex.Message;
-            CheckUpdatesButton.IsEnabled = true; return;
-        }
-        if (note is not null) UpdateStatus.Text = note;
-        // Exit after the current update task unwinds; PrepareExitAsync awaits that task, so awaiting here would deadlock.
+        var info = new ProcessStartInfo(Path.Combine(AppFolder, "RustyLlama.exe")) { UseShellExecute = false, WorkingDirectory = AppFolder };
+        info.ArgumentList.Add("--after-update"); info.ArgumentList.Add(Environment.ProcessId.ToString());
+        info.ArgumentList.Add("--previous-version"); info.ArgumentList.Add(UpdateService.Current.ToString());
+        if (!IsVisible) info.ArgumentList.Add("--tray");
+        return info;
+    }
+
+    private sealed class UpdateRestartException(Exception inner) : IOException("RustyLlama could not be restarted.", inner);
+    private static void StartUpdatedProcess(ProcessStartInfo info)
+    {
+        try { using var started = Process.Start(info) ?? throw new IOException("No restart process was returned."); }
+        catch (Exception ex) { throw new UpdateRestartException(ex); }
+    }
+
+    private void FinishRestart()
+    {
+        // Exit after the current update task unwinds; PrepareExitAsync awaits that task.
         _ = Dispatcher.BeginInvoke(async () => await app.ExitAsync(true));
-        await Task.CompletedTask;
     }
     /// <summary>Quiet background check, at most once a day, when the user has it enabled.</summary>
     internal async Task CheckForUpdatesInBackgroundAsync()

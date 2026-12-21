@@ -289,6 +289,7 @@
       <Button Content="Connect a cloud model…" Click="ConnectCloudClick" HorizontalAlignment="Left" Margin="0,0,0,12"/>
       <CheckBox x:Name="SaveHistorySwitch" Content="Save chats on this PC (in your RustyLlama data folder)" Style="{StaticResource SettingSwitch}" Margin="0,0,0,8"/>
       <Button Content="Delete all saved chats" Click="DeleteAllChatsClick" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+      <Button Content="Retry deleted-chat cleanup" Click="RetryDeletedFilesClick" HorizontalAlignment="Left" Margin="0,0,0,8"/>
       <TextBlock x:Name="ChatsStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,24"/>
       <TextBlock Text="Portable and USB" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>
       <TextBlock x:Name="CopyModeText" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>

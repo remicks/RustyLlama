@@ -156,6 +156,7 @@ try
     await ProjectChatToolsTests.RunAsync(Path.Combine(root, "project-chat-tools"), Check);
     await ModelWorkflowTests.RunAsync(Path.Combine(root, "workflow"), Check);
     ContextTests.Run(Path.Combine(root, "context"), Check);
+    ConversationDeletionTests.Run(Path.Combine(root, "conversation-deletion"), Check);
     await EngineAdvisorTests.RunAsync(Check);
     await LocalEngineTests.RunAsync(Path.Combine(root, "local-engines"), Check);
     await FakeServer.TestLifecycleAsync(Path.Combine(root, "fake-lifecycle"), Check);

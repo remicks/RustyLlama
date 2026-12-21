@@ -159,9 +159,17 @@ public partial class MainWindow
         if (HistoryList.SelectedItem is not ConversationSummary picked || chatBusy) return;
         if (Dialogs.Show(this, "Delete \"" + picked.Title + "\" and its attached files from this PC? This can't be undone.", "Delete chat", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         bool current = picked.Id == conversation?.Id;
-        Conversations.Delete(picked.Id);
+        ConversationStore.DeleteResult result;
+        try { result = Conversations.Delete(picked.Id); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await ShowPageNoticeAsync("Could not remove the saved chat. Close any program using its files and try again.", "Delete chat");
+            return;
+        }
         if (current) { ResetEdit(); conversation = null; history.Clear(); partialResponse = ""; await RestoreChatAsync(); }
         RefreshHistoryList();
+        if (result.CleanupPending)
+            await ShowPageNoticeAsync("The chat was removed from the list. Some files are still pending deletion. Close any program using them, then use Retry deleted-chat cleanup in Settings.", "Delete chat");
     }
 
     // ---- Settings > Cloud models -----------------------------------------------------------------
@@ -211,6 +219,19 @@ public partial class MainWindow
     }
     private void CopyAnthropicConsoleClick(object sender, RoutedEventArgs e) => CopyLink("https://console.anthropic.com/settings/keys");
     private void CopyOpenAIConsoleClick(object sender, RoutedEventArgs e) => CopyLink("https://platform.openai.com/api-keys");
+    private async void RetryDeletedFilesClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var report = await Task.Run(() => Conversations.RetryDeletedFiles());
+            ChatsStatus.Text = report.CleanupPending + report.Failed == 0
+                ? "No deleted chats have files pending cleanup."
+                : $"{report.CleanupPending + report.Failed} deleted chats still have files pending cleanup. Close anything using them and retry.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { ChatsStatus.Text = "Pending chat cleanup could not be checked."; }
+    }
+
     private async void DeleteAllChatsClick(object sender, RoutedEventArgs e)
     {
         if (chatBusy || app.ChatBar?.Busy == true) { ChatsStatus.Text = "Stop the reply that is running, then delete all chats."; return; }
@@ -218,8 +239,15 @@ public partial class MainWindow
         if (chatBusy) return;
         // Clear the open chat first, so nothing in memory can save a deleted chat back to disk.
         ResetEdit(); conversation = null; history.Clear(); partialResponse = ""; pendingAttachments.Clear();
-        try { ChatsStatus.Text = Conversations.DeleteAll() + " saved chats deleted."; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ChatsStatus.Text = "Some chats could not be deleted. Close any program using them and try again. " + ex.Message; }
+        try
+        {
+            var report = Conversations.DeleteAll();
+            ChatsStatus.Text = $"{report.Removed} saved chats removed from the list." +
+                (report.CleanupPending > 0 ? $" {report.CleanupPending} still have files pending deletion." : "") +
+                (report.Failed > 0 ? $" {report.Failed} could not be removed." : "") +
+                (report.CleanupPending + report.Failed > 0 ? " Close any program using the files and retry." : "");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ChatsStatus.Text = "Saved chats couldn’t be enumerated for removal. Nothing was confirmed deleted."; }
         await SendAttachmentsAsync(); await RestoreChatAsync(); RefreshHistoryList();
     }
 }

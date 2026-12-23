@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net.Http.Headers;
+using System.Text.Json;
 namespace RustyLlama;
 
 public sealed record DownloadProgress(long Received, long Total, string Stage, double? BytesPerSecond = null)
@@ -81,11 +82,12 @@ public sealed partial class ModelDownloader : IDisposable
         try
         {
             if (!Path.IsPathFullyQualified(folder) || folder.StartsWith(@"\\", StringComparison.Ordinal)) throw new ArgumentException("Choose an absolute folder on a local drive.");
-            folder = Path.GetFullPath(folder);
+            folder = ModelStorage.ValidateRoot(folder);
             Directory.CreateDirectory(folder);
             var target = Path.Combine(folder, offer.FileName);
-            if (File.Exists(target))
+            if (ModelStorage.AttributesIfPresent(target) is FileAttributes targetAttributes)
             {
+                if ((targetAttributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0) throw new IOException("A model file must be an ordinary file.");
                 progress?.Report(new(0, offer.Bytes, "Verifying existing file"));
                 await VerifyFileAsync(target, offer, token).ConfigureAwait(false);
                 progress?.Report(new(offer.Bytes, offer.Bytes, "Verified"));
@@ -97,10 +99,25 @@ public sealed partial class ModelDownloader : IDisposable
             long allocated = parallel && File.Exists(resumePath) && (File.GetAttributes(resumePath) & (FileAttributes.ReparsePoint | FileAttributes.SparseFile)) == 0 ? Math.Min(offer.Bytes, new FileInfo(resumePath).Length) : 0;
             if (drive.AvailableFreeSpace < offer.Bytes - allocated + 536870912) throw new IOException("There is not enough free space for the remaining model data plus 512 MB of headroom.");
             var lockPath = target + ".download.lock";
-            if (File.Exists(lockPath) && (File.GetAttributes(lockPath) & FileAttributes.ReparsePoint) != 0) throw new IOException("A download lock cannot be a link.");
+            if (ModelStorage.AttributesIfPresent(lockPath) is FileAttributes lockAttributes && (lockAttributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+                throw new IOException("A download lock must be an ordinary file.");
             downloadLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
-            partial = parallel ? target + "." + offer.Sha256[..16] + ".partial" : target + "." + Guid.NewGuid().ToString("N") + ".partial";
-            if (File.Exists(partial) && (File.GetAttributes(partial) & FileAttributes.ReparsePoint) != 0) throw new ModelVerificationException("A partial model cannot be a link.");
+            var candidate = parallel ? resumePath : target + "." + Guid.NewGuid().ToString("N") + ".partial";
+            var journal = candidate + ".resume.json";
+            if (ModelStorage.AttributesIfPresent(candidate) is not null || ModelStorage.AttributesIfPresent(journal) is not null)
+            {
+                // Do not put an unrecognized pre-existing path into the cleanup path.
+                if (!parallel || !File.Exists(candidate) || !File.Exists(journal) ||
+                    (File.GetAttributes(candidate) & FileAttributes.ReparsePoint) != 0 || (File.GetAttributes(journal) & FileAttributes.ReparsePoint) != 0 ||
+                    new FileInfo(candidate).Length != offer.Bytes || new FileInfo(journal).Length > 8192)
+                    throw new IOException("Unrecognized partial model files were left untouched. Inspect them or choose another folder.");
+                ResumeState? state;
+                try { state = JsonSerializer.Deserialize<ResumeState>(await File.ReadAllTextAsync(journal, token).ConfigureAwait(false)); }
+                catch (JsonException) { throw new IOException("Unrecognized resume metadata was left untouched."); }
+                if (state?.Hash != offer.Sha256 || state.Bytes != offer.Bytes || state.Parts is not { Length: Connections })
+                    throw new IOException("Unrecognized resume metadata was left untouched.");
+            }
+            partial = candidate;
             var chunk = (offer.Bytes + Connections - 1) / Connections;
             using var response = await OpenAsync(offer.Download, token, parallel ? 0 : null, parallel ? chunk - 1 : null).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.PartialContent)
@@ -111,7 +128,9 @@ public sealed partial class ModelDownloader : IDisposable
             }
             else
             {
-                if (response.Content.Headers.ContentLength is long size && size != offer.Bytes) throw new ModelVerificationException("The server returned an unexpected model size.");
+                if (response.Content.Headers.ContentLength is long size && size != offer.Bytes ||
+                    response.Content.Headers.ContentEncoding.Any(e => !e.Equals("identity", StringComparison.OrdinalIgnoreCase)))
+                    throw new ModelVerificationException("The server returned an unexpected model size or encoding.");
                 if (parallel) { File.Delete(partial); File.Delete(partial + ".resume.json"); }
                 await using (var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
                 await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, FileOptions.Asynchronous | FileOptions.SequentialScan))

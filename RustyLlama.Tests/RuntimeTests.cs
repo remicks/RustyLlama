@@ -40,6 +40,29 @@ internal static class RuntimeTests
         using (var installer = new RuntimeInstaller(new Handler(_ => { calls++; return new(HttpStatusCode.OK) { Content = new ByteArrayContent(good) }; })))
         { await installer.InstallAsync(Offer(good), root, null, default); check(calls == 0, "An installed runtime is reused without downloading again"); }
 
+        var unknownRoot = Path.Combine(root, "unknown");
+        var unknownTarget = Path.Combine(unknownRoot, Offer(good).Folder);
+        Directory.CreateDirectory(unknownTarget);
+        var sentinel = Path.Combine(unknownTarget, "manual.txt");
+        File.WriteAllText(sentinel, "keep");
+        int unknownRequests = 0;
+        using (var installer = new RuntimeInstaller(new Handler(_ => { unknownRequests++; return new(HttpStatusCode.OK) { Content = new ByteArrayContent(good) }; })))
+        {
+            bool rejected = false; try { await installer.InstallAsync(Offer(good), unknownRoot, null, default); } catch (IOException) { rejected = true; }
+            check(rejected && unknownRequests == 0 && File.ReadAllText(sentinel) == "keep", "An existing unknown runtime folder is preserved without downloading");
+        }
+        var raceRoot = Path.Combine(root, "race");
+        var raceTarget = Path.Combine(raceRoot, Offer(good).Folder);
+        using (var installer = new RuntimeInstaller(new Handler(_ => { Directory.CreateDirectory(raceTarget); File.WriteAllText(Path.Combine(raceTarget, "manual.txt"), "keep"); return new(HttpStatusCode.OK) { Content = new ByteArrayContent(good) }; })))
+        {
+            bool rejected = false; try { await installer.InstallAsync(Offer(good), raceRoot, null, default); } catch (IOException) { rejected = true; }
+            check(rejected && File.ReadAllText(Path.Combine(raceTarget, "manual.txt")) == "keep", "A target appearing during the download is preserved");
+        }
+        var spoofRoot = Path.Combine(root, "spoof");
+        var spoof = Path.Combine(spoofRoot, "foreign");
+        Directory.CreateDirectory(spoof); File.WriteAllText(Path.Combine(spoof, "llama-server.exe"), "inert");
+        File.WriteAllText(Path.Combine(spoof, ".rustyllama-runtime.json"), System.Text.Json.JsonSerializer.Serialize(new InstalledRuntime("test-runtime", "1", "", "llama-server.exe")));
+        check(RuntimeInstaller.Find(spoofRoot, Offer(good)) is null, "A foreign folder cannot claim the selected runtime identity");
         var badRoot = Path.Combine(root, "bad");
         using (var installer = new RuntimeInstaller(new Handler(_ => new(HttpStatusCode.OK) { Content = new ByteArrayContent(good) })))
         {

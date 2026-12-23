@@ -1,7 +1,7 @@
-# RustyLlama v1.0.4
+# RustyLlama v1.0.5
 
-- If an update cannot copy its files or start the replacement process, RustyLlama preserves the earlier rollback until recovery is verified. If recovery cannot be verified, the app says so and retains both backups.
-- Context Preview plans from attachment metadata. Sending reads and validates only the files selected for that request.
-- Remote context review lets you choose attachments, project files and instructions, and individual saved memories for one request. Saved context is off by default.
-- Deleting chats stages their files for retry. Settings can retry cleanup of already-deleted chats without deleting live chats.
-- Added a matched local-model benchmark guide in `docs/matched-model-benchmark.md`. No benchmark results are claimed.
+- Runtime installation now refuses to overwrite an existing or newly appeared destination rather than recursively removing unrecognized files.
+- Model downloads only resume or clean up recognized matching partial-download state, reject linked paths, and require identity encoding for sequential transfers.
+- Installed runtime discovery now checks that the marker, directory identity, and executable agree and rejects linked paths.
+- Guided-model metadata reads now have a bounded per-read timeout to stop stalled responses.
+- Added acquisition safety regression tests. Existing model profiles and download sources are unchanged.

@@ -67,7 +67,7 @@ public sealed class HuggingFaceModels : IDisposable
         if (!response.IsSuccessStatusCode) throw new IOException("The public model repository could not be read. Gated or private models require the publisher's official setup.");
         await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
         using var bytes = new MemoryStream(); var buffer = new byte[8192]; int count;
-        while ((count = await stream.ReadAsync(buffer, token).ConfigureAwait(false)) > 0) { if (bytes.Length + count > 8_388_608) throw new IOException("Repository metadata exceeded its limit."); bytes.Write(buffer, 0, count); }
+        while ((count = await SafeDownload.ReadAsync(stream, buffer, token).ConfigureAwait(false)) > 0) { if (bytes.Length + count > 8_388_608) throw new IOException("Repository metadata exceeded its limit."); bytes.Write(buffer, 0, count); }
         using var json = JsonDocument.Parse(bytes.ToArray()); var root = json.RootElement;
         var revision = root.GetProperty("sha").GetString() ?? "";
         if (!Regex.IsMatch(revision, "^[a-f0-9]{40}$")) throw new IOException("The publisher did not provide a pinned revision.");

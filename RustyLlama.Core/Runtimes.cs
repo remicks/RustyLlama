@@ -103,24 +103,33 @@ public sealed class RuntimeInstaller : IDisposable
         {
             try
             {
-                var marker = JsonSerializer.Deserialize<InstalledRuntime>(File.ReadAllText(Path.Combine(folder, MarkerName)));
-                if (marker is null) continue;
-                var exe = Path.Combine(folder, marker.Executable);
+                ModelStorage.ValidateRoot(folder);
+                var markerPath = Path.Combine(folder, MarkerName);
+                if (!File.Exists(markerPath) || (File.GetAttributes(markerPath) & FileAttributes.ReparsePoint) != 0 || new FileInfo(markerPath).Length > 8192) continue;
+                var marker = JsonSerializer.Deserialize<InstalledRuntime>(File.ReadAllText(markerPath));
+                if (marker is null || string.IsNullOrEmpty(marker.Id) || string.IsNullOrEmpty(marker.Version) || string.IsNullOrEmpty(marker.Executable) ||
+                    Path.IsPathRooted(marker.Executable) || !Regex.IsMatch(marker.Id, "^[a-z0-9-]+$") || !Regex.IsMatch(marker.Version, "^[A-Za-z0-9._-]+$") ||
+                    !Path.GetFileName(folder).Equals(marker.Id + "-" + marker.Version, StringComparison.OrdinalIgnoreCase)) continue;
+                var exe = Path.GetFullPath(Path.Combine(folder, marker.Executable));
                 var inside = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-                if (Path.GetFullPath(exe).StartsWith(inside, StringComparison.OrdinalIgnoreCase) && File.Exists(exe)) list.Add(marker with { Folder = folder, Executable = exe });
+                if (!exe.StartsWith(inside, StringComparison.OrdinalIgnoreCase) || !File.Exists(exe) || (File.GetAttributes(exe) & FileAttributes.ReparsePoint) != 0) continue;
+                ModelStorage.ValidateRoot(Path.GetDirectoryName(exe)!);
+                list.Add(marker with { Folder = folder, Executable = exe });
             }
-            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }
+            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
         }
         return list;
     }
-    public static InstalledRuntime? Find(string root, RuntimeOffer offer) => Installed(root).FirstOrDefault(r => r.Id == offer.Id && r.Version == offer.Version);
+    public static InstalledRuntime? Find(string root, RuntimeOffer offer) => Installed(root).FirstOrDefault(r => r.Id == offer.Id && r.Version == offer.Version && Path.GetFileName(r.Executable).Equals(offer.Executable, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Installs <paramref name="offer"/> under <paramref name="root"/> and returns it. An existing matching install is reused.</summary>
     public async Task<InstalledRuntime> InstallAsync(RuntimeOffer offer, string root, IProgress<DownloadProgress>? progress, CancellationToken token)
     {
         Validate(offer);
-        root = Path.GetFullPath(root);
+        root = ModelStorage.ValidateRoot(root);
         if (Find(root, offer) is { } existing) { progress?.Report(new(offer.Bytes, offer.Bytes, "Already installed")); return existing; }
+        var target = Path.Combine(root, offer.Folder);
+        if (ModelStorage.AttributesIfPresent(target) is not null) throw new IOException("A runtime folder already exists but does not match the selected installer. Its files were left untouched. Choose another runtime folder or inspect it manually.");
         Directory.CreateDirectory(root);
         var drive = new DriveInfo(Path.GetPathRoot(root)!);
         if (drive.AvailableFreeSpace < offer.Bytes * 3 + 268_435_456) throw new IOException("There is not enough free space to download and unpack " + offer.Title + ".");
@@ -144,8 +153,9 @@ public sealed class RuntimeInstaller : IDisposable
             var relative = Path.GetRelativePath(staging, exe);
             var marker = new InstalledRuntime(offer.Id, offer.Version, "", relative);
             File.WriteAllText(Path.Combine(staging, MarkerName), JsonSerializer.Serialize(marker));
-            var target = Path.Combine(root, offer.Folder);
-            if (Directory.Exists(target)) Directory.Delete(target, true); // an incomplete earlier attempt without a valid marker
+            token.ThrowIfCancellationRequested();
+            ModelStorage.ValidateRoot(root);
+            // A different installer may have finished while we downloaded. Never delete or overwrite its files.
             Directory.Move(staging, target);
             progress?.Report(new(offer.Bytes, offer.Bytes, "Installed"));
             return marker with { Folder = target, Executable = Path.Combine(target, relative) };

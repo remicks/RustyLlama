@@ -7,12 +7,21 @@ public sealed record StoredModel(string Path, long Bytes, bool Referenced, strin
 }
 public static class ModelStorage
 {
+    // File.Exists/Directory.Exists can suppress errors or report false for unusual paths.
+    // GetAttributes identifies reparse points, including dangling links, before writes.
+    internal static FileAttributes? AttributesIfPresent(string path)
+    {
+        try { return File.GetAttributes(path); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+    }
     public static string ValidateRoot(string root)
     {
         if (!System.IO.Path.IsPathFullyQualified(root) || root.StartsWith(@"\\")) throw new ArgumentException("Choose a model folder on a local drive.");
         var full = System.IO.Path.GetFullPath(root);
         for (DirectoryInfo? dir = new(full); dir is not null; dir = dir.Parent)
-            if (dir.Exists && (dir.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("Linked model folders are not supported for storage management.");
+            if (AttributesIfPresent(dir.FullName) is FileAttributes attributes && ((attributes & FileAttributes.ReparsePoint) != 0 || (attributes & FileAttributes.Directory) == 0))
+                throw new IOException("Linked or non-directory model folders are not supported.");
         return full;
     }
     private static string CheckedFile(string root, string file)

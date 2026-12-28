@@ -39,6 +39,8 @@ internal static class SessionKeySecurityTests
             var acl=new DirectorySecurity();acl.SetAccessRuleProtection(true,false);acl.SetOwner(user);
             foreach(var sid in new[]{user,system}) acl.AddAccessRule(new FileSystemAccessRule(sid,FileSystemRights.FullControl,AccessControlType.Allow));
             check(ProfileStore.PrivateAcl(acl),"Current-user owner and user/SYSTEM-only ACL accepted");
+            acl.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid,null));
+            check(ProfileStore.PrivateAcl(acl),"Elevated default Administrators owner accepted without adding an access ACE");
             acl.SetOwner(foreign);
             check(!ProfileStore.PrivateAcl(acl),"Untrusted owner fails closed even with otherwise private DACL");
             acl.SetOwner(user);

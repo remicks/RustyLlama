@@ -169,7 +169,11 @@ public sealed class ProfileStore
         var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         if (requireProtected && !acl.AreAccessRulesProtected) return false;
         var owner = acl.GetOwner(typeof(SecurityIdentifier));
-        if (owner != user && owner != system) return false;
+        // An elevated Windows token may assign the built-in Administrators group as owner.
+        // Administrators/SYSTEM can already take ownership or bypass DACLs; this does not grant
+        // an additional access ACE. Never accept an unrelated ordinary account as owner.
+        var administratorOwner = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        if (owner != user && owner != system && owner != administratorOwner) return false;
         bool userAllowed = false;
         foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
         {

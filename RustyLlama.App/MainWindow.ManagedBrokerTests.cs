@@ -27,8 +27,13 @@ public partial class MainWindow
         SaveUiSnapshot("managed-idle.png");
         using var doc = JsonDocument.Parse(File.ReadAllText(app.Store.StatusPath));
         string pipeName = doc.RootElement.GetProperty("brokerPipe").GetString()!;
-        using var pipe = new NamedPipeClientStream(".",pipeName,PipeDirection.InOut,PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        using var pipe = new NamedPipeClientStream(".",pipeName,PipeDirection.InOut,PipeOptions.Asynchronous);
         await pipe.ConnectAsync(5000);
+        using (var identity=System.Security.Principal.WindowsIdentity.GetCurrent())
+        {
+            if (identity.User is null || pipe.GetAccessControl().GetOwner(typeof(System.Security.Principal.SecurityIdentifier)) != identity.User)
+                throw new UnauthorizedAccessException("Fixture pipe owner does not match the current user SID.");
+        }
         var request = new ManagedJobRequest(1,"byte",profile.Id,[new("system","fixture"),new("user","DELAY_GENERATION_UI")],256,"low",30,
             1234,"MXFP4 MoE",Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(exe))),new FileInfo(model).Length,new FileInfo(model).LastWriteTimeUtc.Ticks,doc.RootElement.GetProperty("brokerInstance").GetString(),Guid.NewGuid().ToString("N"));
         await ManagedJobPipe.WriteFrameAsync(pipe,JsonSerializer.SerializeToUtf8Bytes(request,new JsonSerializerOptions(JsonSerializerDefaults.Web)),default);

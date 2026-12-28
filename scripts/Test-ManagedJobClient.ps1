@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$FixtureExe,[Parameter(Mandatory)][string]$FixtureRoot)
+param([Parameter(Mandatory)][string]$FixtureExe,[Parameter(Mandatory)][string]$FixtureRoot,[switch]$RequireElevatedOwnerFixture)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'ManagedJobClient.ps1')
 if(Test-Path -LiteralPath $FixtureRoot){throw 'Fixture root already exists'}
@@ -57,7 +57,7 @@ try {
         if($n -ne 0){throw 'request bytes leaked to wrong owner'}
         'PASS: Connected elevated Administrators-owned pipe rejected by exact User SID before request bytes.'
       } finally {$client.Dispose();$wrong.Dispose()}
-    } else {'SKIP: Actual foreign-owner pipe fixture requires an elevated disposable Windows runner.'}
+    } elseif($RequireElevatedOwnerFixture){throw 'Hosted release gate requires an elevated wrong-owner pipe fixture.'} else {'SKIP: Actual foreign-owner pipe fixture requires an elevated disposable Windows runner.'}
   } finally {$identity.Dispose()}
 
 } finally {

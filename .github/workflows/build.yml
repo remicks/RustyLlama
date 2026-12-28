@@ -46,7 +46,11 @@ jobs:
           $fixture = (Resolve-Path RustyLlama.Tests/bin/Release/net10.0-windows/RustyLlama.Tests.exe).Path
           foreach ($name in @('Test-ManagedJobClient','Test-ManagedImageClient','Test-ManagedStartClient','Test-ManagedLifecycleClient','Test-ManagedPortRecoveryClient')) {
             $root = Join-Path $env:RUNNER_TEMP ("RustyLlama-client-" + [Guid]::NewGuid().ToString("N"))
-            & "./scripts/$name.ps1" -FixtureExe $fixture -FixtureRoot $root
+            if ($name -eq 'Test-ManagedJobClient') {
+              & "./scripts/$name.ps1" -FixtureExe $fixture -FixtureRoot $root -RequireElevatedOwnerFixture
+            } else {
+              & "./scripts/$name.ps1" -FixtureExe $fixture -FixtureRoot $root
+            }
           }
           & ./scripts/Test-PortRecoverySockets.ps1 -FixtureExe $fixture
       - name: Verify Discord announcement safeguards

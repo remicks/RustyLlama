@@ -81,6 +81,15 @@ jobs:
         run: dotnet build RustyLlama.App/RustyLlama.App.csproj -c Release
       - name: Run automated checks
         run: dotnet run --project RustyLlama.Tests -c Release
+      - name: Verify typed managed client contracts on inert fixtures
+        shell: pwsh
+        run: |
+          $fixture = (Resolve-Path RustyLlama.Tests/bin/Release/net10.0-windows/RustyLlama.Tests.exe).Path
+          foreach ($name in @('Test-ManagedJobClient','Test-ManagedImageClient','Test-ManagedStartClient','Test-ManagedLifecycleClient','Test-ManagedPortRecoveryClient')) {
+            $root = Join-Path $env:RUNNER_TEMP ("RustyLlama-client-" + [Guid]::NewGuid().ToString("N"))
+            & "./scripts/$name.ps1" -FixtureExe $fixture -FixtureRoot $root
+          }
+          & ./scripts/Test-PortRecoverySockets.ps1 -FixtureExe $fixture
       - name: Verify Discord announcement safeguards
         shell: pwsh
         run: ./scripts/Test-ReleaseAnnouncement.ps1

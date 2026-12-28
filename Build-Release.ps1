@@ -13,8 +13,11 @@ $selfContained = (-not $FrameworkDependent.IsPresent).ToString().ToLowerInvarian
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 dotnet publish .\RustyLlama.App\RustyLlama.App.csproj -c Release -r win-x64 --self-contained $selfContained -p:PublishSingleFile=false -o $out
 if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
-Copy-Item .\README.md,.\SHARING.md,.\THIRD-PARTY-NOTICES.md,.\SECURITY-REVIEW.md,.\Get-LocalModelStatus.ps1 -Destination $out -Force
-if (Get-ChildItem -LiteralPath $out -File -Recurse | Where-Object { $_.Name -in @('settings.json','connection.json','local-engines.json','cloud-keys.dat','latest-server.log','prompt.txt') -or $_.Extension -in @('.gguf','.safetensors','.partial') -or $_.Name -like '*.resume.json' }) {
+Copy-Item .\README.md,.\SHARING.md,.\THIRD-PARTY-NOTICES.md,.\SECURITY-REVIEW.md,.\Get-LocalModelStatus.ps1,.\docs\ManagedJobs.md,.\docs\ManagedImageDispatch.md,.\docs\ManagedExplicitStart.md,.\docs\ManagedLifecycleControl.md,.\docs\ManagedPortRecovery.md,.\scripts\Invoke-ManagedStart.ps1,.\scripts\Invoke-ManagedLifecycle.ps1,.\scripts\ManagedJobClient.ps1 -Destination $out -Force
+$docOut = Join-Path $out "docs"
+New-Item -ItemType Directory -Path $docOut -Force | Out-Null
+Copy-Item .\docs\ManagedJobs.md,.\docs\ManagedImageDispatch.md,.\docs\ManagedExplicitStart.md,.\docs\ManagedLifecycleControl.md,.\docs\ManagedPortRecovery.md -Destination $docOut
+if (Get-ChildItem -LiteralPath $out -File -Recurse | Where-Object { $_.Name -in @('settings.json','connection.json','local-engines.json','cloud-keys.dat','latest-server.log','prompt.txt','profile-pin.json','capability-pin.json','setup-handoff.json') -or $_.Extension -in @('.gguf','.safetensors','.partial','.key','.pem') -or $_.Name -like '*.resume.json' -or $_.Name -like '*Supervisor-ManagedHook*' -or $_.Name -like '*curriculum*' -or $_.Name -like '*capability-pin*' -or $_.Name -like '*receipt*.json' }) {
     throw 'Refusing to package private settings, keys, prompts, logs or model weights.'
 }
 Compress-Archive -Path "$out\*" -DestinationPath "$out.zip" -Force

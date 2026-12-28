@@ -34,6 +34,26 @@ public sealed partial class ModelServer
     private async Task<Reply> GenerateAsync(IReadOnlyList<ChatMessage> messages, IProgress<string>? progress, bool streaming, int? maxTokens, double? temperature, CancellationToken token,
         Action<ManagedBenchmark>? benchmark = null)
     {
+        if (!ManagedJobs) return await GenerateCoreAsync(messages, progress, streaming, maxTokens, temperature, token, benchmark).ConfigureAwait(false);
+        string id = (ActiveProfile ?? idleProfile)?.Id ?? throw new InvalidOperationException("Start a model before sending a message.");
+        using var lease = await Jobs.EnterAsync("Chat", token).ConfigureAwait(false);
+        lease.Token.ThrowIfCancellationRequested();
+        if (quarantined || !IsReady || ActiveProfile?.Id != id || GamingMode) throw new InvalidOperationException("The queued chat's model changed.");
+        try
+        {
+            var owner = process; var identity = ActiveProfile is { } profile ? ProfileIdentity(profile) : "";
+            var result = await GenerateCoreAsync(messages, progress, streaming, maxTokens, temperature, lease.Token, benchmark).ConfigureAwait(false);
+            lease.Token.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(owner, process) || !IsReady || GamingMode || ActiveProfile is not { } current ||
+                ProfileIdentity(current) != identity) throw new InvalidOperationException("Managed chat identity changed.");
+            return result;
+        }
+        catch { await QuarantineFailedJobAsync().ConfigureAwait(false); throw; }
+    }
+
+    private async Task<Reply> GenerateCoreAsync(IReadOnlyList<ChatMessage> messages, IProgress<string>? progress, bool streaming, int? maxTokens, double? temperature, CancellationToken token,
+        Action<ManagedBenchmark>? benchmark = null)
+    {
         if (GamingMode) throw new InvalidOperationException("Turn off Gaming mode before using a model.");
         if (!IsReady) throw new InvalidOperationException("Start a model before sending a message.");
         var owner = process; var profile = ActiveProfile; var endpoint = Endpoint; var key = apiKey; var compute = Compute;
@@ -72,6 +92,8 @@ public sealed partial class ModelServer
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(StallTimeout);
+            if (ManagedJobs && (endpoint != $"http://127.0.0.1:{profile.Port}" || owner is not { HasExited: false } || !OwnedLoopbackListener.IsExclusive(profile.Port, owner.Id)))
+                throw new InvalidOperationException("Managed runtime listener identity changed.");
             if (benchmark is not null && (!ReferenceEquals(process, owner) || !IsReady || GamingMode || endpoint != Endpoint || key != apiKey))
                 throw new InvalidOperationException("The managed runtime changed before the benchmark started.");
             using var request = new HttpRequestMessage(HttpMethod.Post, endpoint + "/v1/chat/completions");
@@ -124,7 +146,7 @@ public sealed partial class ModelServer
                 benchmark(new(first, clock.Elapsed.TotalMilliseconds, tokens, tokens is > 0 && !sampled ? rate : null,
                     output.Length, chunks, characterRate));
             }
-            if (benchmark is null && ReferenceEquals(process, owner) && IsReady && tokens is int n && rate is double r && !sampled && telemetry.Complete(n, r)) TelemetryChanged?.Invoke();
+            if (benchmark is null && ReferenceEquals(process, owner) && IsReady && tokens is int n && rate is double r && !sampled && telemetry.Complete(n, r)) NotifyObservers(TelemetryChanged);
             progress?.Report(output.ToString()); outcome = "Completed";
             return new Reply(output.ToString(), truncated);
         }

@@ -60,9 +60,13 @@ public sealed class HuggingFaceModels : IDisposable
     public HuggingFaceModels(HttpMessageHandler? handler = null) => http = new(handler ?? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(30) };
     public async Task<IReadOnlyList<ModelOffer>> DiscoverAsync(string repository, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        // The pinned catalog entry also works in guided setup. Do not offer arbitrary
+        // ggml-org revisions, repositories or speculative draft-model weights.
+        if (repository == ModelCatalog.GptOss20BRepository) return [ModelCatalog.GptOss20B];
         var publishers = new[] { "Qwen", "microsoft", "ibm-granite", "bartowski", "unsloth" };
         if (!Regex.IsMatch(repository, @"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$") || !publishers.Contains(repository.Split('/')[0]))
-            throw new ArgumentException("Use a Qwen, microsoft, ibm-granite, bartowski or unsloth repository in owner/name form.");
+            throw new ArgumentException("Use a Qwen, microsoft, ibm-granite, bartowski or unsloth repository in owner/name form, or the pinned ggml-org/gpt-oss-20b-GGUF model.");
         using var response = await http.GetAsync("https://huggingface.co/api/models/" + repository + "?blobs=true", HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode) throw new IOException("The public model repository could not be read. Gated or private models require the publisher's official setup.");
         await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);

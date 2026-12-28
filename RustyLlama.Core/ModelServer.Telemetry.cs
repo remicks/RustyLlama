@@ -12,6 +12,14 @@ public sealed partial class ModelServer
     private Task? monitorTask;
     public TokenSnapshot Tokens => telemetry.Snapshot;
     public event Action? TelemetryChanged;
+    // A presentation observer is never a lifecycle participant. One failing observer must not
+    // terminate monitor polling, block another observer, or prevent owned process cleanup.
+    private static void NotifyObservers(Action? handlers)
+    {
+        if (handlers is null) return;
+        foreach (Action observer in handlers.GetInvocationList())
+            try { observer(); } catch { /* UI observation is best effort; never log observer exception text. */ }
+    }
     private async Task MonitorAsync(string endpoint, string key, CancellationToken token)
     {
         while (!token.IsCancellationRequested)
@@ -25,7 +33,7 @@ public sealed partial class ModelServer
                 using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
-                    telemetry.Unavailable(); TelemetryChanged?.Invoke();
+                    telemetry.Unavailable(); NotifyObservers(TelemetryChanged);
                     if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.NotImplemented or HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized) return;
                 }
                 else
@@ -41,21 +49,27 @@ public sealed partial class ModelServer
                     }
                     telemetry.ObserveSlots(Encoding.UTF8.GetString(bytes.GetBuffer(), 0, (int)bytes.Length), Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
                     if (telemetry.Snapshot.Phase is "Generating" or "Processing prompt") LastUsedUtc = DateTime.UtcNow; // other apps' requests count as use
-                    TelemetryChanged?.Invoke();
+                    NotifyObservers(TelemetryChanged);
                 }
             }
             catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or IOException)
             {
                 if (token.IsCancellationRequested) return;
-                telemetry.Unavailable(); TelemetryChanged?.Invoke();
+                telemetry.Unavailable(); NotifyObservers(TelemetryChanged);
             }
             try { await Task.Delay(1000, token).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
         }
     }
     private async Task StopMonitoringAsync()
     {
-        monitoring?.Cancel();
-        if (monitorTask is not null) await monitorTask.ConfigureAwait(false);
-        monitoring?.Dispose(); monitoring = null; monitorTask = null;
+        var cancellation = monitoring; var task = monitorTask;
+        monitoring = null; monitorTask = null;
+        try
+        {
+            try { cancellation?.Cancel(); } catch { /* Observer/cancellation failure must not prevent owner cleanup. */ }
+            if (task is not null)
+                try { await task.ConfigureAwait(false); } catch { /* A faulted optional monitor cannot obstruct Stop. */ }
+        }
+        finally { cancellation?.Dispose(); }
     }
 }

@@ -132,7 +132,7 @@ The program files themselves aren't Authenticode-signed. The signed checksum lis
 
 ## Local coding clients
 
-The owned text server uses 127.0.0.1 with a random per-session API key. Discovery is in `%LOCALAPPDATA%/RustyLlama/connection.json`. Check state and /health before use; metadata can be stale after abnormal termination. The `protectedApiKey` is Windows DPAPI CurrentUser data encoded as base64. Decrypt only in memory and send Authorization: Bearer; never commit metadata or print the key. Stop/image switching clears endpoint/key discovery. Get-LocalModelStatus.ps1 performs readiness checks. Gaming mode prevents inference starts.
+The owned text server uses 127.0.0.1 with a random per-session API key. Discovery is in `%LOCALAPPDATA%/RustyLlama/connection.json`. In default legacy-direct mode, check state and /health before use; metadata can be stale after abnormal termination. The `protectedApiKey` is Windows DPAPI CurrentUser data encoded as base64. Decrypt only in memory and send Authorization: Bearer; never commit metadata or print the key. Stop/image switching clears endpoint/key discovery. Get-LocalModelStatus.ps1 performs readiness checks. Gaming mode prevents inference starts.
 
 ## Build and validate
 
@@ -195,3 +195,15 @@ Use the already verified Setup executable with exactly these arguments, in order
     --quiet-update-only --expected-install-dir "C:\fully\qualified\RustyLlama" --expected-installed-version 1.0.2
 
 Expect 0 for a verified update, 1618 when RustyLlama/Setup is busy, or 1603 when validation or application fails. The installed executable and its current-user registration must match; the target must be in the Windows user profile and contain no linked paths. A quiet run is never a fresh install or repair. It does not open windows, download runtimes, relaunch the app, or change shortcuts, preferences, or startup settings.
+
+### Managed local jobs (optional)
+
+In Settings, enable **Managed local jobs**, Save, and restart the app. Managed mode hides the raw endpoint/session token
+from discovery and coordinates native text, managed text and image tasks via one in-memory job queue. Legacy-direct
+mode remains available for existing authenticated API clients but does not enforce shared work ownership.
+See [ManagedJobs.md](docs/ManagedJobs.md) for the typed local client, typed local dispatch, cancellation
+behavior and security boundaries. No cloud fallback or automatic replay is added.
+
+### Managed image dispatch
+
+See [ManagedImageDispatch.md](docs/ManagedImageDispatch.md) for the bounded SDXL/Vulkan job contract, exact text recovery rules, cancellation and verified local output. No cloud transfer or automatic retries.

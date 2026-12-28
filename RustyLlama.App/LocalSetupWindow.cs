@@ -15,6 +15,7 @@ internal sealed class LocalSetupWindow : DialogWindow
     private Task? work;
     private bool closing, nativeTest, completed;
     private string? localFile;
+    private bool pinnedGptOss;
     internal LocalSetupWindow(App app) : base("Guided local setup", 740, 720)
     {
         this.app = app;
@@ -71,6 +72,13 @@ internal sealed class LocalSetupWindow : DialogWindow
             using var downloader = new ModelDownloader();
             var path = await downloader.DownloadAsync(offer, app.Settings.DownloadFolder, new Progress<DownloadProgress>(p => status.Text = p.ToString()), token);
             await InspectAsync(path, token);
+            pinnedGptOss = ModelCatalog.IsPinnedGptOss20B(offer);
+            if (pinnedGptOss)
+            {
+                var preferred = RuntimeCatalog.Get(RuntimeCatalog.RecommendedText(RuntimeCatalog.DetectGpus()));
+                if (RuntimeInstaller.Find(RuntimeInstaller.DefaultRoot, preferred) is { } installed) runtime.Text = installed.Executable;
+                status.Text = "Pinned model verified. Review the runtime, then test at 4K context before increasing it.";
+            }
         });
         var gpus = RuntimeCatalog.DetectGpus(); // one registry scan for the runtime offer and the compute default
         Label(native, "2. Choose a runtime and memory-conscious settings");
@@ -89,6 +97,7 @@ internal sealed class LocalSetupWindow : DialogWindow
             if (localFile is null) throw new ArgumentException("Choose or download a GGUF model first.");
             await PrepareProbeAsync();
             var profile = new ModelProfile { Name = Path.GetFileNameWithoutExtension(localFile)[..Math.Min(100, Path.GetFileNameWithoutExtension(localFile).Length)], Model = localFile, Executable = runtime.Text.Trim(), Context = (int)context.SelectedItem, Acceleration = (string)compute.SelectedItem };
+            if (pinnedGptOss && profile.Acceleration != "CPU") profile.GpuLayers = "auto";
             profile.Validate(); nativeTest = true;
             try { await app.Server.StartAsync(profile); token.ThrowIfCancellationRequested(); var reply = await app.Server.ChatAsync([new("user", "Reply with Ready.")], token); if (string.IsNullOrWhiteSpace(reply)) throw new IOException("The model test returned no text."); }
             catch { await app.Server.StopAsync(); throw; }
@@ -132,7 +141,7 @@ internal sealed class LocalSetupWindow : DialogWindow
     }
     protected override async void CloseRequested() { if (work is { IsCompleted: false }) { closing = true; await CancelAsync(); } else Close(); }
     private void ShowDetail(string text) { detail.Text = text; detail.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
-    private async Task InspectAsync(string path, CancellationToken token) { var info = await GgufInspector.ReadAsync(path, token); localFile = path; ShowDetail(info + "\n" + path); status.Text = "GGUF metadata checked. Select runtime, compute and context below. Local files do not have publisher authenticity verification."; }
+    private async Task InspectAsync(string path, CancellationToken token) { var info = await GgufInspector.ReadAsync(path, token); localFile = path; pinnedGptOss = false; ShowDetail(info + "\n" + path); status.Text = "GGUF metadata checked. Select runtime, compute and context below. Local files do not have publisher authenticity verification."; }
     private async Task PrepareProbeAsync()
     {
         if (app.Server.GamingMode || app.Server.ImageBusy || app.Server.IsBusy) throw new InvalidOperationException("Turn off Gaming mode and wait for current startup/image work before testing another model.");

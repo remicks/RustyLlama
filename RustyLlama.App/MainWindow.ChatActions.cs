@@ -99,7 +99,15 @@ public partial class MainWindow
         int minutes = Math.Clamp(app.Settings.UnloadIdleMinutes, 0, 1440);
         if (!IdleExpired(minutes, server.LastUsedUtc, nowUtc) || server.ActiveProfile is not { } profile) return;
         server.Log($"Unloading {profile.Name} after {minutes} quiet minutes to free graphics memory. The next chat message starts it again.");
-        try { await server.StopAsync(); idleUnloadedId = profile.Id; UpdateState(); }
+        try
+        {
+            if (server.ManagedJobs)
+            {
+                if (!await server.TryUnloadIdleAsync(profile.Id, minutes, nowUtc)) return;
+            }
+            else await server.StopAsync();
+            idleUnloadedId = profile.Id; UpdateState();
+        }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or System.ComponentModel.Win32Exception) { server.Log("Idle unload failed: " + ex.Message); }
     }
     /// <summary>True when the local model was unloaded for being idle and can start again for the next message.</summary>
@@ -112,10 +120,15 @@ public partial class MainWindow
         idleUnloadedId = null;
         if (profile is null) return false;
         await ScriptAsync("setActivity", new { phase = "reading", label = "Starting " + profile.Name, detail = "unloaded while idle", elapsed = "" });
-        using var stop = token.Register(() => _ = Dispatcher.InvokeAsync(async () => {
+        using var stop = token.Register(() => { if (app.Server.ManagedJobs) return; _ = Dispatcher.InvokeAsync(async () => {
             try { await app.Server.StopAsync(); } catch (Exception ex) when (ex is InvalidOperationException or IOException or System.ComponentModel.Win32Exception) { app.Server.Log("Stopping the start failed: " + ex.Message); }
-        }));
-        try { await app.Server.StartAsync(profile); UpdateState(); return app.Server.IsReady && !token.IsCancellationRequested; }
+        }); });
+        try
+        {
+            if (app.Server.ManagedJobs) await app.Server.WakeManagedIdleAsync(profile.Id, token);
+            else await app.Server.StartAsync(profile);
+            UpdateState(); return app.Server.IsReady && !token.IsCancellationRequested;
+        }
         catch (Exception ex) when (token.IsCancellationRequested && ex is InvalidOperationException or OperationCanceledException)
         { idleUnloadedId = profile.Id; UpdateState(); await ScriptAsync("showNotice", "Stopped starting the local model. Your next message starts it again."); return false; }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or OperationCanceledException or System.ComponentModel.Win32Exception or ArgumentException)

@@ -76,7 +76,44 @@ internal static class DownloadTests
         var collision = Path.Combine(root, "collision");
         using (var dl = new ModelDownloader(new Handler((_, _) => { File.WriteAllText(Path.Combine(collision, offer.FileName), "keep"); return Task.FromResult(Response(data)); })))
             check(await FailsAsync(() => dl.DownloadAsync(offer, collision, null, default)) && File.ReadAllText(Path.Combine(collision, offer.FileName)) == "keep" && Directory.GetFiles(collision, "*.partial").Length == 0, "A final-path collision preserves the other file and removes the partial");
-        check(ModelCatalog.Offers.Count >= 10 && ModelCatalog.Offers.All(x => x.Sha256.Length == 64 && x.Revision.Length == 40 && x.Bytes < 10_000_000_000) && ModelCatalog.Offers.Any(x => x.Repository.StartsWith("microsoft/")) && ModelCatalog.Offers.Any(x => x.Kind == "SDXL"), "Text/image catalog pins publisher revisions, checksums and license metadata");
+        check(ModelCatalog.Offers.Count >= 10 && ModelCatalog.Offers.All(x => x.Sha256.Length == 64 && x.Revision.Length == 40 && (x.Bytes < 10_000_000_000 || ModelCatalog.IsPinnedGptOss20B(x))) && ModelCatalog.Offers.Any(x => x.Repository.StartsWith("microsoft/")) && ModelCatalog.Offers.Any(x => x.Kind == "SDXL"), "Text/image catalog pins publisher revisions, checksums and license metadata");
+        var oss = ModelCatalog.GptOss20B;
+        check(ModelCatalog.Offers.Count(ModelCatalog.IsPinnedGptOss20B) == 1 &&
+            oss.Bytes == 12_109_566_624 && oss.Quantization == "MXFP4" &&
+            oss.License == "Apache-2.0" && oss.Download.AbsoluteUri ==
+            "https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/41e8a94d15d62070b36cf4553a0250717ecf46b8/gpt-oss-20b-MXFP4.gguf" &&
+            oss.Sha256 == "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901", "gpt-oss catalog uses the exact pinned 12.1 GB MXFP4 file and publisher LFS digest");
+        using (var cancelled = new CancellationTokenSource())
+        using (var dl = new ModelDownloader(new Handler((_, _) => throw new Exception("No model request should leave the fake handler."))))
+        {
+            cancelled.Cancel();
+            var noDownloadFolder = Path.Combine(root, "gpt-oss-no-download");
+            bool accepted = false;
+            try { await dl.DownloadAsync(oss, noDownloadFolder, null, cancelled.Token); }
+            catch (OperationCanceledException) { accepted = true; }
+            check(accepted && !Directory.Exists(noDownloadFolder), "Exact gpt-oss pin passes metadata validation but cancellation precedes any transfer or file creation");
+            foreach (var changedPin in new[] {
+                oss with { Repository = "ggml-org/different-model" },
+                oss with { Revision = new string('a', 40) },
+                oss with { Sha256 = new string('b', 64) },
+                oss with { Bytes = oss.Bytes + 1 },
+                oss with { FileName = "eagle3-gpt-oss-20b-Q8_0.gguf" },
+                oss with { RemotePath = "other/" + oss.FileName }
+            })
+            {
+                bool rejected = false;
+                try { await dl.DownloadAsync(changedPin, noDownloadFolder, null, cancelled.Token); }
+                catch (ArgumentException) { rejected = true; }
+                check(rejected, "ggml-org trust is restricted to the full model pin");
+            }
+        }
+        using (var source = new HuggingFaceModels(new Handler((_, _) => throw new Exception("The pinned model needs no mutable metadata request."))))
+        {
+            check((await source.DiscoverAsync(ModelCatalog.GptOss20BRepository, default)).SequenceEqual(new[] { oss }),
+                "Guided setup shows only the locked gpt-oss catalog model, not draft models or mutable metadata");
+            check(await FailsAsync(() => source.DiscoverAsync("ggml-org/other-model", default)),
+                "Other ggml-org repositories are not added to guided discovery");
+        }
         var safe = new byte[256]; BitConverter.GetBytes((ulong)2).CopyTo(safe, 0); Encoding.ASCII.GetBytes("{}").CopyTo(safe, 8);
         var safeOffer = offer with { Repository = "stabilityai/test", FileName = "weights.safetensors", Bytes = safe.Length, Sha256 = Convert.ToHexString(SHA256.HashData(safe)).ToLowerInvariant() };
         using (var dl = new ModelDownloader(new Handler((_, _) => Task.FromResult(Response(safe)))))

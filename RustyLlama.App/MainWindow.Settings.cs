@@ -29,6 +29,7 @@ public partial class MainWindow
         MinimizeSwitch.IsChecked = p.MinimizeToTray;
         CloseSwitch.IsChecked = p.CloseToTray;
         AutoModelSwitch.IsChecked = p.AutoStartModel;
+        ManagedJobsSwitch.IsChecked = p.ManagedJobs;
         ConfirmExitSwitch.IsChecked = p.ConfirmExit;
         NotificationsSwitch.IsChecked = p.TrayNotifications;
         TaskbarSwitch.IsChecked = p.ShowInTaskbar; ShowInTaskbar = p.ShowInTaskbar;
@@ -113,6 +114,7 @@ public partial class MainWindow
             p.MinimizeToTray = MinimizeSwitch.IsChecked == true;
             p.CloseToTray = CloseSwitch.IsChecked == true;
             p.AutoStartModel = AutoModelSwitch.IsChecked == true;
+            p.ManagedJobs = ManagedJobsSwitch.IsChecked == true;
             p.ConfirmExit = ConfirmExitSwitch.IsChecked == true;
             p.TrayNotifications = NotificationsSwitch.IsChecked == true;
             p.ShowInTaskbar = TaskbarSwitch.IsChecked == true;
@@ -139,7 +141,7 @@ public partial class MainWindow
             if (historyChanged) await SendChatViewAsync();
             settingsSnapshot = SettingsSnapshot();
             if (problems.Count > 0) Status.Problem(SettingsSaveStatus, "Settings saved, but: " + string.Join(" ", problems));
-            else SettingsSaveStatus.Text = "Settings saved.";
+            else SettingsSaveStatus.Text = p.ManagedJobs == app.Server.ManagedJobs ? "Settings saved." : "Settings saved. Restart RustyLlama to change job mode.";
             return true;
         }
         catch (ArgumentException ex) { Status.Problem(SettingsSaveStatus, ex.Message); return false; }
@@ -197,12 +199,21 @@ public partial class MainWindow
             var existing = app.Settings.Profiles.FirstOrDefault(p => string.Equals(p.Model, path, StringComparison.OrdinalIgnoreCase));
             if (existing is not null) { RefreshModels(existing.Id); DownloadStatus.Text = "Verified. The existing model profile was selected."; return; }
             var template = app.Settings.Profiles.FirstOrDefault(p => p.Runtime == "llama.cpp" && File.Exists(p.Executable));
-            var profile = new ModelProfile {
+            ModelProfile profile;
+            if (ModelCatalog.IsPinnedGptOss20B(offer))
+            {
+                var recommended = RuntimeCatalog.Get(RuntimeCatalog.RecommendedText(RuntimeCatalog.DetectGpus()));
+                var installed = RuntimeInstaller.Find(RuntimeInstaller.DefaultRoot, recommended);
+                profile = ModelCatalog.NewGptOss20BProfile(path, template, recommended, installed);
+            }
+            else profile = new ModelProfile {
                 Name = offer.Name, Model = path, Runtime = "llama.cpp", Executable = template?.Executable ?? app.Settings.TextRuntime,
                 Device = template?.Device ?? "", Acceleration = template?.Acceleration ?? "Auto", Context = 4096, Port = template?.Port ?? 8088
             };
             app.Settings.Profiles.Add(profile); RefreshModels(profile.Id);
-            DownloadStatus.Text = template is null ? "Verified and added. Select a native llama.cpp executable in Models before starting." : "Verified and added. Open Models to review it, then press Start when ready.";
+            DownloadStatus.Text = string.IsNullOrEmpty(profile.Executable)
+                ? "Verified and added. Select a current native llama.cpp runtime in Models before starting."
+                : "Verified and added. Open Models to review it, then press Start when ready.";
         }
         catch (OperationCanceledException) { DownloadStatus.Text = token.IsCancellationRequested ? "Download cancelled." : "The model host stopped responding; retry when ready."; }
         catch (Exception ex) { DownloadStatus.Text = "Download failed: " + ex.Message; }
@@ -234,15 +245,20 @@ public partial class MainWindow
     {
         if (app.Server.State != "Stopped") throw new InvalidOperationException("UI-only test must not load a model.");
         if (Icon is null) throw new InvalidOperationException("Application icon is missing.");
+        await TestPinnedGptOssCatalogAsync();
+        File.WriteAllText(Path.Combine(app.Store.Folder, "pinned-model-ui-result.txt"), "PASS: pinned gpt-oss selection, source and MXFP4 display, license reset and profile isolation. No actual download or model start.");
         foreach (var theme in ThemeCatalog.Presets)
         foreach (var mode in new[] { "Dark", "Light" })
         {
             app.Settings.AccentName = theme.Name; app.Settings.ThemeMode = mode;
             ThemeManager.Apply(app.Settings);
             await Task.Delay(1);
-            var actual = (Background as SolidColorBrush)?.Color;
-            var expected = (Color)ColorConverter.ConvertFromString(ThemeManager.Palette.Window);
-            if (actual != expected) throw new InvalidOperationException("Window theme not applied: " + theme.Name + "/" + mode);
+            var expectedShell = (Brush)Application.Current.Resources["ShellBackgroundBrush"];
+            var expectedCanvas = SystemParameters.HighContrast ? SystemColors.WindowColor : (Color)ColorConverter.ConvertFromString(ThemeManager.Palette.Window);
+            if (!ReferenceEquals(Background, expectedShell) ||
+                Application.Current.Resources["WindowBrush"] is not SolidColorBrush canvas || canvas.Color != expectedCanvas ||
+                (ThemeCatalog.Find(theme.Name)?.Background is not null && !SystemParameters.HighContrast && expectedShell is not DrawingBrush))
+                throw new InvalidOperationException("Window theme not applied: " + theme.Name + "/" + mode);
             if ((PageTitle.Foreground as SolidColorBrush)?.Color != ((SolidColorBrush)Application.Current.Resources["TextBrush"]).Color)
                 throw new InvalidOperationException("Heading text is not themed.");
             foreach (var look in Enum.GetValues<TrayLook>()) { using var trayIcon = TrayIconFactory.Create(look); if (trayIcon.Width <= 0) throw new InvalidOperationException("Tray icon failed: " + look); }

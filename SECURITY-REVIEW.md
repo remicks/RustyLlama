@@ -80,3 +80,22 @@ The inspector builds a local snapshot without model/provider calls, summarizatio
 Project references are read only up to the existing character allowance plus one character. Missing, empty, linked and unreadable files and shortened or allowance-excluded references are identified. The inspector renders inert text, bounds long displayed text and sends only the planned content when the user later chooses Send. Edit/regenerate keep their explicit replacement behavior.
 
 Validation: 246 local unit/simulated checks passed with registry installation checks excluded by the sandbox; all 18 announcement safeguards passed; isolated dark/light WPF/WebView tests passed, including project/memory/attachment preview and no added generation request. OS clipboard copy verification remained explicitly skipped because access is denied; synthetic paste/drop still ran. No real-model generation, offloading or provider token-count request was used. Local audit refresh was blocked (NU1900); release CI repeats normal restore/build and full checks before publishing.
+
+## v1.0.7 managed-job boundary
+
+- Mode change requires exit/restart, so the old backend key/process is retired before the managed session. Legacy-direct mode intentionally permits direct clients to bypass shared sequencing.
+- Managed discovery holds no backend API credentials or endpoint. The fixed local named pipe uses a protected current-SID DACL, kernel remote-client rejection, first-instance reservation and reusable instances. The client verifies actual pipe-server PID, expected executable/version and process creation identity before transmitting.
+- Bounded strict UTF-8 JSON framing permits only status or one typed supervised job. No arbitrary path, process, URL, raw route or general HTTP forwarding. Duplicate fields, unknown fields, repeated request IDs and stale app-session IDs are rejected.
+- Managed native text, managed text and image operations use a single FIFO ownership lease with cancellable wait, queue cap, no auto replay, and no admission during a Stop/Gaming pause. Uncertain dispatched text cancellation kills owned process before lease release; uncertain cleanup is fail-closed. Native image cancellation waits for owned runtime termination. An unverified exit blocks managed work until restart and inspection.
+- Managed text checks the exact selected saved active/idle profile, model runtime API metadata/slot, runtime executable hash and model size/mtime. This is not full DLL-chain attestation or repeated full model-weight hashing. The app does not claim protection from hostile software already running as the same Windows identity or control over arbitrary external local engines.
+- Managed replies are unverified drafts. No key, endpoint, prompt, path or exception stack appears in the broker's status/error receipts.
+
+## v1.0.8 managed image boundary
+
+- Typed local-only image requests accept fixed saved SDXL/Vulkan presets, an explicit seed and reviewed opaque profile identities; no paths, commands, URLs or raw key exposure.
+- One lease spans verified old text exit, owned image process cleanup, validated local PNG and guarded exact-profile restoration; monotonic desired epoch invalidates stale proposals and restoration, including profile ABA. Unverified exit poisons queue admission.
+- Repeated PNG verification checks local ordinary single-link final handle, CRC, bounded complete zlib/pixels, preset dimensions and hash; prompt/metadata excluded from receipts. Same-user hostile process and complete DLL-chain attestation are outside the boundary.
+
+- Managed process cleanup retains the Job Object handle until attached ActiveProcesses=0 is observed, verifies owned root exit, and poisons admission on attachment/cleanup uncertainty. This does not sandbox hostile executables spawning before attachment to their job.
+
+- Native llama.cpp session keys must be created with a protected current-user/SYSTEM ACL in a verified private directory before plaintext is written. Failure refuses startup; no raw native key fallback. Presentation observer faults cannot prevent owned runtime cleanup.

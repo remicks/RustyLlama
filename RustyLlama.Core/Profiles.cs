@@ -65,6 +65,7 @@ public sealed class Preferences
     public bool CloseToTray { get; set; } = true;
     public bool AutoStartModel { get; set; }
     public bool GamingMode { get; set; }
+    public bool ManagedJobs { get; set; }
     public string TextRuntime { get; set; } = "";
     public ImageProfile Image { get; set; } = new();
     public bool ConfirmExit { get; set; } = true;
@@ -159,6 +160,57 @@ public sealed class ProfileStore
         try { new DirectoryInfo(folder).SetAccessControl(security); }
         catch (Exception ex) when (ex is PlatformNotSupportedException or UnauthorizedAccessException or InvalidOperationException or IOException) { } // e.g. FAT/exFAT drives have no permissions
     }
+    private static bool PrivateAcl(FileSystemSecurity acl)
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        var user = identity.User ?? throw new InvalidOperationException("Current Windows identity is unavailable.");
+        var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        if (!acl.AreAccessRulesProtected) return false;
+        bool userAllowed = false;
+        foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+        {
+            if (rule.AccessControlType != AccessControlType.Allow) continue;
+            if (rule.IdentityReference != user && rule.IdentityReference != system) return false;
+            if (rule.IdentityReference == user && (rule.FileSystemRights & FileSystemRights.FullControl) == FileSystemRights.FullControl)
+                userAllowed = true;
+        }
+        return userAllowed;
+    }
+
+    /// <summary>Creates a new ACL-protected native session key before writing plaintext. If the directory
+    /// or file cannot be verified private, no model process is launched and no plaintext is written.</summary>
+    internal string CreatePrivateSessionKey(string key)
+    {
+        string? path = null; bool created = false;
+        try
+        {
+            var folder = ModelStorage.ValidateRoot(LocalFolder);
+            if (!Directory.Exists(folder) || !PrivateAcl(new DirectoryInfo(folder).GetAccessControl(AccessControlSections.Access)))
+                throw new IOException("The local session folder is not restricted to the current Windows user and SYSTEM.");
+            using var identity = WindowsIdentity.GetCurrent();
+            var user = identity.User ?? throw new InvalidOperationException("Current Windows identity is unavailable.");
+            var security = new FileSecurity();
+            security.SetAccessRuleProtection(true, false);
+            foreach (var sid in new[] { user, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) })
+                security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, AccessControlType.Allow));
+            path = Path.Combine(folder, "server-key-" + Guid.NewGuid().ToString("N") + ".txt");
+            using (var file = new FileInfo(path).Create(FileMode.CreateNew, FileSystemRights.FullControl, FileShare.None, 4096, FileOptions.None, security))
+            {
+                created = true;
+                if (!PrivateAcl(file.GetAccessControl())) throw new IOException("The session key file ACL is not private.");
+                var buffer = System.Text.Encoding.UTF8.GetBytes(key);
+                try { file.Write(buffer); file.Flush(true); }
+                finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(buffer); }
+            }
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException or System.Security.SecurityException or ArgumentException or InvalidOperationException)
+        {
+            if (created && path is not null) try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw new InvalidOperationException("The native model cannot start because its session key cannot be stored privately on this PC. No raw-key fallback is allowed.", ex);
+        }
+    }
+
     /// <summary>Every path setting, so portable mode can store them relative to the app folder.</summary>
     private static void MapPaths(Preferences p, Func<string, string> map)
     {

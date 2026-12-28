@@ -1,7 +1,9 @@
-# RustyLlama v1.0.5
+# RustyLlama v1.0.12
 
-- Runtime installation now refuses to overwrite an existing or newly appeared destination rather than recursively removing unrecognized files.
-- Model downloads only resume or clean up recognized matching partial-download state, reject linked paths, and require identity encoding for sequential transfers.
-- Installed runtime discovery now checks that the marker, directory identity, and executable agree and rejects linked paths.
-- Guided-model metadata reads now have a bounded per-read timeout to stop stalled responses.
-- Added acquisition safety regression tests. Existing model profiles and download sources are unchanged.
+- Adds the verified gpt-oss-20b MXFP4 catalog model, pinned publisher revision and checksum, current runtime preference, and conservative GPU fit defaults.
+- Adds opt-in managed local jobs, serialized native text/image ownership, bounded typed SDXL dispatch, and explicit Start/Stop/Restart on the exact selected owned Vulkan runtime.
+- Strengthens local named-pipe identity, reviewed operation proposals, cancellation, Gaming Mode priority, no automatic retries and safe port recovery after verified cleanup. A busy or unclassifiable port still fails closed.
+- Fixes title-bar exit and prevents display/telemetry observer failures from obstructing owned process shutdown.
+- Requires verified private ACLs before creating native session key files. No private integrations, profiles, model weights or credentials ship with the app.
+
+Managed operations are optional and disabled by default. Only cooperating same-user local clients are supported; this is not isolation from hostile same-user software. Actual GPU performance and model compatibility depend on the selected hardware and runtime.

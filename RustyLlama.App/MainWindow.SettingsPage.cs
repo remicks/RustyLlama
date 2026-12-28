@@ -13,7 +13,7 @@ public partial class MainWindow
         static string On(CheckBox box) => box.IsChecked == true ? "1" : "0";
         var parts = new List<string>
         {
-            On(StartupSwitch), On(StartInTraySwitch), On(MinimizeSwitch), On(TaskbarSwitch), On(CloseSwitch), On(AutoModelSwitch), On(ConfirmExitSwitch),
+            On(StartupSwitch), On(StartInTraySwitch), On(MinimizeSwitch), On(TaskbarSwitch), On(CloseSwitch), On(AutoModelSwitch), On(ManagedJobsSwitch), On(ConfirmExitSwitch),
             On(NotificationsSwitch), On(WindowSizeSwitch), On(SaveHistorySwitch), IdleUnloadPicker.SelectedIndex.ToString(),
             TextRuntimeBox.Text.Trim(), DownloadFolderBox.Text.Trim(),
             SidebarEdgePicker.SelectedItem?.ToString() ?? "", SidebarWidthPicker.SelectedItem?.ToString() ?? "", (SidebarMonitorPicker.SelectedItem as MonitorChoice)?.Key ?? "", On(SidebarReserveSwitch),

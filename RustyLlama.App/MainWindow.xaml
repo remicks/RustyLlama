@@ -262,6 +262,8 @@
       <CheckBox x:Name="WindowSizeSwitch" Content="Remember the main window size" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
       <TextBlock Text="Model behavior" Style="{StaticResource HeadingText}" Margin="0,14,0,8"/>
       <CheckBox x:Name="AutoModelSwitch" Content="Start the selected model when the app opens" Style="{StaticResource SettingSwitch}" Margin="0,0,0,10"/>
+      <CheckBox x:Name="ManagedJobsSwitch" Content="Managed local jobs (restart app to apply)" Style="{StaticResource SettingSwitch}" Margin="0,0,0,6"/>
+      <TextBlock x:Name="ManagedJobsStatus" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10"/>
       <TextBlock Text="Unload the local model when it's idle"/><ComboBox x:Name="IdleUnloadPicker"/>
       <TextBlock Text="Frees graphics memory after the chosen quiet time. Your next chat message starts the model again. Requests from other apps count as use while the runtime reports its activity." Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,24"/>
       <TextBlock Text="Setup and runtime" Style="{StaticResource HeadingText}" Margin="0,0,0,8"/>

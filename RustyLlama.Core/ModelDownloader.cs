@@ -31,7 +31,8 @@ public sealed partial class ModelDownloader : IDisposable
     {
         var publishers = new[] { "Qwen", "microsoft", "ibm-granite", "bartowski", "stabilityai", "leejet", "Comfy-Org", "unsloth" };
         var remote = offer.RemotePath.Length > 0 ? offer.RemotePath : offer.FileName;
-        if (!Regex.IsMatch(offer.Repository, @"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$") || !publishers.Contains(offer.Repository.Split('/')[0], StringComparer.Ordinal) || !Regex.IsMatch(offer.Revision, "^[a-f0-9]{40}$") ||
+        if (!Regex.IsMatch(offer.Repository, @"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$") ||
+            !(publishers.Contains(offer.Repository.Split('/')[0], StringComparer.Ordinal) || ModelCatalog.IsPinnedGptOss20B(offer)) || !Regex.IsMatch(offer.Revision, "^[a-f0-9]{40}$") ||
             !Regex.IsMatch(offer.Sha256, "^[a-f0-9]{64}$") || offer.Bytes < 4 ||
             !Regex.IsMatch(offer.FileName, @"^[A-Za-z0-9._-]+\.(gguf|safetensors)$") || !Regex.IsMatch(remote, @"^[A-Za-z0-9._/-]+$") ||
             remote.Split('/').Any(p => p is "" or "." or "..") || !remote.EndsWith(offer.FileName, StringComparison.Ordinal) || !TrustedAddress(offer.Download))

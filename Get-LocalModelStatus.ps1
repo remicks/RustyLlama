@@ -7,6 +7,10 @@ if (-not (Test-Path -LiteralPath $path)) {
 }
 if (-not (Test-Path -LiteralPath $path)) { [pscustomobject]@{ Ready=$false; Reason='Launch RustyLlama and start a model.' }; return }
 $status = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+if ($status.mode -eq 'managed') {
+    [pscustomobject]@{ Ready=($status.state -eq 'Ready'); Model=$status.model; Compute=$status.compute; Mode='Managed jobs'; Reason='Direct API discovery disabled. Use managed job client.' }
+    return
+}
 if ($status.state -ne 'Ready') { [pscustomobject]@{ Ready=$false; Reason=$status.detail }; return }
 $uri = [Uri]$status.endpoint
 if ($uri.Scheme -ne 'http' -or $uri.Host -ne '127.0.0.1') { throw 'Unexpected model endpoint.' }

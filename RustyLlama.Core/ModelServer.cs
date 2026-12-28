@@ -94,7 +94,7 @@ public sealed partial class ModelServer : IAsyncDisposable
         if (match.Success) Interlocked.Exchange(ref gpuLayers, int.Parse(match.Groups[1].Value));
         if (logFile.Length > 0) lock (logLock)
         {
-            try { if (!File.Exists(logFile) || new FileInfo(logFile).Length < 2_000_000) File.AppendAllText(logFile, line + Environment.NewLine); } catch (IOException) { }
+            try { if (!File.Exists(logFile) || new FileInfo(logFile).Length < 2_000_000) File.AppendAllText(logFile, line + Environment.NewLine); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
         }
     }
     private void SetState(string state, string detail)

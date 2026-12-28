@@ -181,8 +181,16 @@ internal static class FakeServer
         using (var owned = System.Diagnostics.Process.GetProcessById(status.RootElement.GetProperty("processId").GetInt32()))
         {
             check(Volatile.Read(ref healthyNotifications) > 0, "A throwing telemetry observer does not terminate polling or suppress later observers");
-            await server.StopAsync();
-            check(owned.HasExited && server.State == "Stopped" && server.Endpoint.Length == 0, "Throwing telemetry/state observers cannot prevent verified owned process stop");
+            // Read-only log forces AppendAllText to fail with UnauthorizedAccessException on Windows.
+            var logPath=Path.Combine(store.Folder,"latest-server.log");
+            var priorLogAttributes=File.GetAttributes(logPath);
+            File.SetAttributes(logPath,priorLogAttributes|FileAttributes.ReadOnly);
+            try
+            {
+                await server.StopAsync();
+                check(owned.HasExited && server.State == "Stopped" && server.Endpoint.Length == 0, "Throwing observers and inaccessible log cannot prevent verified owned process stop");
+            }
+            finally { File.SetAttributes(logPath,priorLogAttributes); }
         }
         server.TelemetryChanged -= observerFailure;
         server.TelemetryChanged -= healthyObserver;

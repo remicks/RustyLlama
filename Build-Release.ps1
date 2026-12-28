@@ -20,6 +20,14 @@ Copy-Item .\docs\ManagedJobs.md,.\docs\ManagedImageDispatch.md,.\docs\ManagedExp
 if (Get-ChildItem -LiteralPath $out -File -Recurse | Where-Object { $_.Name -in @('settings.json','connection.json','local-engines.json','cloud-keys.dat','latest-server.log','prompt.txt','profile-pin.json','capability-pin.json','setup-handoff.json') -or $_.Extension -in @('.gguf','.safetensors','.partial','.key','.pem') -or $_.Name -like '*.resume.json' -or $_.Name -like '*Supervisor-ManagedHook*' -or $_.Name -like '*curriculum*' -or $_.Name -like '*capability-pin*' -or $_.Name -like '*receipt*.json' }) {
     throw 'Refusing to package private settings, keys, prompts, logs or model weights.'
 }
+# Release documentation/scripts use an explicit product allowlist. Reject common accidentally embedded
+# machine-specific paths and plaintext key/token formats too; this is a defense in depth, not a secret scanner.
+$privateTextPattern = '(?i)([A-Z]:\\Users\\[^\\/\s]+|-----BEGIN [A-Z ]*PRIVATE KEY-----|discord(?:app)?\.com/api/webhooks/|sk-ant-[A-Za-z0-9_-]{12,}|github_pat_[A-Za-z0-9_]{12,}|ghp_[A-Za-z0-9]{12,})'
+foreach ($file in (Get-ChildItem -LiteralPath $out -Recurse -File | Where-Object Extension -in @('.md','.ps1'))) {
+    if ((Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8) -match $privateTextPattern) {
+        throw "Refusing to package potentially private text in $($file.Name)."
+    }
+}
 Compress-Archive -Path "$out\*" -DestinationPath "$out.zip" -Force
 Write-Output "Built $out.zip"
 

@@ -18,7 +18,7 @@ internal static class ManagedStartBrokerTests
         var wire=new JsonSerializerOptions(JsonSerializerDefaults.Web);
         await using var server=new ModelServer(store,false,true);
         string Discover(string prop){using var d=JsonDocument.Parse(File.ReadAllText(store.StatusPath));return d.RootElement.GetProperty(prop).GetString()!;}
-        async Task<NamedPipeClientStream> Connect(){var c=new NamedPipeClientStream(".",Discover("brokerPipe"),PipeDirection.InOut,PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);await c.ConnectAsync(5000);return c;}
+        async Task<NamedPipeClientStream> Connect(){var c=new NamedPipeClientStream(".",Discover("brokerPipe"),PipeDirection.InOut,PipeOptions.Asynchronous);await c.ConnectAsync(5000);ManagedJobPipe.RequireCurrentUserPipeOwner(c);return c;}
         async Task<ManagedJobResponse> Call(ManagedJobRequest r){using var token=new CancellationTokenSource(TimeSpan.FromSeconds(15));using var c=await Connect();await ManagedJobPipe.WriteFrameAsync(c,JsonSerializer.SerializeToUtf8Bytes(r,wire),token.Token);return JsonSerializer.Deserialize<ManagedJobResponse>(await ManagedJobPipe.ReadFrameAsync(c,token.Token),wire)!;}
         async Task<JsonElement> Status()=>(JsonElement)(await Call(new(1,"status"))).Runtime!;
         async Task<ManagedJobRequest> Proposal(){var s=(await Status()).GetProperty("startControl");if(!s.GetProperty("available").GetBoolean())throw new Exception("No synthetic start capability");return new(1,"start",TimeoutSeconds:30,HostInstance:Discover("brokerInstance"),RequestId:Guid.NewGuid().ToString("N"),Start:new(s.GetProperty("selectedProfileId").GetString(),s.GetProperty("textIdentity").GetString()));}

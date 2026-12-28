@@ -55,6 +55,17 @@ public sealed class ManagedJobPipe : IAsyncDisposable
     [DllImport("kernel32.dll")]
     private static extern IntPtr LocalFree(IntPtr pointer);
 
+    // Windows .NET CurrentUserOnly compares the token's default Owner SID, not its User SID
+    // (dotnet/runtime#123903). A connected client checks the actual pipe handle against User
+    // before sending any data. The server's explicit owner and SID-only DACL remain unchanged.
+    internal static void RequireCurrentUserPipeOwner(PipeStream pipe)
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        var user = identity.User ?? throw new UnauthorizedAccessException("Current user SID unavailable.");
+        var owner = pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier));
+        if (owner != user) throw new UnauthorizedAccessException("Pipe owner does not match the current user SID.");
+    }
+
     private NamedPipeServerStream CreatePipe(bool firstInstance = false)
     {
         using var user = WindowsIdentity.GetCurrent();

@@ -12,6 +12,16 @@ namespace RustyLlama {
 }
 "@
 }
+function Assert-RustyLlamaManagedPipeOwner([IO.Pipes.PipeStream]$Pipe) {
+    # CurrentUserOnly on Windows compares token default Owner, which may be Administrators
+    # on elevation (dotnet/runtime#123903). Verify the actual connected handle's owner is
+    # the current User SID before sending any data; no fallback or broader server DACL.
+    $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+    try {
+        $pipeOwner=[IO.Pipes.PipesAclExtensions]::GetAccessControl($Pipe).GetOwner([Security.Principal.SecurityIdentifier])
+        if($null -eq $identity.User -or $pipeOwner -ne $identity.User){throw 'PIPE_OWNER_SID'}
+    } finally {$identity.Dispose()}
+}
 function Invoke-RustyLlamaManagedJob {
     [CmdletBinding()]
     param(
@@ -42,8 +52,9 @@ function Invoke-RustyLlamaManagedJob {
         $started=$owner.StartTime.ToUniversalTime().Ticks
         $cancel=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds($TimeoutSeconds))
         $client=[IO.Pipes.NamedPipeClientStream]::new('.',[string]$status.brokerPipe,[IO.Pipes.PipeDirection]::InOut,
-            ([IO.Pipes.PipeOptions]::Asynchronous -bor [IO.Pipes.PipeOptions]::CurrentUserOnly))
+            [IO.Pipes.PipeOptions]::Asynchronous)
         [void]$client.ConnectAsync(5000,$cancel.Token).GetAwaiter().GetResult()
+        Assert-RustyLlamaManagedPipeOwner $client
         [uint32]$actual=0
         if(-not [RustyLlama.ManagedPipeNative]::GetNamedPipeServerProcessId($client.SafePipeHandle,[ref]$actual) -or $actual -ne $status.hostProcessId){throw 'PIPE_OWNER'}
         $owner.Refresh()

@@ -72,8 +72,8 @@ internal static class ManagedBrokerTests
         var wire = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         async Task<NamedPipeClientStream> Connect()
         {
-            var pipe = new NamedPipeClientStream(".",Discovery("brokerPipe"),PipeDirection.InOut,PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            await pipe.ConnectAsync(5000); return pipe;
+            var pipe = new NamedPipeClientStream(".",Discovery("brokerPipe"),PipeDirection.InOut,PipeOptions.Asynchronous);
+            await pipe.ConnectAsync(5000);ManagedJobPipe.RequireCurrentUserPipeOwner(pipe); return pipe;
         }
         async Task<ManagedJobResponse> Call(ManagedJobRequest req)
         {

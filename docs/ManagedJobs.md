@@ -17,7 +17,7 @@ process are retired and a fresh session key is created.
 - Managed discovery publishes no endpoint or API token, but the backend is still loopback-only and authenticated.
   Managed discovery requires private local Windows ACLs; an unverifiable ACL refuses the host or blocks subsequent work. This is coordination for cooperating authenticated local applications, not a sandbox against hostile software already running
   with the same Windows identity. Do not expose the pipe or backend to another machine. Windows rejects remote pipe clients;
-  the named pipe DACL allows only the current user SID. A runtime pin checks the executable file hash and model size/mtime, not a complete DLL-chain attestation. The client also checks its peer process ID against the trusted app path.
+  the named pipe DACL allows only the current user SID. The typed client checks the connected handle owner against the actual current User SID (not the token default Owner), then verifies the expected server PID and process identity before writing any request. A runtime pin checks the executable file hash and model size/mtime, not a complete DLL-chain attestation. The client also checks its peer process ID against the trusted app path.
 - Gaming Mode rejects work, rather than keeping hidden jobs queued until gaming ends. No automatic CPU fallback is introduced.
 - Idle unload retains an exact saved profile snapshot. A subsequent supervised job may wake only that exact currently selected
   Vulkan llama.cpp profile; it may not start an arbitrary stopped, edited or different model. Native chat's idle wake also

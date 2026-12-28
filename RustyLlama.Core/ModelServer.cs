@@ -61,7 +61,12 @@ public sealed partial class ModelServer : IAsyncDisposable
     public ModelServer(ProfileStore store, bool gamingMode = false, bool managedJobs = false)
     {
         this.store = store; this.gamingMode = gamingMode ? 1 : 0; ManagedJobs = managedJobs;
-        if (managedJobs) { ObserveDesiredConfiguration(store.Load(),true); pipe = new ManagedJobPipe(this, store); Jobs.Changed += () => NotifyObservers(ManagedJobsChanged); }
+        if (managedJobs)
+        {
+            ProfileStore.RequirePrivateFolder(store.LocalFolder);
+            ObserveDesiredConfiguration(store.Load(),true); pipe = new ManagedJobPipe(this, store);
+            Jobs.Changed += () => NotifyObservers(ManagedJobsChanged);
+        }
         WriteStatus();
     }
     public async Task SetGamingModeAsync(bool enabled)
@@ -105,7 +110,19 @@ public sealed partial class ModelServer : IAsyncDisposable
         catch (CryptographicException ex) { Log("Status file not updated: " + ex.Message); return; }
         for (int attempt = 1; ; attempt++)
         {
-            try { ProfileStore.WriteAtomic(store.StatusPath, text); return; }
+            try
+            {
+                if (ManagedJobs) store.WriteManagedStatus(text);
+                else ProfileStore.WriteAtomic(store.StatusPath, text);
+                return;
+            }
+            catch (PrivateSessionStorageException)
+            {
+                // Do not publish metadata into unverifiable storage or allow new managed work.
+                if (ManagedJobs) Jobs.BlockUntilRestart();
+                try { Log("Managed status not updated: private session storage unavailable."); } catch { }
+                return;
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 if (attempt >= 3) { Log("Status file not updated (" + ex.GetType().Name + "): " + ex.Message); return; }

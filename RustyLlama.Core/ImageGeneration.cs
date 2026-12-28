@@ -77,15 +77,24 @@ public sealed class ImageGenerator
             { throw new ImageTerminationUnverifiedException(); }
         }
     }
-    public async Task<GeneratedImage> GenerateAsync(ImageProfile profile, ImageRequest request, string folder, CancellationToken token, bool managed = false)
+    public async Task<GeneratedImage> GenerateAsync(ImageProfile profile, ImageRequest request, string folder, CancellationToken token, bool managed = false, bool privatePrompt = false)
     {
         profile.Validate(); request.Validate(); token.ThrowIfCancellationRequested();
         if (request.Seed == -1) request = request with { Seed = RandomNumberGenerator.GetInt32(int.MaxValue) };
-        if (managed) ManagedPngVerifier.CheckOrdinaryDirectory(folder);
+        bool protectedRun = managed || privatePrompt;
+        if (protectedRun)
+        {
+            ManagedPngVerifier.CheckOrdinaryDirectory(folder);
+            ProfileStore.RequirePrivateFolder(folder, requireProtected:false);
+        }
         var run = Path.Combine(folder, Guid.NewGuid().ToString("N"));
         if (Directory.Exists(run)) throw new IOException("Image run directory already exists.");
         Directory.CreateDirectory(run);
-        if (managed) ManagedPngVerifier.CheckOrdinaryDirectory(run);
+        if (protectedRun)
+        {
+            ManagedPngVerifier.CheckOrdinaryDirectory(run);
+            ProfileStore.RequirePrivateFolder(run, requireProtected:false);
+        }
         var prompt = Path.Combine(run, "prompt.txt"); var output = Path.Combine(run, "image.png");
         var clock = Stopwatch.StartNew(); bool success = false, started = false, attached = false, promptOwned = false;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(TimeSpan.FromMinutes(30));
@@ -94,16 +103,17 @@ public sealed class ImageGenerator
         Task? stdout=null, stderr=null;
         try
         {
-            if(managed)
+            if(protectedRun)
             {
-                await using(var promptFile=new FileStream(prompt,FileMode.CreateNew,FileAccess.Write,FileShare.None,4096,FileOptions.Asynchronous))
+                await using(var promptFile=ProfileStore.CreatePrivateFile(prompt,FileOptions.Asynchronous))
                 {
                     promptOwned=true;
-                    ManagedPngVerifier.CheckFinalHandle(promptFile.SafeFileHandle,prompt);
-                    await promptFile.WriteAsync(System.Text.Encoding.UTF8.GetBytes(request.Prompt),timeout.Token);
-                    await promptFile.FlushAsync(timeout.Token);
+                    var bytes=System.Text.Encoding.UTF8.GetBytes(request.Prompt);
+                    try { await promptFile.WriteAsync(bytes,timeout.Token); await promptFile.FlushAsync(timeout.Token); }
+                    finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes); }
                 }
                 ManagedPngVerifier.CheckOrdinaryDirectory(run);
+                ProfileStore.RequirePrivateFolder(run, requireProtected:false);
                 if(Directory.EnumerateFileSystemEntries(run).Any(p=>!string.Equals(p,prompt,StringComparison.OrdinalIgnoreCase)))
                     throw new IOException("Managed image run directory was not empty apart from its prompt.");
             }

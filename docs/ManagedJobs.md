@@ -15,7 +15,7 @@ process are retired and a fresh session key is created.
 - **Legacy direct:** compatible with existing authenticated localhost API clients.
   Discovery continues publishing its DPAPI-protected token. Other direct clients do **not** participate in the application job queue.
 - Managed discovery publishes no endpoint or API token, but the backend is still loopback-only and authenticated.
-  This is coordination for cooperating authenticated local applications, not a sandbox against hostile software already running
+  Managed discovery requires private local Windows ACLs; an unverifiable ACL refuses the host or blocks subsequent work. This is coordination for cooperating authenticated local applications, not a sandbox against hostile software already running
   with the same Windows identity. Do not expose the pipe or backend to another machine. Windows rejects remote pipe clients;
   the named pipe DACL allows only the current user SID. A runtime pin checks the executable file hash and model size/mtime, not a complete DLL-chain attestation. The client also checks its peer process ID against the trusted app path.
 - Gaming Mode rejects work, rather than keeping hidden jobs queued until gaming ends. No automatic CPU fallback is introduced.

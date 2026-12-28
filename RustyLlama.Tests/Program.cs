@@ -11,6 +11,17 @@ if(args is ["--port-client-fixture",var portFixture]) { await ManagedImageClient
 if(args is ["--managed-start-client-fixture",var startFixture]) { await ManagedImageClientFixture.RunAsync(startFixture,false);return; }
 if(args is ["--managed-image-client-fixture",var imageFixture]) { await ManagedImageClientFixture.RunAsync(imageFixture);return; }
 if (args is ["--managed-client-fixture", var fixtureFolder]) { await using var fixtureServer = new ModelServer(new ProfileStore(fixtureFolder),false,true); await Task.Delay(TimeSpan.FromSeconds(30)); return; }
+if (args is ["--session-storage-fixture"])
+{
+    var isolated = Path.Combine(Path.GetTempPath(), "RustyLlama-session-storage-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(isolated);
+    try
+    {
+        await SessionKeySecurityTests.RunAsync(isolated, (ok,name) => { if(!ok)throw new Exception("FAIL: "+name);Console.WriteLine("PASS: "+name); });
+    }
+    finally { Directory.Delete(isolated,true); }
+    return;
+}
 if (args.Contains("--hardware-info")) { Console.WriteLine(JsonSerializer.Serialize(HardwareInfo.Capture())); return; }
 if (args.Contains("--live-runtimes")) { await LiveRuntimeCheck.RunAsync(); return; }
 if (args.Contains("--prompt-file")) { await ImageTests.FakeImageAsync(args); return; }

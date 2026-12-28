@@ -34,9 +34,11 @@ internal static class ManagedPngVerifier
     internal static string EnsureOutputRoot(string localFolder)
     {
         CheckOrdinaryDirectory(localFolder);
+        ProfileStore.RequirePrivateFolder(localFolder);
         string root = Path.Combine(localFolder, "ManagedImages");
         Directory.CreateDirectory(root);
         CheckOrdinaryDirectory(root);
+        ProfileStore.RequirePrivateFolder(root, requireProtected:false);
         return root;
     }
     internal static string CheckOutputPath(string root, string path)
@@ -50,6 +52,8 @@ internal static class ManagedPngVerifier
             id.Length != 32 || !Guid.TryParseExact(id,"N",out _) || id != id.ToLowerInvariant())
             throw new IOException("Managed image path is outside its run.");
         CheckOrdinaryDirectory(root);
+        ProfileStore.RequirePrivateFolder(root, requireProtected:false);
+        ProfileStore.RequirePrivateFolder(run, requireProtected:false);
         CheckOrdinaryFile(full);
         return id;
     }
@@ -76,11 +80,11 @@ internal static class ManagedPngVerifier
     }
     [DllImport("kernel32.dll",SetLastError=true)]
     private static extern bool GetFileInformationByHandle(SafeFileHandle file,out HandleInformation information);
-    private static void CheckSingleLink(SafeFileHandle file)
+    internal static void CheckSingleLink(SafeFileHandle file)
     {
         if(!GetFileInformationByHandle(file,out var info)||info.NumberOfLinks!=1||
             (info.Attributes&(uint)FileAttributes.ReparsePoint)!=0)
-            throw new IOException("Managed image is not a single ordinary output file.");
+            throw new IOException("Managed file is not a single ordinary file.");
     }
 
     // Inflater normally reads ahead in chunks. Near the end, supply only one byte per read

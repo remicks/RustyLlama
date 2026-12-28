@@ -1,7 +1,7 @@
 # Managed image dispatch
 
 This is an optional local workflow in **Managed local jobs** mode. It does not change the native Images page's existing
-manual behavior. The managed operation uses the existing saved SDXL Base 1.0/stable-diffusion.cpp Vulkan profile and the selected
+manual behavior. Typed dispatch and native Images while managed mode is enabled require verified private local storage and exact protected temporary prompt handles; insecure storage refuses before generation. Legacy-direct native Images behavior is unchanged. The managed operation uses the existing saved SDXL Base 1.0/stable-diffusion.cpp Vulkan profile and the selected
 managed llama.cpp Vulkan text profile. It never accepts an executable path, model path, output path, command line, URL,
 cloud destination, automatic download or arbitrary runtime argument from a pipe client.
 

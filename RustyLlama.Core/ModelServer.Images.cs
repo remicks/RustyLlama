@@ -13,6 +13,15 @@ public sealed partial class ModelServer
         using var lease = ManagedJobs ? await Jobs.EnterAsync("Image", token) : null;
         token = lease?.Token ?? token;
         token.ThrowIfCancellationRequested();
+        if (ManagedJobs && quarantined) throw new InvalidOperationException("Managed runtime termination was not verified.");
+        if (GamingMode) throw new InvalidOperationException("Turn off Gaming mode before generating images.");
+        var outputFolder = Path.Combine(store.Folder, "Images");
+        if (ManagedJobs)
+        {
+            ProfileStore.RequirePrivateFolder(store.Folder, requireProtected:false);
+            Directory.CreateDirectory(outputFolder);
+            ProfileStore.RequirePrivateFolder(outputFolder, requireProtected:false);
+        }
         if(ManagedJobs) InvalidateDesiredState();
         if (ManagedJobs && quarantined) throw new InvalidOperationException("Managed runtime termination was not verified.");
         idleProfile = null;
@@ -29,7 +38,7 @@ public sealed partial class ModelServer
             if (GamingMode) throw new OperationCanceledException("Gaming mode enabled.");
             Compute = profile.Backend + " image engine";
             SetState("Imaging", "Text model unloaded. Generating an image; model starts are paused.");
-            try { return await new ImageGenerator().GenerateAsync(profile, request, Path.Combine(store.Folder, "Images"), cancellation.Token); }
+            try { return await new ImageGenerator().GenerateAsync(profile, request, outputFolder, cancellation.Token, privatePrompt:ManagedJobs); }
             catch (ImageTerminationUnverifiedException) { if (ManagedJobs) QuarantineManagedRuntime(); throw; }
         }
         finally

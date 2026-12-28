@@ -6,6 +6,25 @@ namespace RustyLlama;
 public partial class MainWindow
 {
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr SendMessage(nint hwnd, int message, IntPtr wParam, IntPtr lParam);
+    private async Task TestPinnedGptOssCatalogAsync()
+    {
+        await OpenAddModelsAsync(cloud: false);
+        if (PageTitle.Text != "Add models" || CloudTabShown || LocalModelsPanel.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("Add models did not open on the local downloads tab.");
+        CatalogFilter.SelectedIndex = 0;
+        var pinned = CatalogPicker.Items.OfType<ModelOffer>().Single(ModelCatalog.IsPinnedGptOss20B);
+        int profileCount = app.Settings.Profiles.Count;
+        CatalogPicker.SelectedItem = pinned;
+        if (!CatalogSummary.Text.Contains("MXFP4") || PublisherUrl.Text != pinned.Source.AbsoluteUri ||
+            CatalogLicense.IsChecked == true || app.Settings.Profiles.Count != profileCount)
+            throw new InvalidOperationException("Pinned model catalog visibility, license gate or draft isolation failed.");
+        SaveUiSnapshot("add-models-gpt-oss.png");
+        CatalogLicense.IsChecked = true;
+        CatalogPicker.SelectedItem = CatalogPicker.Items.OfType<ModelOffer>().First(o => !ModelCatalog.IsPinnedGptOss20B(o));
+        CatalogPicker.SelectedItem = pinned;
+        if (CatalogLicense.IsChecked == true || app.Settings.Profiles.Count != profileCount)
+            throw new InvalidOperationException("Changing model selection retained license approval or changed a profile.");
+    }
     private async Task RunChatUiTestsAsync()
     {
         if (!app.IsUiTest) throw new InvalidOperationException("Isolated UI tests only.");
@@ -124,7 +143,7 @@ public partial class MainWindow
                 conversation = keptConversation; history.AddRange(keptHistory);
             }
             await RestoreChatAsync();
-            if (!await Js("document.querySelectorAll('.message').length===2 && document.querySelectorAll('.message .actions .action').length===7 && document.querySelector('.message.user time').textContent.length>0"))
+            if (!await Js("document.querySelectorAll('.message').length===2 && [...document.querySelectorAll('.message.user .actions .action')].map(x=>x.textContent).join('|')==='Copy|Fork|Edit|Remember' && [...document.querySelectorAll('.message.assistant .actions .action')].map(x=>x.textContent).join('|')==='Copy|Fork|Regenerate|Remember|Use as image prompt' && document.querySelector('.message.user time').textContent.length>0"))
                 throw new InvalidOperationException("Messages are missing copy buttons or times.");
             foreach (var (key, _) in ChatStyles)
             {
@@ -235,7 +254,11 @@ public partial class MainWindow
             ShowHistory(true);
             await Wait(() => Task.FromResult(HistoryList.Items.Count == 1), "saved chats list shows the chat");
             await OpenConversationAsync(savedId);
-            if (history.Count != savedCount || Meta(history.First(m => m.Content == "summarise the file")).Attachments.SingleOrDefault()?.Text != "remember the milk") throw new InvalidOperationException("Reopening the saved chat lost messages or files.");
+            // Saved attachments intentionally stay metadata-only until an approved request loads them.
+            // Read the explicitly synthetic fixture through the bounded candidate loader, not the live attachment list.
+            var reopenedFile = Meta(history.First(m => m.Content == "summarise the file")).AttachmentCandidates().SingleOrDefault();
+            if (history.Count != savedCount || reopenedFile is not { Name: "notes.md", Size: 17 } ||
+                reopenedFile.Load().Text != "remember the milk") throw new InvalidOperationException("Reopening the saved chat lost messages or files.");
             SaveUiSnapshot("chat-v020.png");
             ShowHistory(false);
             // Projects: a chat in a project gets its instructions and files; the chat remembers its project.

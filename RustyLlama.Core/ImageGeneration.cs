@@ -34,7 +34,9 @@ public sealed record ImageRequest(string Prompt, int Width = 512, int Height = 5
         if (Steps is < 1 or > 60 || Seed < -1) throw new ArgumentException("Choose 1–60 steps and a seed of -1 or a non-negative integer.");
     }
 }
-public sealed record GeneratedImage(string Path, int Seed, double Seconds, string Family);
+public sealed record GeneratedImage(string Path, int Seed, double Seconds, string Family, ManagedPngMetadata? Verification = null);
+
+public sealed class ImageTerminationUnverifiedException() : IOException("Image runtime exit could not be verified.");
 
 public sealed class ImageGenerator
 {
@@ -61,39 +63,143 @@ public sealed class ImageGenerator
         uint w = BinaryPrimitives.ReadUInt32BigEndian(header[16..20]), h = BinaryPrimitives.ReadUInt32BigEndian(header[20..24]);
         if (w == 0 || h == 0 || w > 4096 || h > 4096 || (ulong)w * h > 4_194_304) throw new IOException("The image dimensions exceed the preview limit.");
     }
-    public async Task<GeneratedImage> GenerateAsync(ImageProfile profile, ImageRequest request, string folder, CancellationToken token)
+    private static async Task EnsureTerminatedAsync(Process process, ProcessJob job)
+    {
+        try
+        {
+            if (!process.HasExited) { process.Kill(true); await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
+        }
+        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            job.Dispose(); // best effort kill of all attached children
+            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch (Exception verify) when (verify is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            { throw new ImageTerminationUnverifiedException(); }
+        }
+    }
+    public async Task<GeneratedImage> GenerateAsync(ImageProfile profile, ImageRequest request, string folder, CancellationToken token, bool managed = false, bool privatePrompt = false)
     {
         profile.Validate(); request.Validate(); token.ThrowIfCancellationRequested();
         if (request.Seed == -1) request = request with { Seed = RandomNumberGenerator.GetInt32(int.MaxValue) };
-        var run = System.IO.Path.Combine(folder, Guid.NewGuid().ToString("N")); Directory.CreateDirectory(run);
-        var prompt = System.IO.Path.Combine(run, "prompt.txt"); var output = System.IO.Path.Combine(run, "image.png");
-        var clock = Stopwatch.StartNew(); bool success = false;
+        bool protectedRun = managed || privatePrompt;
+        if (protectedRun)
+        {
+            ManagedPngVerifier.CheckOrdinaryDirectory(folder);
+            ProfileStore.RequirePrivateFolder(folder, requireProtected:false);
+        }
+        var run = Path.Combine(folder, Guid.NewGuid().ToString("N"));
+        if (Directory.Exists(run)) throw new IOException("Image run directory already exists.");
+        Directory.CreateDirectory(run);
+        if (protectedRun)
+        {
+            ManagedPngVerifier.CheckOrdinaryDirectory(run);
+            ProfileStore.RequirePrivateFolder(run, requireProtected:false);
+        }
+        var prompt = Path.Combine(run, "prompt.txt"); var output = Path.Combine(run, "image.png");
+        var clock = Stopwatch.StartNew(); bool success = false, started = false, attached = false, promptOwned = false;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(TimeSpan.FromMinutes(30));
         using var process = new Process { StartInfo = BuildStartInfo(profile, request, prompt, output) };
         using var job = new ProcessJob();
+        Task? stdout=null, stderr=null;
         try
         {
-            await File.WriteAllTextAsync(prompt, request.Prompt, timeout.Token);
-            if (!process.Start()) throw new IOException("Unable to start the image runtime.");
-            try { job.Add(process); } catch { process.Kill(true); throw; }
-            process.StandardInput.Close();
-            // Drain without persisting or parsing runtime output, which can include private prompts.
-            var stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
-            var stderr = process.StandardError.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
-            try { await process.WaitForExitAsync(timeout.Token); await Task.WhenAll(stdout, stderr); }
-            finally
+            if(protectedRun)
             {
-                if (!process.HasExited) { process.Kill(true); await process.WaitForExitAsync(); }
-                try { await Task.WhenAll(stdout, stderr); } catch (OperationCanceledException) { }
+                await using(var promptFile=ProfileStore.CreatePrivateFile(prompt,FileOptions.Asynchronous))
+                {
+                    promptOwned=true;
+                    var bytes=System.Text.Encoding.UTF8.GetBytes(request.Prompt);
+                    try { await promptFile.WriteAsync(bytes,timeout.Token); await promptFile.FlushAsync(timeout.Token); }
+                    finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes); }
+                }
+                ManagedPngVerifier.CheckOrdinaryDirectory(run);
+                ProfileStore.RequirePrivateFolder(run, requireProtected:false);
+                if(Directory.EnumerateFileSystemEntries(run).Any(p=>!string.Equals(p,prompt,StringComparison.OrdinalIgnoreCase)))
+                    throw new IOException("Managed image run directory was not empty apart from its prompt.");
             }
+            else {promptOwned=true;await File.WriteAllTextAsync(prompt,request.Prompt,timeout.Token);}
+            timeout.Token.ThrowIfCancellationRequested();
+            if (!process.Start()) throw new IOException("Unable to start the image runtime.");
+            started = true;
+            // Any failure after Start, including job attachment or stream setup, is drained by finally.
+            job.Add(process);attached=true;
+            process.StandardInput.Close();
+            stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
+            stderr = process.StandardError.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
+            await process.WaitForExitAsync(timeout.Token);
+            // In managed mode descendants may still hold inherited handles after the root exits.
+            // Verify the attached job is empty before waiting for stream EOF or validating output.
+            if(managed && (!attached || !await job.TerminateAndWaitEmptyAsync(TimeSpan.FromSeconds(10))))
+                throw new ImageTerminationUnverifiedException();
+            await Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(10), timeout.Token);
             timeout.Token.ThrowIfCancellationRequested();
             if (process.ExitCode != 0) throw new IOException($"Image runtime exited with code {process.ExitCode}. Check the selected runtime version, model components and available memory.");
-            ValidatePng(output); success = true;
-            return new(output, request.Seed, clock.Elapsed.TotalSeconds, profile.Family);
+            ManagedPngMetadata? verification = null;
+            if(managed)
+            {
+                ManagedPngVerifier.CheckOrdinaryDirectory(run);
+                if(Directory.EnumerateFileSystemEntries(run).Any(p=>!string.Equals(p,prompt,StringComparison.OrdinalIgnoreCase)&&!string.Equals(p,output,StringComparison.OrdinalIgnoreCase)))
+                    throw new IOException("Managed image runtime produced unexpected files.");
+                verification=ManagedPngVerifier.Verify(folder, output, request.Width, request.Height);
+            }
+            else ValidatePng(output);
+            timeout.Token.ThrowIfCancellationRequested();
+            success = true;
+            return new(output, request.Seed, clock.Elapsed.TotalSeconds, profile.Family, verification);
         }
         finally
         {
-            try { if (File.Exists(prompt)) File.Delete(prompt); if (!success && File.Exists(output)) File.Delete(output); } catch (IOException) { }
+            Exception? cleanupFailure = null;
+            if (started)
+            {
+                if(managed)
+                {
+                    // Attachment failure after Start leaves tree ownership uncertain even if root exits.
+                    if(!attached || !await job.TerminateAndWaitEmptyAsync(TimeSpan.FromSeconds(10)))
+                        cleanupFailure=new ImageTerminationUnverifiedException();
+                    try
+                    {
+                        if(!process.HasExited)
+                        {
+                            if(!attached || cleanupFailure is not null)process.Kill(true);
+                            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                        }
+                    }
+                    catch(Exception)
+                    { cleanupFailure=new ImageTerminationUnverifiedException(); }
+                }
+                else
+                {
+                    try { await EnsureTerminatedAsync(process, job); }
+                    catch (ImageTerminationUnverifiedException ex) { cleanupFailure=ex; }
+                }
+                // Keep the job handle until the managed query proved zero, or fail-closed termination was requested.
+                try{job.Dispose();}catch{if(managed)cleanupFailure=new ImageTerminationUnverifiedException();else throw;}
+                var drains = new[]{stdout,stderr}.Where(t=>t is not null).Cast<Task>().ToArray();
+                try { await Task.WhenAll(drains).WaitAsync(TimeSpan.FromSeconds(10)); }
+                catch (OperationCanceledException) { }
+                catch (TimeoutException) { cleanupFailure=new ImageTerminationUnverifiedException(); }
+                catch (IOException) { /* root/job termination was checked; failed output is not published */ }
+                catch(Exception){if(managed)cleanupFailure=new ImageTerminationUnverifiedException();else throw;}
+            }
+            try
+            {
+                if (promptOwned && File.Exists(prompt))
+                {
+                    if (managed) ManagedPngVerifier.CheckOrdinaryFile(prompt);
+                    File.Delete(prompt);
+                }
+                if ((!managed || started) && (!success || cleanupFailure is not null) && File.Exists(output))
+                {
+                    if (managed) ManagedPngVerifier.CheckOutputPath(folder, output);
+                    File.Delete(output);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if(managed && cleanupFailure is null) cleanupFailure=new IOException("Managed image temporary file cleanup failed.");
+            }
+            if (cleanupFailure is not null) throw cleanupFailure;
         }
     }
 }

@@ -9,12 +9,93 @@ internal static class ImageTests
     {
         string Value(string key) => args[Array.IndexOf(args, key) + 1];
         var prompt = await File.ReadAllTextAsync(Value("--prompt-file"));
+        if(string.Equals(Path.GetFileName(Environment.ProcessPath),"sd-cli.exe",StringComparison.OrdinalIgnoreCase))
+            File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"fixture-image-pid.txt"),Environment.ProcessId.ToString());
         Console.Error.WriteLine("PRIVATE_IMAGE_PROMPT_MUST_NOT_BE_LOGGED " + prompt);
         if (prompt == "slow-image") await Task.Delay(30000);
+        if(prompt == "short-image") await Task.Delay(1800);
+        if(prompt=="child-image")
+        {
+            // Parent is in the app's job by this point. This child has independent stdio, so closing
+            // the root's redirected output cannot itself prove that the GPU owner tree is drained.
+            await Task.Delay(500);
+            string marker=Path.Combine(AppContext.BaseDirectory,"fixture-descendant-pid.txt");
+            var start=new System.Diagnostics.ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"RustyLlama.Tests.exe"))
+            {UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,RedirectStandardInput=true};
+            start.ArgumentList.Add("--sleep-fixture");start.ArgumentList.Add(marker);
+            using var child=System.Diagnostics.Process.Start(start)??throw new IOException("Synthetic child failed to start.");
+            var until=DateTime.UtcNow.AddSeconds(3);
+            while(!File.Exists(marker)&&DateTime.UtcNow<until)await Task.Delay(25);
+            if(!File.Exists(marker))throw new IOException("Synthetic child did not report identity.");
+        }
         if (prompt == "bad-image") { await File.WriteAllTextAsync(Value("--output"), "invalid PNG"); return; }
-        var bitmap = BitmapSource.Create(512, 512, 96, 96, PixelFormats.Bgra32, null, new byte[512 * 512 * 4], 512 * 4);
+        int w=int.Parse(Value("--width")),h=int.Parse(Value("--height"));
+        if(prompt=="wrong-size-image")w-=64;
+        var bitmap = BitmapSource.Create(w,h,96,96,PixelFormats.Bgra32,null,new byte[w*h*4],w*4);
         var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(bitmap));
-        using var file = File.Create(Value("--output")); png.Save(file);
+        string output=Value("--output");
+        using(var file=File.Create(output))png.Save(file);
+        if(prompt=="trailing-image")await File.AppendAllTextAsync(output,"junk");
+        if(prompt=="unexpected-file-image")File.WriteAllText(Path.Combine(Path.GetDirectoryName(output)!,"unexpected.txt"),"synthetic unexpected artifact");
+        if(prompt=="truncated-image"){using var f=File.Open(output,FileMode.Open,FileAccess.Write);f.SetLength(f.Length-3);}
+        if(prompt=="crc-image"){var bytes=File.ReadAllBytes(output);bytes[^1]^=1;File.WriteAllBytes(output,bytes);}
+        if(prompt=="invalid-deflate-image")
+        {
+            var bytes=File.ReadAllBytes(output);int at=8;
+            while(at+12<bytes.Length)
+            {
+                int n=System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(at,4));
+                if(System.Text.Encoding.ASCII.GetString(bytes,at+4,4)=="IDAT")
+                {
+                    Array.Fill(bytes,(byte)0xff,at+8,n);
+                    uint crc=0xffffffffU;
+                    foreach(byte b in bytes.AsSpan(at+4,n+4).ToArray()){crc^=b;for(int k=0;k<8;k++)crc=(crc&1)!=0?0xedb88320U^(crc>>1):crc>>1;}
+                    System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(at+8+n,4),crc^0xffffffffU);break;
+                }
+                at+=n+12;
+            }
+            File.WriteAllBytes(output,bytes);
+        }
+        if(prompt=="trailing-deflate-image" || prompt=="invalid-filter-image" || prompt=="text-metadata-image")
+        {
+            var bytes=File.ReadAllBytes(output);
+            if(prompt=="invalid-filter-image")
+            {
+                var raw=new byte[(w*4+1)*h];raw[0]=5;
+                using var compressed=new MemoryStream();
+                using(var z=new System.IO.Compression.ZLibStream(compressed,System.IO.Compression.CompressionLevel.Fastest,true))z.Write(raw);
+                File.WriteAllBytes(output,[..bytes.AsSpan(0,33).ToArray(),..Chunk("IDAT",compressed.ToArray()),..Chunk("IEND",[])]);
+            }
+            else if(prompt=="text-metadata-image")
+                File.WriteAllBytes(output,[..bytes.AsSpan(0,33).ToArray(),..Chunk("tEXt",System.Text.Encoding.ASCII.GetBytes("note\0synthetic")) ,..bytes.AsSpan(33).ToArray()]);
+            else
+            {
+                int at=8,last=-1,length=0;
+                while(at+12<=bytes.Length)
+                {
+                    int n=System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(at,4));
+                    if(System.Text.Encoding.ASCII.GetString(bytes,at+4,4)=="IDAT"){last=at;length=n;}
+                    at+=n+12;
+                }
+                if(last<0||length<4)throw new IOException("PNG fixture lacks checksum bytes.");
+                byte[] data=[..bytes.AsSpan(last+8,length).ToArray(),..bytes.AsSpan(last+8+length-4,4).ToArray()];
+                File.WriteAllBytes(output,[..bytes.AsSpan(0,last).ToArray(),..Chunk("IDAT",data),..bytes.AsSpan(last+length+12).ToArray()]);
+            }
+        }
+    }
+    private static uint ChunkCrc(ReadOnlySpan<byte> data)
+    {
+        uint crc=0xffffffffU;
+        foreach(byte b in data){crc^=b;for(int k=0;k<8;k++)crc=(crc&1)!=0?0xedb88320U^(crc>>1):crc>>1;}
+        return crc^0xffffffffU;
+    }
+    private static byte[] Chunk(string type,byte[] data)
+    {
+        byte[] result=new byte[data.Length+12];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(result.AsSpan(0,4),data.Length);
+        System.Text.Encoding.ASCII.GetBytes(type).CopyTo(result,4);data.CopyTo(result,8);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(result.AsSpan(data.Length+8,4),ChunkCrc(result.AsSpan(4,data.Length+4)));
+        return result;
     }
     public static async Task RunAsync(string root, Action<bool, string> check)
     {

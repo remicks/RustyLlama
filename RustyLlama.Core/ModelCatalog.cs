@@ -10,6 +10,42 @@ public sealed record ModelOffer(string Name, string Repository, string Revision,
 }
 public static class ModelCatalog
 {
+    // Only this runtime-maintainer conversion is added to the existing publisher trust policy.
+    // The commit and LFS digest were read from the repository's public metadata, not a moving branch.
+    public const string GptOss20BRepository = "ggml-org/gpt-oss-20b-GGUF";
+    public static ModelOffer GptOss20B { get; } = new(
+        "gpt-oss-20b - reasoning and coding", GptOss20BRepository,
+        "41e8a94d15d62070b36cf4553a0250717ecf46b8", "gpt-oss-20b-MXFP4.gguf", 12_109_566_624,
+        "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901",
+        "OpenAI open-weight 20B reasoning model, converted to GGUF by the llama.cpp maintainers.",
+        "Use a current llama.cpp runtime. Start at 4K context with automatic GPU fit, then measure 8K. Tight on a 16 GiB GPU; close games first. Actual offload and response quality must be tested.",
+        "Apache-2.0", "MXFP4");
+
+    public static bool IsPinnedGptOss20B(ModelOffer offer) =>
+        offer.Repository == GptOss20B.Repository && offer.Revision == GptOss20B.Revision &&
+        offer.FileName == GptOss20B.FileName && offer.Bytes == GptOss20B.Bytes &&
+        offer.Sha256 == GptOss20B.Sha256 && offer.Kind == "Text" &&
+        (offer.RemotePath == "" || offer.RemotePath == GptOss20B.FileName);
+
+    // This creates only a draft profile. It cannot download, launch or overwrite a runtime.
+    // Do not silently inherit a different custom or CPU executable from an existing profile.
+    public static ModelProfile NewGptOss20BProfile(string path, ModelProfile? template, RuntimeOffer recommended, InstalledRuntime? installed)
+    {
+        if (recommended.Id is not ("llama-vulkan" or "llama-cpu") || recommended != RuntimeCatalog.Get(recommended.Id))
+            throw new ArgumentException("Choose the current pinned text runtime.");
+        var runtimeMatches = installed is not null && installed.Id == recommended.Id && installed.Version == recommended.Version &&
+            Path.GetFileName(installed.Executable).Equals(recommended.Executable, StringComparison.OrdinalIgnoreCase);
+        bool gpu = recommended.Id == "llama-vulkan";
+        return new ModelProfile
+        {
+            Name = GptOss20B.Name, Model = path, Runtime = "llama.cpp",
+            Executable = runtimeMatches ? installed!.Executable : "",
+            Acceleration = gpu ? "Vulkan" : "CPU",
+            Device = gpu && template?.Acceleration == "Vulkan" && template.Device?.StartsWith("Vulkan", StringComparison.Ordinal) == true ? template.Device : "",
+            Port = template?.Port ?? 8088, Context = 4096, GpuLayers = gpu ? "auto" : "all"
+        };
+    }
+
     public static IReadOnlyList<ModelOffer> Offers { get; } = Array.AsReadOnly(new[] {
         new ModelOffer("FLUX.2 Klein 4B · image weights (1/3)", "leejet/FLUX.2-klein-4B-GGUF", "3b1f5a9dc3abb32238b053aeb3d823c30afdacbd", "flux-2-klein-4b-Q4_0.gguf", 2460378560,
             "d1023499ef3f2f82ff7c50e6778495195c1b6cc34835741778868428111f9ff4", "Runtime maintainer's quantization of Black Forest Labs image weights.", "Download all three Klein components. Requires a current stable-diffusion.cpp Vulkan runtime; not hardware-tested here.", "Apache-2.0", "Q4_0", "FLUX2"),
@@ -27,6 +63,7 @@ public static class ModelCatalog
             "7c1a10d202d8788dbe5628dc962254d10654c853cae6aaeca0618f05490d4a46", "Mistral model, community GGUF conversion for writing/chat and coding help.", "Start with 4K context; one GPU workload at a time."),
         new ModelOffer("SDXL Base 1.0 · image generation", "stabilityai/stable-diffusion-xl-base-1.0", "462165984030d82259a11f4367a4eed129e94a7b", "sd_xl_base_1.0.safetensors", 6938078334,
             "31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b", "Official single-checkpoint image model. Requires stable-diffusion.cpp.", "Start at 512x512, then try 1024x1024 if memory permits. Read the model's usage restrictions.", "CreativeML Open RAIL++-M", "FP16 checkpoint", "SDXL"),
+        GptOss20B,
         new ModelOffer("Qwen2.5-Coder 7B · faster coding", "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF", "13fb94bfda8c8cf22497dc57b78f391a9acb426a", "qwen2.5-coder-7b-instruct-q4_k_m.gguf", 4683073536,
             "509287f78cb4d4cf6b3843734733b914b2c158e43e22a7f4bf5e963800894d3c", "Smaller coding assistant with more memory headroom.",
             "Expected to fit a 16 GB RX 9070 XT at 8K context. CPU use is possible but slower. Publisher-compatible format; not yet locally benchmarked."),

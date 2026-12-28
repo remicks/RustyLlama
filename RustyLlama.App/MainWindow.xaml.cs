@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private int chatSession;
     private string draftText = "", partialResponse = "";
     internal bool AllowClose;
+    private bool closeExitPending;
     private ModelProfile? Selected => ModelPicker.SelectedItem as ModelProfile;
     public MainWindow(App app)
     {
@@ -50,6 +51,7 @@ public partial class MainWindow : Window
         InitializeAppearancePreview();
         initializing = false;
         app.Server.Changed += ServerChanged;
+        app.Server.ManagedJobsChanged += () => Dispatcher.BeginInvoke((Action)UpdateManagedJobControls);
         app.Server.TelemetryChanged += TokensChanged;
         app.Server.Performance.Changed += PerformanceChanged;
         SourceInitialized += (_, _) => { ThemeManager.TitleBar(this); InitializeSidebar(); };
@@ -78,7 +80,17 @@ public partial class MainWindow : Window
         {
             e.Cancel = true; SaveWindowSize();
             if (app.Settings.CloseToTray) HideToTray();
-            else _ = app.ExitAsync();
+            else if (!closeExitPending)
+            {
+                // The stopped-model exit can complete synchronously. Do not call Window.Close()
+                // again inside WPF's current Closing event; first let it finish cancelling.
+                closeExitPending = true;
+                _ = Dispatcher.BeginInvoke(async () =>
+                {
+                    try { await app.ExitAsync(); }
+                    finally { closeExitPending = false; }
+                });
+            }
         }
         else { CloseChatWindow(); DisposeSidebar(); SystemEvents.UserPreferenceChanged -= WindowsPreferenceChanged; app.Server.Changed -= ServerChanged; app.Server.TelemetryChanged -= TokensChanged; app.Server.Performance.Changed -= PerformanceChanged; }
     }
@@ -90,18 +102,28 @@ public partial class MainWindow : Window
         ChatPlaceholder.Visibility = Visibility.Visible; ApplyChatLayout();
     }
     private void ServerChanged() => Dispatcher.BeginInvoke(() => { UpdateState(); if (!CloudSelected) RefreshChatModels(); if (ChatOnScreen && ChatAvailable) _ = EnsureChatAsync(); });
+    private void UpdateManagedJobControls()
+    {
+        var jobs = app.Server.Jobs.Snapshot;
+        if (app.Server.ManagedJobs && app.Server.ManagedIdleProfileId != idleUnloadedId) idleUnloadedId = app.Server.ManagedIdleProfileId;
+        ManagedJobsStatus.Text = app.Server.ManagedRestartRequired ? "Managed jobs blocked. Restart after checking the runtime." : app.Server.ManagedJobs
+            ? $"Managed: {(jobs.Paused ? "paused" : jobs.Active == "Byte" ? "text job" : jobs.Active ?? "idle")}, {jobs.Queued} queued. Direct API discovery disabled."
+            : "Legacy direct: other apps may bypass the job queue.";
+        GenerateImageButton.IsEnabled = !app.Server.ManagedRestartRequired && !jobs.Paused && !app.Server.GamingMode && !app.Server.IsBusy;
+        StartButton.IsEnabled = !app.Server.ManagedRestartRequired && !jobs.Paused && jobs.Active is null && !app.Server.GamingMode && !app.Server.IsBusy && Selected is not null && !app.Server.IsReady;
+        RestartButton.IsEnabled = !app.Server.ManagedRestartRequired && !jobs.Paused && jobs.Active is null && !app.Server.GamingMode && !app.Server.IsBusy && app.Server.IsReady;
+        StopButton.IsEnabled = app.Server.ImageBusy || app.Server.State is "Ready" or "Starting";
+        ModelPicker.IsEnabled = !app.Server.IsBusy && jobs.Active is null && !jobs.Paused;
+        chatWindow?.UpdateStatus(StatusText.Text, StartButton.IsEnabled, StopButton.IsEnabled);
+    }
     private void UpdateState()
     {
         UpdateTokens();
+        UpdateManagedJobControls();
         GamingLabel.Text = app.Server.GamingMode ? "Gaming mode: On" : "Gaming mode: Off"; GamingButton.Tag = app.Server.GamingMode ? "Selected" : null;
-        GenerateImageButton.IsEnabled = !app.Server.GamingMode && !app.Server.IsBusy;
         UpdateChatTargetBadge();
         DetailText.Text = app.Server.GamingMode ? "Model starts are paused for gaming. Turn Gaming mode off, then press Start when ready." :
             idleUnloadedId is not null && !app.Server.IsReady && !app.Server.IsBusy ? "Unloaded while idle to free graphics memory. Your next chat message starts it again." : app.Server.Detail;
-        StartButton.IsEnabled = !app.Server.GamingMode && !app.Server.IsBusy && Selected is not null && !app.Server.IsReady;
-        RestartButton.IsEnabled = !app.Server.GamingMode && !app.Server.IsBusy && app.Server.IsReady;
-        StopButton.IsEnabled = app.Server.ImageBusy || app.Server.State is "Ready" or "Starting";
-        ModelPicker.IsEnabled = !app.Server.IsBusy;
         // A local model stopping cancels a local reply; cloud chats carry on.
         if (web is not null) { if ((!CloudSelected && !ExternalSelected && !app.Server.IsReady && !wakingLocal) || ExternalSelected && app.Server.GamingMode) generation?.Cancel(); _ = NotifyChatStateAsync(); }
         UpdateModelPrompt();

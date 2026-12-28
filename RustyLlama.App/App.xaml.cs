@@ -32,9 +32,10 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, args) => { if (args.ExceptionObject is Exception ex) ReportUnexpected(ex, false); };
 #if UI_TESTS
         bool uiTest = e.Args.Contains("--ui-test"), smokeTest = e.Args.Contains("--smoke-test");
+        bool offscreen = uiTest && e.Args.Contains("--offscreen-broker-ui");
 #else
         // Release builds carry no test harness (see Directory.Build.targets), so --ui-test and --smoke-test are ignored.
-        bool uiTest = false, smokeTest = false;
+        bool uiTest = false, smokeTest = false, offscreen = false;
 #endif
         IsUiTest = uiTest;
         var afterUpdate = Array.IndexOf(e.Args, "--after-update");
@@ -55,7 +56,7 @@ public partial class App : Application
         if (!created)
         {
             // A sign-in or explicit hidden launch should not interrupt an existing instance.
-            if (!e.Args.Contains("--tray") && !e.Args.Contains("--launch-to-tray"))
+            if (!uiTest && !e.Args.Contains("--tray") && !e.Args.Contains("--launch-to-tray"))
                 MessageBox.Show("RustyLlama is already running. Open it from the system tray.", "RustyLlama");
             Shutdown(); return;
         }
@@ -71,7 +72,7 @@ public partial class App : Application
             Settings = Store.Load();
             // Runtimes installed by the setup EXE are picked up once, only where nothing working is configured yet.
             if (!uiTest && SetupHandoff.Take(Store.Folder) is { } handoff && handoff.ApplyTo(Settings)) Store.Save(Settings);
-            Server = new ModelServer(Store, Settings.GamingMode);
+            Server = new ModelServer(Store, Settings.GamingMode, Settings.ManagedJobs);
             ThemeManager.Apply(Settings);
             Window = new MainWindow(this);
             MainWindow = Window;
@@ -90,15 +91,15 @@ public partial class App : Application
             trayMenu.Items.Add(new Separator());
             var checkUpdates = Item("Check for updates", async () => { if (!Window.TrayCommandsBlocked) await Window.CheckForUpdatesFromTrayAsync(); });
             Item("Exit and stop model", async () => await ExitAsync());
-            tray = new Forms.NotifyIcon { Text = "RustyLlama · Stopped", Icon = System.Drawing.SystemIcons.Application, Visible = true };
+            tray = new Forms.NotifyIcon { Text = "RustyLlama · Stopped", Icon = System.Drawing.SystemIcons.Application, Visible = !offscreen };
             // NotifyIcon raises MouseUp twice for a double-click; MouseClick excludes the second release.
             tray.MouseClick += (_, args) => {
                 if (args.Button == Forms.MouseButtons.Left) Dispatcher.Invoke(() => { trayMenu.IsOpen = false; Window.ToggleFromTray(); });
                 if (args.Button == Forms.MouseButtons.Right) Dispatcher.Invoke(() => {
                     toggleWindow.Header = Window.TrayWindowAction;
                     toggleWindow.IsEnabled = traySettings.IsEnabled = sidebar.IsEnabled = checkUpdates.IsEnabled = !Window.TrayCommandsBlocked;
-                    start.IsEnabled = !Server.GamingMode && !Server.IsBusy && !Server.IsReady && Settings.Profiles.Count > 0;
-                    restart.IsEnabled = !Server.GamingMode && !Server.IsBusy && Server.IsReady;
+                    start.IsEnabled = !Server.ManagedRestartRequired && !Server.Jobs.Snapshot.Paused && Server.Jobs.Snapshot.Active is null && !Server.GamingMode && !Server.IsBusy && !Server.IsReady && Settings.Profiles.Count > 0;
+                    restart.IsEnabled = !Server.ManagedRestartRequired && !Server.Jobs.Snapshot.Paused && Server.Jobs.Snapshot.Active is null && !Server.GamingMode && !Server.IsBusy && Server.IsReady;
                     gaming.IsCheckable = true; gaming.IsChecked = Server.GamingMode;
                     sidebar.IsCheckable = true; sidebar.IsChecked = Window.SidebarActive;
                     overlayItem.IsCheckable = true; overlayItem.IsChecked = Overlay?.IsVisible == true;
@@ -112,7 +113,14 @@ public partial class App : Application
             RefreshTrayIcon();
             TrayTokensChanged();
             SessionEnding += async (_, _) => await ExitAsync(true);
-            if (uiTest || StartupPresentation.ShouldReveal(e.Args, Settings.StartInTray)) Window.Reveal();
+            if (offscreen)
+            {
+                Window.WindowStartupLocation = WindowStartupLocation.Manual; Window.ShowActivated = false; Window.ShowInTaskbar = false; Window.Opacity = 0; Window.Topmost = false;
+                Window.Left = SystemParameters.VirtualScreenLeft - 20000;
+                Window.Top = SystemParameters.VirtualScreenTop - 20000;
+                Window.Show();
+            }
+            else if (uiTest || StartupPresentation.ShouldReveal(e.Args, Settings.StartInTray)) Window.Reveal();
             if (Settings.AutoStartModel && !Settings.GamingMode && !uiTest && !smokeTest) _ = Window.StartSelectedAsync();
             if (!uiTest && !smokeTest)
             {
@@ -132,7 +140,7 @@ public partial class App : Application
 #if UI_TESTS
             if (uiTest)
                 Dispatcher.BeginInvoke(async () => {
-                    try { await Window.RunUiTestAsync(); File.WriteAllText(Path.Combine(Store.Folder, "ui-result.txt"), "PASS: themes, tray/window behavior, rejected drafts, streaming while hidden, safe code blocks, performance history and Gaming mode. Simulated backend only; no model loaded."); }
+                    try { if (e.Args.Contains("--managed-broker-test")) await Window.RunManagedBrokerUiTestAsync(); else await Window.RunUiTestAsync(); File.WriteAllText(Path.Combine(Store.Folder, "ui-result.txt"), e.Args.Contains("--managed-broker-test") ? "PASS: managed mode Settings, live queue status, native chat queued behind managed text, synthetic text response, Gaming mode stop/no replay. Simulated backend only." : "PASS: themes, tray/window behavior, rejected drafts, streaming while hidden, safe code blocks, performance history and Gaming mode. Simulated backend only; no model loaded."); }
                     catch (Exception ex) { File.WriteAllText(Path.Combine(Store.Folder, "ui-result.txt"), "FAIL: " + ex); testExitCode = 1; }
                     finally { await ExitAsync(true); }
                 });
@@ -216,7 +224,7 @@ public partial class App : Application
 
     internal bool TrySave(Preferences candidate, bool showError)
     {
-        try { Store.Save(candidate); return true; }
+        try { Store.Save(candidate); Server?.NotifySavedConfiguration(candidate); return true; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Server.Log("Settings could not be saved: " + ex.Message);

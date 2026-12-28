@@ -46,6 +46,22 @@ internal static class ModelWorkflowTests
         bool unknownAction = false; try { QuickActions.Build("delete", "x", "English"); } catch (ArgumentException) { unknownAction = true; }
         check(quick.StartsWith("Translate this into English.") && quick.EndsWith("\"\"\"\nBonjour\n\"\"\"") && big.Length < 7300 && big.Contains("first 7,000 characters") && unknownAction,
               "Clipboard quick actions quote the text, cap its length and only allow known actions");
+        var vulkanOffer = RuntimeCatalog.Get("llama-vulkan");
+        var cpuOffer = RuntimeCatalog.Get("llama-cpu");
+        var exec = Path.Combine(root, "llama-server.exe"); await File.WriteAllTextAsync(exec, "fixture executable");
+        var legacy = new ModelProfile { Acceleration = "Vulkan", Device = "Vulkan1", Port = 8090, Executable = "legacy.exe", Context = 8192 };
+        var currentRuntime = new InstalledRuntime(vulkanOffer.Id, vulkanOffer.Version, root, exec);
+        var byteDraft = ModelCatalog.NewGptOss20BProfile(first, legacy, vulkanOffer, currentRuntime);
+        byteDraft.Validate();
+        var argv = ModelServer.BuildStartInfo(byteDraft, "fixture-only", Path.Combine(root, "fixture-key")).ArgumentList;
+        check(byteDraft.Executable == exec && byteDraft.Context == 4096 && byteDraft.GpuLayers == "auto" && byteDraft.Port == 8090 &&
+            byteDraft.Device == "Vulkan1" && argv.Contains("--device") && argv.Contains("Vulkan1") && argv.Contains("auto") &&
+            argv.Contains("127.0.0.1") && argv.Contains("--api-key-file") && legacy.Context == 8192 && legacy.Executable == "legacy.exe",
+            "New pinned gpt-oss profile uses the current Vulkan runtime, explicit GPU fit and loopback auth without modifying existing profiles");
+        var missing = ModelCatalog.NewGptOss20BProfile(first, legacy, vulkanOffer, currentRuntime with { Version = "old" });
+        check(missing.Executable == "" && missing.Acceleration == "Vulkan", "Missing or stale pinned runtime cannot silently inherit or run a legacy executable");
+        var cpu = ModelCatalog.NewGptOss20BProfile(first, legacy, cpuOffer, new(cpuOffer.Id, cpuOffer.Version, root, exec));
+        check(cpu.Acceleration == "CPU" && cpu.Device == "" && cpu.GpuLayers == "all", "CPU draft stays explicit and does not inherit the GPU device");
         int reads = 0;
         string current = "previous synthetic clipboard value";
         string ReadClipboard() { reads++; return current; }

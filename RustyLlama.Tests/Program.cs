@@ -6,6 +6,22 @@ using System.Security.Cryptography;
 using System.Text;
 using RustyLlama;
 
+if(args is ["--sleep-fixture",var sleepMarker]) { File.WriteAllText(sleepMarker,Environment.ProcessId.ToString()); await Task.Delay(TimeSpan.FromSeconds(60));return; }
+if(args is ["--port-client-fixture",var portFixture]) { await ManagedImageClientFixture.RunAsync(portFixture,false,true);return; }
+if(args is ["--managed-start-client-fixture",var startFixture]) { await ManagedImageClientFixture.RunAsync(startFixture,false);return; }
+if(args is ["--managed-image-client-fixture",var imageFixture]) { await ManagedImageClientFixture.RunAsync(imageFixture);return; }
+if (args is ["--managed-client-fixture", var fixtureFolder]) { await using var fixtureServer = new ModelServer(new ProfileStore(fixtureFolder),false,true); await Task.Delay(TimeSpan.FromSeconds(30)); return; }
+if (args is ["--session-storage-fixture"])
+{
+    var isolated = Path.Combine(Path.GetTempPath(), "RustyLlama-session-storage-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(isolated);
+    try
+    {
+        await SessionKeySecurityTests.RunAsync(isolated, (ok,name) => { if(!ok)throw new Exception("FAIL: "+name);Console.WriteLine("PASS: "+name); });
+    }
+    finally { Directory.Delete(isolated,true); }
+    return;
+}
 if (args.Contains("--hardware-info")) { Console.WriteLine(JsonSerializer.Serialize(HardwareInfo.Capture())); return; }
 if (args.Contains("--live-runtimes")) { await LiveRuntimeCheck.RunAsync(); return; }
 if (args.Contains("--prompt-file")) { await ImageTests.FakeImageAsync(args); return; }
@@ -16,6 +32,11 @@ int passed = 0;
 void Check(bool condition, string name) { if (!condition) throw new Exception("FAIL: " + name); Console.WriteLine("PASS: " + name); passed++; }
 try
 {
+    if (args.Contains("--port-recovery-only")) { await LocalPortRecoveryTests.RunAsync(Path.Combine(root,"port-recovery"),Check,args.Length==2?int.Parse(args[1]):null); Console.WriteLine($"All {passed} port-recovery checks passed."); return; }
+    if (args.Contains("--managed-lifecycle-only")) { await ManagedLifecycleBrokerTests.RunAsync(Path.Combine(root,"managed-lifecycle"),Check); Console.WriteLine($"All {passed} managed-lifecycle checks passed."); return; }
+    if (args.Contains("--managed-start-only")) { await ManagedStartBrokerTests.RunAsync(Path.Combine(root,"managed-start"),Check); Console.WriteLine($"All {passed} managed-start checks passed."); return; }
+    if (args.Contains("--managed-image-only")) { await ManagedImageBrokerTests.RunAsync(Path.Combine(root,"managed-image"),Check); Console.WriteLine($"All {passed} managed-image checks passed."); return; }
+    if (args.Contains("--managed-broker-only")) { await ManagedBrokerTests.RunAsync(Path.Combine(root, "managed-broker"), Check); Console.WriteLine($"All {passed} managed-broker checks passed."); return; }
     var palette = FamilyPalette.Write("#aB1234");
     using (var paletteStream = new MemoryStream(palette))
         Check(FamilyPalette.Read(paletteStream) == "#AB1234" && Encoding.UTF8.GetString(palette) == """{"format":"family-palette","version":1,"accent":"#AB1234"}""",
@@ -160,14 +181,20 @@ try
     await EngineAdvisorTests.RunAsync(Check);
     await LocalEngineTests.RunAsync(Path.Combine(root, "local-engines"), Check);
     await FakeServer.TestLifecycleAsync(Path.Combine(root, "fake-lifecycle"), Check);
+    await ManagedBrokerTests.RunAsync(Path.Combine(root, "managed-broker"), Check);
+    await ManagedImageBrokerTests.RunAsync(Path.Combine(root,"managed-image"),Check);
+    await ManagedStartBrokerTests.RunAsync(Path.Combine(root,"managed-start"),Check);
+    await ManagedLifecycleBrokerTests.RunAsync(Path.Combine(root,"managed-lifecycle"),Check);
+    await LocalPortRecoveryTests.RunAsync(Path.Combine(root,"port-recovery"),Check);
+    await SessionKeySecurityTests.RunAsync(Path.Combine(root,"session-key-acl"),Check);
     if (args.Contains("--integration"))
     {
-        // The maintainer's own GPU setup: a Vulkan llama.cpp build and coder.gguf under Documents\ChatGPT\Llama.
-        var llama = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ChatGPT", "Llama");
-        var runtime = Path.Combine(llama, "llama-cpp-b12855-vulkan");
-        var devExe = Directory.Exists(runtime) ? Directory.EnumerateFiles(runtime, "llama-server.exe", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint }).FirstOrDefault() : null;
-        var devModel = Path.Combine(llama, "coder.gguf");
-        if (devExe is null || !File.Exists(devModel)) throw new Exception("FAIL: --integration needs llama-server.exe under " + runtime + " and " + devModel);
+        // Explicitly opt in and provide known local paths. Never auto-discover a user's model.
+        var devExe = Environment.GetEnvironmentVariable("RUSTYLLAMA_TEST_RUNTIME");
+        var devModel = Environment.GetEnvironmentVariable("RUSTYLLAMA_TEST_MODEL");
+        if (string.IsNullOrWhiteSpace(devExe) || !Path.IsPathFullyQualified(devExe) || !File.Exists(devExe) ||
+            string.IsNullOrWhiteSpace(devModel) || !Path.IsPathFullyQualified(devModel) || !File.Exists(devModel))
+            throw new Exception("FAIL: --integration requires explicit RUSTYLLAMA_TEST_RUNTIME and RUSTYLLAMA_TEST_MODEL paths.");
         var actualStore = new ProfileStore(Path.Combine(root, "integration"));
         var actual = new ModelProfile { Name = "Qwen Coding · 14B", Executable = devExe, Model = devModel, Acceleration = "Vulkan", Device = "Vulkan0", Context = 8192, Port = 18649 };
         await using var server = new ModelServer(actualStore);

@@ -3,6 +3,8 @@ using System.Security.Principal;
 using System.Text.Json;
 namespace RustyLlama;
 
+internal sealed class PrivateSessionStorageException(Exception? inner = null) : IOException("Private local session storage is unavailable. Managed work requires a private Windows ACL.", inner);
+
 public sealed class ModelProfile
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -65,6 +67,7 @@ public sealed class Preferences
     public bool CloseToTray { get; set; } = true;
     public bool AutoStartModel { get; set; }
     public bool GamingMode { get; set; }
+    public bool ManagedJobs { get; set; }
     public string TextRuntime { get; set; } = "";
     public ImageProfile Image { get; set; } = new();
     public bool ConfirmExit { get; set; } = true;
@@ -159,6 +162,140 @@ public sealed class ProfileStore
         try { new DirectoryInfo(folder).SetAccessControl(security); }
         catch (Exception ex) when (ex is PlatformNotSupportedException or UnauthorizedAccessException or InvalidOperationException or IOException) { } // e.g. FAT/exFAT drives have no permissions
     }
+    internal static bool PrivateAcl(FileSystemSecurity acl, bool requireProtected = true)
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        var user = identity.User ?? throw new InvalidOperationException("Current Windows identity is unavailable.");
+        var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        if (requireProtected && !acl.AreAccessRulesProtected) return false;
+        var owner = acl.GetOwner(typeof(SecurityIdentifier));
+        // An elevated Windows token may assign the built-in Administrators group as owner.
+        // Administrators/SYSTEM can already take ownership or bypass DACLs; this does not grant
+        // an additional access ACE. Never accept an unrelated ordinary account as owner.
+        var administratorOwner = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        if (owner != user && owner != system && owner != administratorOwner) return false;
+        bool userAllowed = false;
+        foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+        {
+            if (rule.AccessControlType != AccessControlType.Allow) return false;
+            if (rule.IdentityReference != user && rule.IdentityReference != system) return false;
+            if (rule.IdentityReference == user && (rule.FileSystemRights & FileSystemRights.FullControl) == FileSystemRights.FullControl)
+                userAllowed = true;
+        }
+        return userAllowed;
+    }
+
+    /// <summary>Require a local ordinary directory restricted to the current user and SYSTEM.
+    /// For child directories, inherited user/SYSTEM-only rules are allowed.</summary>
+    internal static string RequirePrivateFolder(string folder, bool requireProtected = true)
+    {
+        try
+        {
+            var full = ModelStorage.ValidateRoot(folder);
+            if (!Directory.Exists(full) || !PrivateAcl(new DirectoryInfo(full).GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner), requireProtected))
+                throw new PrivateSessionStorageException();
+            return full;
+        }
+        catch (PrivateSessionStorageException) { throw; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException or System.Security.SecurityException or ArgumentException or InvalidOperationException)
+        { throw new PrivateSessionStorageException(ex); }
+    }
+
+    // Create-new and explicit protected ACL are applied by Windows before any content is written.
+    // Verify the actual handle, not merely the pathname. An unproven path is never deleted.
+    internal static FileStream CreatePrivateFile(string path, FileOptions options = FileOptions.None)
+    {
+        FileStream? file = null; bool exactOwned = false;
+        try
+        {
+            if (!Path.IsPathFullyQualified(path)) throw new PrivateSessionStorageException();
+            var full = Path.GetFullPath(path);
+            var parent = RequirePrivateFolder(Path.GetDirectoryName(full)!, requireProtected: false);
+            if (!string.Equals(Path.Combine(parent, Path.GetFileName(full)), full, StringComparison.OrdinalIgnoreCase))
+                throw new PrivateSessionStorageException();
+            using var identity = WindowsIdentity.GetCurrent();
+            var user = identity.User ?? throw new InvalidOperationException("Current Windows identity is unavailable.");
+            var security = new FileSecurity();
+            security.SetOwner(user);
+            security.SetAccessRuleProtection(true, false);
+            foreach (var sid in new[] { user, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) })
+                security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, AccessControlType.Allow));
+            file = new FileInfo(full).Create(FileMode.CreateNew, FileSystemRights.FullControl, FileShare.None, 4096, options, security);
+            ManagedPngVerifier.CheckFinalHandle(file.SafeFileHandle, full);
+            ManagedPngVerifier.CheckSingleLink(file.SafeFileHandle);
+            exactOwned = true;
+            if (!PrivateAcl(file.GetAccessControl())) throw new PrivateSessionStorageException();
+            return file;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException or System.Security.SecurityException or ArgumentException or InvalidOperationException)
+        {
+            file?.Dispose();
+            if (exactOwned) try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw new PrivateSessionStorageException(ex);
+        }
+    }
+
+    /// <summary>Creates a new ACL-protected native session key before writing plaintext. If the directory
+    /// or file cannot be verified private, no model process is launched and no plaintext is written.</summary>
+    internal string CreatePrivateSessionKey(string key)
+    {
+        string? path = null; bool created = false;
+        try
+        {
+            var folder = RequirePrivateFolder(LocalFolder);
+            path = Path.Combine(folder, "server-key-" + Guid.NewGuid().ToString("N") + ".txt");
+            using (var file = CreatePrivateFile(path))
+            {
+                created = true;
+                var buffer = System.Text.Encoding.UTF8.GetBytes(key);
+                try { file.Write(buffer); file.Flush(true); }
+                finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(buffer); }
+            }
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException or System.Security.SecurityException or ArgumentException or InvalidOperationException)
+        {
+            if (created && path is not null) try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw new InvalidOperationException("The native model cannot start because its session key cannot be stored privately on this PC. No raw-key fallback is allowed.", ex);
+        }
+    }
+
+    // Managed discovery contains identity and capability metadata. Atomic replacement uses a new
+    // protected file, so a later inherited ACL change cannot expose an existing managed status.
+    internal void WriteManagedStatus(string text)
+    {
+        var folder = RequirePrivateFolder(LocalFolder);
+        var target = Path.Combine(folder, "connection.json");
+        if (!string.Equals(Path.GetFullPath(StatusPath), target, StringComparison.OrdinalIgnoreCase))
+            throw new PrivateSessionStorageException();
+        void CheckTarget()
+        {
+            if (ModelStorage.AttributesIfPresent(target) is FileAttributes attrs &&
+                (attrs & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+                throw new PrivateSessionStorageException();
+        }
+        CheckTarget();
+        var temporary = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        bool created = false;
+        try
+        {
+            using (var file = CreatePrivateFile(temporary))
+            {
+                created = true;
+                var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+                file.Write(bytes); file.Flush(true);
+            }
+            RequirePrivateFolder(folder);
+            CheckTarget();
+            File.Move(temporary, target, true);
+        }
+        finally
+        {
+            if (created && File.Exists(temporary))
+                try { File.Delete(temporary); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
     /// <summary>Every path setting, so portable mode can store them relative to the app folder.</summary>
     private static void MapPaths(Preferences p, Func<string, string> map)
     {

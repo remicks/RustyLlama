@@ -10,12 +10,27 @@ internal static class FakeServer
         string Value(string name) => args[Array.IndexOf(args, name) + 1];
         var apiKey = args.Contains("--api-key-file") ? File.ReadAllText(Value("--api-key-file")).Trim() : Value("--api-key");
         if (Path.GetFileName(Value("-m")) == "slow.gguf") await Task.Delay(30000);
+        if(Path.GetFileName(Value("-m"))=="broker.gguf")
+        {
+            var dir=Path.GetDirectoryName(Value("-m"))!;
+            var marker=Path.Combine(dir,"restore-delay-ms.txt");
+            if(File.Exists(marker))
+            {
+                int delay=int.Parse(File.ReadAllText(marker));File.Delete(marker);
+                File.WriteAllText(Path.Combine(dir,"restore-started-pid.txt"),Environment.ProcessId.ToString());
+                await Task.Delay(delay);
+            }
+        }
         using var listener = new TcpListener(IPAddress.Loopback, int.Parse(Value("--port")));
         listener.Start();
+        bool broker = Path.GetFileName(Value("-m")) == "broker.gguf";
+        if (broker) Console.Error.WriteLine("offloaded 25/25 layers to GPU");
         DateTime? activity = null;
         while (true)
         {
             using var client = await listener.AcceptTcpClientAsync();
+            try
+            {
             await using var stream = client.GetStream();
             using var reader = new StreamReader(stream, Encoding.UTF8, false, 1024, true);
             var first = await reader.ReadLineAsync() ?? "";
@@ -39,6 +54,19 @@ internal static class FakeServer
             }
             int code = path == "/health" || authorized ? 200 : 401;
             var body = path == "/health" ? "{\"status\":\"ok\"}" : "{\"choices\":[{\"message\":{\"content\":\"Simulated response, no model loaded.\"}}],\"timings\":{\"predicted_n\":42,\"predicted_per_second\":42.0}}";
+            if (broker && authorized)
+            {
+                if (path == "/v1/models" && File.Exists(Path.Combine(Path.GetDirectoryName(Value("-m"))!, "malformed-model-fixture.json")))
+                    body = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Value("-m"))!, "malformed-model-fixture.json"));
+                else if (path == "/v1/models") body = System.Text.Json.JsonSerializer.Serialize(new { data = new[] { new { id = Value("-m"), meta = new { n_ctx = 8192, size = 1234, ftype = "MXFP4 MoE" } } } });
+                else if (path == "/apply-template") body = "{\"prompt\":\"test preflight\"}";
+                else if (path == "/tokenize") body = "{\"tokens\":[1,2,3]}";
+                else if (path == "/v1/chat/completions" && !streaming)
+                {
+                    if (new string(chars).Contains("DELAY_GENERATION_UI")) await Task.Delay(15000); else if (new string(chars).Contains("DELAY_GENERATION")) await Task.Delay(5000);
+                    body = "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":\"Broker draft.\"}}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":4},\"timings\":{\"predicted_per_second\":42}}";
+                }
+            }
             if (path == "/slots")
             {
                 if (Path.GetFileName(Value("-m")) == "unsupported.gguf") code = 404;
@@ -51,6 +79,7 @@ internal static class FakeServer
                     activity = null;
                 }
             }
+            if (broker && path == "/slots") body = "[{\"is_processing\":false,\"n_ctx\":8192}]";
             var payload = Encoding.UTF8.GetBytes(body);
             if (streaming && authorized)
             {
@@ -75,8 +104,17 @@ internal static class FakeServer
             var headers = Encoding.ASCII.GetBytes($"HTTP/1.1 {code} {(code == 200 ? "OK" : "Unauthorized")}\r\nContent-Type: application/json\r\nContent-Length: {payload.Length}\r\nConnection: close\r\n\r\n");
             await stream.WriteAsync(headers); await stream.WriteAsync(payload); await stream.FlushAsync();
             if (path == "/exit") Environment.Exit(13);
+            }
+            catch (Exception ex) when (DisconnectedClient(ex))
+            {
+                // A monitor or request may cancel while this simulated single-thread server is busy.
+                // Real HTTP servers survive disconnected clients; keep the fixture alive too.
+            }
         }
     }
+    private static bool DisconnectedClient(Exception ex) =>
+        (ex as SocketException ?? ex.InnerException as SocketException)?.SocketErrorCode is
+            SocketError.ConnectionReset or SocketError.ConnectionAborted or SocketError.Shutdown or SocketError.OperationAborted;
     public static async Task TestLifecycleAsync(string root, Action<bool, string> check)
     {
         var exe = Path.Combine(AppContext.BaseDirectory, "RustyLlama.Tests.exe");
@@ -130,7 +168,33 @@ internal static class FakeServer
             await Task.Delay(1100); // An idle poll must retain the completion.
             check(server.Tokens.LastTokens == 8 && server.Tokens.LastRate == 7.03 && !server.Tokens.LastSampled && server.Tokens.Phase == "Idle", "Short external requests update completion telemetry without a sampled active slot");
         }
-        await server.StopAsync();
+        // Faulting presentation observers cannot poison the monitor task or interrupt actual owned cleanup.
+        int healthyNotifications = 0;
+        Action observerFailure = () => throw new InvalidOperationException("Synthetic observer failure.");
+        Action healthyObserver = () => Interlocked.Increment(ref healthyNotifications);
+        server.TelemetryChanged += observerFailure;
+        server.TelemetryChanged += healthyObserver;
+        server.Changed += observerFailure;
+        var untilObserver = DateTime.UtcNow.AddSeconds(4);
+        while (Volatile.Read(ref healthyNotifications) == 0 && DateTime.UtcNow < untilObserver) await Task.Delay(25);
+        using (var status = System.Text.Json.JsonDocument.Parse(File.ReadAllText(store.StatusPath)))
+        using (var owned = System.Diagnostics.Process.GetProcessById(status.RootElement.GetProperty("processId").GetInt32()))
+        {
+            check(Volatile.Read(ref healthyNotifications) > 0, "A throwing telemetry observer does not terminate polling or suppress later observers");
+            // Read-only log forces AppendAllText to fail with UnauthorizedAccessException on Windows.
+            var logPath=Path.Combine(store.Folder,"latest-server.log");
+            var priorLogAttributes=File.GetAttributes(logPath);
+            File.SetAttributes(logPath,priorLogAttributes|FileAttributes.ReadOnly);
+            try
+            {
+                await server.StopAsync();
+                check(owned.HasExited && server.State == "Stopped" && server.Endpoint.Length == 0, "Throwing observers and inaccessible log cannot prevent verified owned process stop");
+            }
+            finally { File.SetAttributes(logPath,priorLogAttributes); }
+        }
+        server.TelemetryChanged -= observerFailure;
+        server.TelemetryChanged -= healthyObserver;
+        server.Changed -= observerFailure;
         check(server.Tokens.LastRate is null, "Stopping a monitored process clears telemetry");
         check(server.State == "Stopped" && server.Endpoint.Length == 0, "Simulated backend stops and clears discovery");
         var slow = Path.Combine(root, "slow.gguf"); await File.WriteAllTextAsync(slow, "test");

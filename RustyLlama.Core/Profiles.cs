@@ -162,16 +162,18 @@ public sealed class ProfileStore
         try { new DirectoryInfo(folder).SetAccessControl(security); }
         catch (Exception ex) when (ex is PlatformNotSupportedException or UnauthorizedAccessException or InvalidOperationException or IOException) { } // e.g. FAT/exFAT drives have no permissions
     }
-    private static bool PrivateAcl(FileSystemSecurity acl, bool requireProtected = true)
+    internal static bool PrivateAcl(FileSystemSecurity acl, bool requireProtected = true)
     {
         using var identity = WindowsIdentity.GetCurrent();
         var user = identity.User ?? throw new InvalidOperationException("Current Windows identity is unavailable.");
         var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         if (requireProtected && !acl.AreAccessRulesProtected) return false;
+        var owner = acl.GetOwner(typeof(SecurityIdentifier));
+        if (owner != user && owner != system) return false;
         bool userAllowed = false;
         foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
         {
-            if (rule.AccessControlType != AccessControlType.Allow) continue;
+            if (rule.AccessControlType != AccessControlType.Allow) return false;
             if (rule.IdentityReference != user && rule.IdentityReference != system) return false;
             if (rule.IdentityReference == user && (rule.FileSystemRights & FileSystemRights.FullControl) == FileSystemRights.FullControl)
                 userAllowed = true;
@@ -186,7 +188,7 @@ public sealed class ProfileStore
         try
         {
             var full = ModelStorage.ValidateRoot(folder);
-            if (!Directory.Exists(full) || !PrivateAcl(new DirectoryInfo(full).GetAccessControl(AccessControlSections.Access), requireProtected))
+            if (!Directory.Exists(full) || !PrivateAcl(new DirectoryInfo(full).GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner), requireProtected))
                 throw new PrivateSessionStorageException();
             return full;
         }
@@ -210,6 +212,7 @@ public sealed class ProfileStore
             using var identity = WindowsIdentity.GetCurrent();
             var user = identity.User ?? throw new InvalidOperationException("Current Windows identity is unavailable.");
             var security = new FileSecurity();
+            security.SetOwner(user);
             security.SetAccessRuleProtection(true, false);
             foreach (var sid in new[] { user, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) })
                 security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, AccessControlType.Allow));

@@ -30,6 +30,33 @@ internal static class SessionKeySecurityTests
         }
         finally { File.Delete(path); }
 
+        // Validate owner and deny policy without assigning ownership of any on-disk object to another SID.
+        using (var identity = WindowsIdentity.GetCurrent())
+        {
+            var user=identity.User!;
+            var system=new SecurityIdentifier(WellKnownSidType.LocalSystemSid,null);
+            var foreign=new SecurityIdentifier(WellKnownSidType.WorldSid,null);
+            var acl=new DirectorySecurity();acl.SetAccessRuleProtection(true,false);acl.SetOwner(user);
+            foreach(var sid in new[]{user,system}) acl.AddAccessRule(new FileSystemAccessRule(sid,FileSystemRights.FullControl,AccessControlType.Allow));
+            check(ProfileStore.PrivateAcl(acl),"Current-user owner and user/SYSTEM-only ACL accepted");
+            acl.SetOwner(foreign);
+            check(!ProfileStore.PrivateAcl(acl),"Untrusted owner fails closed even with otherwise private DACL");
+            acl.SetOwner(user);
+            acl.AddAccessRule(new FileSystemAccessRule(foreign,FileSystemRights.ReadAndExecute,AccessControlType.Deny));
+            check(!ProfileStore.PrivateAcl(acl),"Deny ACE fails closed instead of relying on incomplete rights calculation");
+        }
+        // A child with an inherited Administrators allow ACE is not accepted as a private Images root.
+        var inheritedParent=Directory.CreateDirectory(Path.Combine(root,"acl-inherited-parent"));
+        var inheritedAcl=inheritedParent.GetAccessControl(AccessControlSections.Access);
+        inheritedAcl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid,null),FileSystemRights.ReadAndExecute,InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,PropagationFlags.None,AccessControlType.Allow));
+        inheritedParent.SetAccessControl(inheritedAcl);
+        var inheritedChild=Directory.CreateDirectory(Path.Combine(inheritedParent.FullName,"child"));
+        var observed=inheritedChild.GetAccessControl(AccessControlSections.Access|AccessControlSections.Owner);
+        bool inheritedRefused=false;
+        try { _=ProfileStore.RequirePrivateFolder(inheritedChild.FullName,requireProtected:false); } catch(PrivateSessionStorageException){inheritedRefused=true;}
+        check(observed.GetAccessRules(true,true,typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Any(a=>a.IsInherited && ((SecurityIdentifier)a.IdentityReference).IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid)) && inheritedRefused,
+            "Inherited Administrators allow ACE fails closed on child folder");
+
         // Managed discovery must itself use a protected file, even if per-directory ACL later changes.
         await using (var managed = new ModelServer(store,false,true))
         {

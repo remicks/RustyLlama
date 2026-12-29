@@ -29,7 +29,7 @@ process are retired and a fresh session key is created.
 ## PowerShell 7 client
 
 Dot-source `scripts\ManagedJobClient.ps1` and call `Invoke-RustyLlamaManagedJob` with an in-memory request and
-the trusted **exact executable path** of RustyLlama v1.0.12 and the exact per-user connection.json path. The following is
+the trusted **exact executable path** of RustyLlama v1.0.14 and the exact per-user connection.json path. The following is
 a status-only example (no model generation):
 
 ```powershell

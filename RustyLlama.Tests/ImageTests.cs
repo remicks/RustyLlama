@@ -9,9 +9,30 @@ internal static class ImageTests
     {
         string Value(string key) => args[Array.IndexOf(args, key) + 1];
         var prompt = await File.ReadAllTextAsync(Value("--prompt-file"));
-        if(string.Equals(Path.GetFileName(Environment.ProcessPath),"sd-cli.exe",StringComparison.OrdinalIgnoreCase))
+        if(!prompt.StartsWith("reference-fixture:",StringComparison.Ordinal)&&string.Equals(Path.GetFileName(Environment.ProcessPath),"sd-cli.exe",StringComparison.OrdinalIgnoreCase))
             File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"fixture-image-pid.txt"),Environment.ProcessId.ToString());
         Console.Error.WriteLine("PRIVATE_IMAGE_PROMPT_MUST_NOT_BE_LOGGED " + prompt);
+        if(prompt.StartsWith("reference-fixture:",StringComparison.Ordinal))
+        {
+            if(Environment.GetEnvironmentVariable("VK_ICD_FILENAMES") is not null||Environment.GetEnvironmentVariable("GGML_BACKEND_PATH") is not null)throw new IOException("Synthetic runtime override leaked to reference runtime.");
+            var parts=prompt.Split(':');
+            var input=Value("--init-img");var outDir=Path.GetDirectoryName(Value("--output"))!;
+            if(parts.Length!=4||Path.GetFileName(input)!="reference.png"||Path.GetDirectoryName(input)!=outDir||
+                Value("--strength")!=parts[2]||Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(input))).ToLowerInvariant()!=parts[1])
+                throw new IOException("Synthetic reference arguments or exact bytes mismatch.");
+            bool writeBlocked=false;
+            try{using var forbidden=new FileStream(input,FileMode.Open,FileAccess.Write,FileShare.ReadWrite);}
+            catch(IOException){writeBlocked=true;}
+            if(!writeBlocked)throw new IOException("Synthetic staged reference was writable during inference.");
+            bool sidecarBlocked=false;
+            try{using var forbidden=new FileStream(Path.Combine(AppContext.BaseDirectory,"RustyLlama.Core.dll"),FileMode.Open,FileAccess.Write,FileShare.ReadWrite);}
+            catch(IOException){sidecarBlocked=true;}
+            if(!sidecarBlocked)throw new IOException("Synthetic reviewed runtime sidecar was writable during inference.");
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar))!,"fixture-reference-validated.txt"),Environment.ProcessId.ToString());
+            prompt=parts[3];
+        }
+        else if(args.Contains("--init-img")||args.Contains("--strength"))throw new IOException("Unexpected reference flags on text-only fixture.");
+
         if (prompt == "slow-image") await Task.Delay(30000);
         if(prompt == "short-image") await Task.Delay(1800);
         if(prompt=="child-image")

@@ -59,11 +59,18 @@ public sealed partial class ModelServer : IAsyncDisposable
     public string? ManagedIdleProfileId => ManagedJobs ? idleProfile?.Id : null;
     private ManagedJobPipe? pipe;
     public ModelServer(ProfileStore store, bool gamingMode = false, bool managedJobs = false)
+        : this(store,gamingMode,managedJobs,ManagedImageRuntimePin.ReviewedManifest) { }
+
+    // Synthetic tests use an inert apphost pin, never a user-controlled runtime override.
+    internal ModelServer(ProfileStore store,bool gamingMode,bool managedJobs,IReadOnlyDictionary<string,string> referenceRuntimeManifest)
     {
         this.store = store; this.gamingMode = gamingMode ? 1 : 0; ManagedJobs = managedJobs;
+        this.referenceRuntimeManifest=referenceRuntimeManifest;
         if (managedJobs)
         {
             ProfileStore.RequirePrivateFolder(store.LocalFolder);
+            // Reference inbox creation is host-owned; failure disables reference mode, not text jobs.
+            try{ManagedImageReference.CheckInbox(store.LocalFolder,create:true);}catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException or InvalidOperationException) { }
             ObserveDesiredConfiguration(store.Load(),true); pipe = new ManagedJobPipe(this, store);
             Jobs.Changed += () => NotifyObservers(ManagedJobsChanged);
         }

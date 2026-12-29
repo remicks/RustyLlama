@@ -202,5 +202,23 @@ internal static class ManagedBrokerTests
         bool imageCancelled=false;try{await slowImage;}catch(OperationCanceledException){imageCancelled=true;}
         check(imageCancelled && !server.ImageBusy && server.Jobs.Snapshot.Active is null,"Gaming Mode cancels/drains actual synthetic image owner before release");
         await server.SetGamingModeAsync(false);
+        var badResponse=Path.Combine(root,"byte-response-fixture.json");
+        async Task RejectResponse(string response, string phase, string reason, string detail)
+        {
+            await server.StartAsync(profile);
+            File.WriteAllText(badResponse,response);
+            var rejected=await Call(Byte("synthetic response diagnostic"));
+            File.Delete(badResponse);
+            var lifecycle=((JsonElement)(await Call(new(1,"status"))).Runtime!).GetProperty("lifecycle");
+            var failure=lifecycle.GetProperty("lastByteFailure");
+            check(rejected.Status=="rejected"&&rejected.Error==reason&&rejected.Text is null&&
+                failure.GetProperty("reason").GetString()==reason&&failure.GetProperty("phase").GetString()==phase&&
+                failure.GetProperty("responseDetail").GetString()==detail&&failure.GetProperty("dispatched").GetBoolean(),"Broker publishes fixed detail, preserves error/phase: "+detail);
+            check(!server.IsReady&&server.Jobs.Snapshot.Active is null&&failure.GetProperty("cleanup").GetString()=="verified"&&
+                lifecycle.GetProperty("lastStop").GetProperty("reason").GetString()=="managed_byte_failed_after_dispatch"&&
+                !lifecycle.GetRawText().Contains("PRIVATE_RUNTIME_VALUE")&&!server.LogText.Contains("PRIVATE_RUNTIME_VALUE"),"Rejected generation remains quarantined and payload never appears: "+detail);
+        }
+        await RejectResponse("""{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":"PRIVATE_RUNTIME_VALUE"}}],"usage":{"prompt_tokens":3,"completion_tokens":256}}""","response_validation","BYTE_RESPONSE_VALIDATION_FAILED","FinishLength");
+        await RejectResponse("{PRIVATE_RUNTIME_VALUE","generation_transport","BYTE_GENERATION_TRANSPORT_FAILED","MalformedJson");
     }
 }

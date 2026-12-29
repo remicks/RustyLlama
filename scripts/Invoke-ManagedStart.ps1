@@ -21,7 +21,7 @@ function Require-LocalOrdinaryParent([string]$path){
 }
 function Read-Snapshot {
  $st=Get-Content -LiteralPath $StatusPath -Raw|ConvertFrom-Json -AsHashtable
- $res=Invoke-RustyLlamaManagedJob -ExpectedHostExecutable $ExpectedHostExecutable -ExpectedHostVersion 1.0.12 -ExpectedHostSha256 $ExpectedHostSha256 -StatusPath $StatusPath -Request @{protocol=1;operation='status';timeoutSeconds=10} -TimeoutSeconds 15
+ $res=Invoke-RustyLlamaManagedJob -ExpectedHostExecutable $ExpectedHostExecutable -ExpectedHostVersion 1.0.14 -ExpectedHostSha256 $ExpectedHostSha256 -StatusPath $StatusPath -Request @{protocol=1;operation='status';timeoutSeconds=10} -TimeoutSeconds 15
  $rt=$res.runtime;$start=$rt.startControl
  Require ($res.status -ceq 'ok' -and $rt.mode -ceq 'managed' -and ($start.recoveryOnly -is [bool]) -and (($rt.state -ceq 'Stopped' -and !$start.recoveryOnly) -or ($rt.state -ceq 'Failed' -and $start.recoveryOnly -and !$rt.lifecycle.restartRequired)) -and $rt.gamingMode -eq $false -and $null -eq $rt.active -and $rt.queued -eq 0 -and $start.available -eq $true -and $start.selectedProfileId -cmatch '^[a-f0-9]{32}$' -and $start.textIdentity -cmatch '^[a-f0-9]{64}$')
  $after=Get-Content -LiteralPath $StatusPath -Raw|ConvertFrom-Json -AsHashtable
@@ -33,7 +33,7 @@ try {
  if($Mode -ceq 'Capture'){
   Require (!$ConfirmProposalSha256)
   $snap=Read-Snapshot
-  $proposal=[ordered]@{schema=1;operation='start';hostVersion='1.0.12';hostSha256=$ExpectedHostSha256;hostInstance=$snap.hostInstance;requestId=[Guid]::NewGuid().ToString('N');selectedProfileId=$snap.selectedProfileId;textIdentity=$snap.textIdentity;recoveryOnly=$snap.recoveryOnly;timeoutSeconds=600}
+  $proposal=[ordered]@{schema=1;operation='start';hostVersion='1.0.14';hostSha256=$ExpectedHostSha256;hostInstance=$snap.hostInstance;requestId=[Guid]::NewGuid().ToString('N');selectedProfileId=$snap.selectedProfileId;textIdentity=$snap.textIdentity;recoveryOnly=$snap.recoveryOnly;timeoutSeconds=600}
   Write-New $file ($proposal|ConvertTo-Json -Compress)
   [ordered]@{status='start_proposed_not_approved';proposalSha256=(Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant();requestId=$proposal.requestId;profileId=$proposal.selectedProfileId;recoveryOnly=$proposal.recoveryOnly}|ConvertTo-Json -Compress
  }else{
@@ -41,11 +41,11 @@ try {
   # Hash exact bytes read, reconstruct typed payload only from explicitly validated fields.
   $bytes=[IO.File]::ReadAllBytes($file);Require (([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()) -ceq $ConfirmProposalSha256)
   $q=[Text.UTF8Encoding]::new($false,$true).GetString($bytes)|ConvertFrom-Json -AsHashtable
-  Require ($q.Count -eq 10 -and $q.recoveryOnly -is [bool] -and $q.schema -eq 1 -and $q.operation -ceq 'start' -and $q.hostVersion -ceq '1.0.12' -and $q.hostSha256 -ceq $ExpectedHostSha256 -and $q.requestId -cmatch '^[a-f0-9]{32}$' -and $q.hostInstance -cmatch '^[a-f0-9]{32}$' -and $q.selectedProfileId -cmatch '^[a-f0-9]{32}$' -and $q.textIdentity -cmatch '^[a-f0-9]{64}$' -and $q.timeoutSeconds -eq 600)
+  Require ($q.Count -eq 10 -and $q.recoveryOnly -is [bool] -and $q.schema -eq 1 -and $q.operation -ceq 'start' -and $q.hostVersion -ceq '1.0.14' -and $q.hostSha256 -ceq $ExpectedHostSha256 -and $q.requestId -cmatch '^[a-f0-9]{32}$' -and $q.hostInstance -cmatch '^[a-f0-9]{32}$' -and $q.selectedProfileId -cmatch '^[a-f0-9]{32}$' -and $q.textIdentity -cmatch '^[a-f0-9]{64}$' -and $q.timeoutSeconds -eq 600)
   $snap=Read-Snapshot
   Require ($snap.hostInstance -ceq $q.hostInstance -and $snap.selectedProfileId -ceq $q.selectedProfileId -and $snap.textIdentity -ceq $q.textIdentity -and $snap.recoveryOnly -eq $q.recoveryOnly)
   Write-New ($file+'.attempt') (@{requestId=$q.requestId;proposalSha256=$ConfirmProposalSha256;status='attempt_started_no_retry'}|ConvertTo-Json -Compress)
-  $res=Invoke-RustyLlamaManagedJob -ExpectedHostExecutable $ExpectedHostExecutable -ExpectedHostVersion 1.0.12 -ExpectedHostSha256 $ExpectedHostSha256 -StatusPath $StatusPath -Request @{protocol=1;operation='start';hostInstance=$q.hostInstance;requestId=$q.requestId;timeoutSeconds=600;start=@{expectedSelectedProfileId=$q.selectedProfileId;expectedTextIdentity=$q.textIdentity}} -TimeoutSeconds 610
+  $res=Invoke-RustyLlamaManagedJob -ExpectedHostExecutable $ExpectedHostExecutable -ExpectedHostVersion 1.0.14 -ExpectedHostSha256 $ExpectedHostSha256 -StatusPath $StatusPath -Request @{protocol=1;operation='start';hostInstance=$q.hostInstance;requestId=$q.requestId;timeoutSeconds=600;start=@{expectedSelectedProfileId=$q.selectedProfileId;expectedTextIdentity=$q.textIdentity}} -TimeoutSeconds 610
   if($res.status -ceq 'start_completed'){
    $rt=$res.runtime;Require ($rt.requestId -ceq $q.requestId -and $rt.hostInstance -ceq $q.hostInstance -and $rt.profileId -ceq $q.selectedProfileId -and $rt.state -ceq 'Ready' -and $rt.compute -cmatch '^GPU' -and $rt.context -is [long] -and $rt.context -gt 0)
    $receipt=[ordered]@{status='start_completed';requestId=$q.requestId;profileId=$rt.profileId;context=$rt.context;compute=$rt.compute;proposalSha256=$ConfirmProposalSha256}

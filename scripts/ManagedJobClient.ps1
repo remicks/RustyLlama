@@ -29,7 +29,7 @@ function Invoke-RustyLlamaManagedJob {
       [Parameter(Mandatory)][string]$ExpectedHostExecutable,
       [Parameter(Mandatory)][string]$StatusPath,
       [ValidateRange(15,610)][int]$TimeoutSeconds=185,
-      [ValidateSet('1.0.7','1.0.8','1.0.9','1.0.10','1.0.11','1.0.12')][string]$ExpectedHostVersion='1.0.12',
+      [ValidateSet('1.0.7','1.0.8','1.0.9','1.0.10','1.0.11','1.0.12','1.0.13','1.0.14')][string]$ExpectedHostVersion='1.0.14',
       [string]$ExpectedHostSha256
     )
     $ErrorActionPreference='Stop'
@@ -65,17 +65,17 @@ function Invoke-RustyLlamaManagedJob {
             $payload=[ordered]@{}; foreach($k in $Request.Keys){$payload[$k]=$Request[$k]}
             $payload.hostInstance=$status.brokerInstance; $payload.requestId=[Guid]::NewGuid().ToString('N')
         } elseif($Request.operation -ceq 'image') {
-            if($ExpectedHostVersion -cnotin @('1.0.8','1.0.9','1.0.10','1.0.11','1.0.12') -or !$ExpectedHostSha256 -or
+            if($ExpectedHostVersion -cnotin @('1.0.8','1.0.9','1.0.10','1.0.11','1.0.12','1.0.13','1.0.14') -or !$ExpectedHostSha256 -or
                 $Request.hostInstance -cne $status.brokerInstance -or $Request.requestId -cnotmatch '^[a-f0-9]{32}$' -or
                 $Request.timeoutSeconds -lt 30 -or $Request.timeoutSeconds -gt 600 -or $TimeoutSeconds -lt ($Request.timeoutSeconds+5)){throw 'IMAGE_PROPOSAL_IDENTITY'}
             $payload=$Request
         } elseif($Request.operation -ceq 'start') {
-            if($ExpectedHostVersion -cnotin @('1.0.9','1.0.10','1.0.11','1.0.12') -or !$ExpectedHostSha256 -or
+            if($ExpectedHostVersion -cnotin @('1.0.9','1.0.10','1.0.11','1.0.12','1.0.13','1.0.14') -or !$ExpectedHostSha256 -or
                 $Request.hostInstance -cne $status.brokerInstance -or $Request.requestId -cnotmatch '^[a-f0-9]{32}$' -or
                 $Request.timeoutSeconds -lt 30 -or $Request.timeoutSeconds -gt 600 -or $TimeoutSeconds -lt ($Request.timeoutSeconds+5)){throw 'START_PROPOSAL_IDENTITY'}
             $payload=$Request
         } elseif($Request.operation -cin @('stop','restart')) {
-            if($ExpectedHostVersion -cnotin @('1.0.10','1.0.11','1.0.12') -or !$ExpectedHostSha256 -or
+            if($ExpectedHostVersion -cnotin @('1.0.10','1.0.11','1.0.12','1.0.13','1.0.14') -or !$ExpectedHostSha256 -or
                 $Request.hostInstance -cne $status.brokerInstance -or $Request.requestId -cnotmatch '^[a-f0-9]{32}$' -or
                 $Request.timeoutSeconds -lt 30 -or $Request.timeoutSeconds -gt 600 -or $TimeoutSeconds -lt ($Request.timeoutSeconds+5)){throw 'LIFECYCLE_PROPOSAL_IDENTITY'}
             $payload=$Request

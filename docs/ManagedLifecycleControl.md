@@ -1,6 +1,6 @@
 # Managed local lifecycle control
 
-The optional current-user broker supports typed status, Start, managed text, image, Stop and Restart. The packaged wrapper binds the exact reviewed 1.0.12 executable and hash. User/manual controls and Gaming Mode retain priority. Same-user local IPC is not a security boundary against hostile software running as the same Windows identity. No arbitrary process control or model path is accepted.
+The optional current-user broker supports typed status, Start, managed text, image, Stop and Restart. The packaged wrapper binds the exact reviewed 1.0.14 executable and hash. User/manual controls and Gaming Mode retain priority. Same-user local IPC is not a security boundary against hostile software running as the same Windows identity. No arbitrary process control or model path is accepted.
 
 ## Current capability matrix
 
@@ -28,10 +28,10 @@ Use `operation:"restart"` only for explicitly authorized Restart. Other operatio
 
 ## Explicit client workflow (only after reviewed future install)
 
-The package's `Invoke-ManagedLifecycle.ps1` accepts Capture or Execute and `-Action stop|restart`; it pins exact current host 1.0.12 SHA, process/pipe identity, ordinary local proposal directory and a single reviewed immutable proposal digest. Capture is read-only. Execute demands exact proposal SHA and fresh unchanged authenticated capability, writes exclusive attempt marker before dispatch. An attempt without receipt remains unknown/no retry; inspect fresh status. Use only a specifically authorized action; no standing permission is implied. The client cannot launch an absent host or execute arbitrary commands. Start remains `Invoke-ManagedStart.ps1`.
+The package's `Invoke-ManagedLifecycle.ps1` accepts Capture or Execute and `-Action stop|restart`; it pins exact current host 1.0.14 SHA, process/pipe identity, ordinary local proposal directory and a single reviewed immutable proposal digest. Capture is read-only. Execute demands exact proposal SHA and fresh unchanged authenticated capability, writes exclusive attempt marker before dispatch. An attempt without receipt remains unknown/no retry; inspect fresh status. Use only a specifically authorized action; no standing permission is implied. The client cannot launch an absent host or execute arbitrary commands. Start remains `Invoke-ManagedStart.ps1`.
 
 ```powershell
-$common=@{ExpectedHostExecutable='<exact approved installed exe>';ExpectedHostSha256='<approved 1.0.12 SHA>';StatusPath='<connection.json>';ProposalFile='<new ordinary local proposal.json>'}
+$common=@{ExpectedHostExecutable='<exact approved installed exe>';ExpectedHostSha256='<approved 1.0.14 SHA>';StatusPath='<connection.json>';ProposalFile='<new ordinary local proposal.json>'}
 & .\Invoke-ManagedLifecycle.ps1 @common -Mode Capture -Action restart
 # After specific approval of the captured action/identity (not a generic implicit approval):
 & .\Invoke-ManagedLifecycle.ps1 @common -Mode Execute -Action restart -ConfirmProposalSha256 '<reviewed proposal SHA>'

@@ -14,7 +14,7 @@ try {
   $status=if(Test-Path -LiteralPath $statusPath){Get-Content -LiteralPath $statusPath -Raw|ConvertFrom-Json -AsHashtable}else{$null}
  }while(($null -eq $status -or $status.state -ne 'Ready') -and [DateTime]::UtcNow -lt $until)
  if($status.state -ne 'Ready'){throw 'Synthetic fixture not ready'}
- $common=@{ExpectedHostExecutable=$FixtureExe;ExpectedHostVersion='1.0.12';ExpectedHostSha256=$hostHash;StatusPath=$statusPath}
+ $common=@{ExpectedHostExecutable=$FixtureExe;ExpectedHostVersion='1.0.14';ExpectedHostSha256=$hostHash;StatusPath=$statusPath}
  $cap=Invoke-RustyLlamaManagedJob @common -Request @{protocol=1;operation='status'}
  $image=$cap.runtime.imageDispatch
  if($cap.status -ne 'ok' -or !$image.available){throw 'Synthetic image capability unavailable'}
@@ -30,7 +30,7 @@ try {
    $m.width -ne 512 -or $m.height -ne 512 -or $m.seed -ne 42){throw 'Managed image typed receipt mismatch'}
  $file=Join-Path $FixtureRoot $m.outputRelativePath
  if((Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant() -cne $m.sha256 -or (Get-Item -LiteralPath $file).Length -ne $m.byteLength){throw 'Managed image output identity mismatch'}
- 'PASS: Actual v1.0.12 typed PowerShell image request through synthetic host, exact reviewed IDs and identities, image path/hash/size, exact prior text restored.'
+ 'PASS: Actual v1.0.14 typed PowerShell image request through synthetic host, exact reviewed IDs and identities, image path/hash/size, exact prior text restored.'
  $replay=Invoke-RustyLlamaManagedJob @common -Request $request -TimeoutSeconds 65
  if($replay.status -ne 'rejected'){throw 'Image request replay was not rejected'}
  'PASS: Typed PowerShell image replay rejected; no raw fallback.'

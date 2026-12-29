@@ -18,7 +18,8 @@ internal static class ManagedImageClientFixture
         var profile=new ModelProfile{Name="Synthetic managed text",Executable=exe,Model=model,Context=8192,Port=n,Runtime="llama.cpp",Acceleration="Vulkan"};
         var prefs=store.Load();prefs.ManagedJobs=true;prefs.Profiles.Add(profile);prefs.SelectedId=profile.Id;
         prefs.Image=new(){Executable=sdcli,Model=image,Family="SDXL",Backend="Vulkan"};store.Save(prefs);
-        await using var server=new ModelServer(store,false,true);
+        var pin=Directory.EnumerateFiles(runtime).ToDictionary(p=>Path.GetFileName(p),p=>Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))).ToLowerInvariant(),StringComparer.OrdinalIgnoreCase);
+        await using var server=new ModelServer(store,false,true,pin);
         if(start)await server.StartAsync(profile);
         var deadline=DateTime.UtcNow.AddSeconds(90);
         while(!File.Exists(Path.Combine(root,"finish.flag"))&&DateTime.UtcNow<deadline){if(blocked&&File.Exists(Path.Combine(root,"release-port.flag"))){port.Stop();blocked=false;}await Task.Delay(100);}

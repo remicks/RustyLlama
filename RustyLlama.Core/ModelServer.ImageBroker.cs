@@ -2,18 +2,32 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace RustyLlama;
 
 public sealed record ManagedImageJobRequest(string? PresetId, string? Prompt, int? Seed,
-    string? ExpectedSelectedProfileId, string? ExpectedTextIdentity, string? ExpectedImageIdentity);
+    string? ExpectedSelectedProfileId, string? ExpectedTextIdentity, string? ExpectedImageIdentity,
+    string? Mode=null,string? ReferenceSha256=null,long? ReferenceByteLength=null,int? StrengthPercent=null);
 public sealed record ManagedImageJobReceipt(string RequestId, string HostInstance, string PresetId, string ImageIdentity,
     string? OutputId, string? OutputRelativePath, string? Sha256, long? ByteLength, int? Width, int? Height,
-    int Seed, double ElapsedSeconds, string? PriorTextProfileId, string? RestoredTextProfileId, string Restoration);
+    int Seed, double ElapsedSeconds, string? PriorTextProfileId, string? RestoredTextProfileId, string Restoration,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? Mode=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? ReferenceSha256=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] long? ReferenceByteLength=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? StrengthPercent=null);
 public sealed record ManagedImagePreset(string Id,int Width,int Height,int Steps);
 
 public sealed partial class ModelServer
 {
+    private readonly IReadOnlyDictionary<string,string> referenceRuntimeManifest;
+    private static readonly object ReferenceInputCapability=new { mode="img2img",format="png-rgb8",maxBytes=ManagedPngVerifier.MaxBytes,
+        maxPixels=4_194_304,maxDimension=4096,minStrengthPercent=20,maxStrengthPercent=60 };
+    private bool ReferenceAvailable(ImageProfile image)
+    {
+        try { ManagedImageReference.CheckInbox(store.LocalFolder);return image.Family=="SDXL"&&image.Backend=="Vulkan"&&ManagedImageRuntimePin.Probe(image.Executable,referenceRuntimeManifest); }
+        catch{return false;}
+    }
     private static readonly ManagedImagePreset[] ImagePresets =
     [
         new("sdxl-draft-512",512,512,12),
@@ -80,11 +94,11 @@ public sealed partial class ModelServer
         if(hash){using var fd=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);ManagedPngVerifier.CheckFinalHandle(fd.SafeFileHandle,path);h=Convert.ToHexString(SHA256.HashData(fd)).ToLowerInvariant();}
         return new { length=f.Length,writeTicks=f.LastWriteTimeUtc.Ticks,sha256=h };
     }
-    private static string TextDispatchIdentity(ModelProfile p) =>
-        Digest(JsonSerializer.Serialize(new { profile=p, executable=FileIdentity(p.Executable,true), model=FileIdentity(p.Model,false) }));
-    private static string ImageDispatchIdentity(ImageProfile p) =>
-        Digest(JsonSerializer.Serialize(new { profile=p, executable=FileIdentity(p.Executable,true), model=FileIdentity(p.Model,false) }));
-    private ImageDispatchSnapshot CaptureImageDispatch()
+    private static string TextDispatchIdentity(ModelProfile p,StatusRuntimeProofs? statusProofs=null) =>
+        Digest(JsonSerializer.Serialize(new { profile=p, executable=statusProofs is null?FileIdentity(p.Executable,true):statusProofs.Identity(p.Executable), model=FileIdentity(p.Model,false) }));
+    private static string ImageDispatchIdentity(ImageProfile p,StatusRuntimeProofs? statusProofs=null) =>
+        Digest(JsonSerializer.Serialize(new { profile=p, executable=statusProofs is null?FileIdentity(p.Executable,true):statusProofs.Identity(p.Executable), model=FileIdentity(p.Model,false) }));
+    private ImageDispatchSnapshot CaptureImageDispatch(StatusRuntimeProofs? statusProofs=null)
     {
         if(!ManagedJobs || GamingMode || ManagedRestartRequired || Jobs.Snapshot.Paused || State=="Failed" || Volatile.Read(ref shuttingDown)!=0)
             throw new InvalidOperationException("Managed image dispatch is unavailable.");
@@ -102,20 +116,24 @@ public sealed partial class ModelServer
             !string.IsNullOrEmpty(image.Encoder) || !string.IsNullOrEmpty(image.Vae))
             throw new InvalidOperationException("Managed image dispatch requires the saved SDXL Base 1.0 Vulkan profile.");
         image.Validate();
-        var textIdentity=Digest(JsonSerializer.Serialize(new {epoch,identity=TextDispatchIdentity(text)}));var imageIdentity=ImageDispatchIdentity(image);
+        var textIdentity=Digest(JsonSerializer.Serialize(new {epoch,identity=TextDispatchIdentity(text,statusProofs)}));var imageIdentity=ImageDispatchIdentity(image,statusProofs);
         if(epoch!=DesiredEpoch || GamingMode || Volatile.Read(ref shuttingDown)!=0)throw new InvalidOperationException("Desired model configuration changed.");
         return new(epoch,prefs.SelectedId,textIdentity,imageIdentity,text,image);
     }
-    internal object ImageDispatchStatus()
+    private object ImageDispatchStatus(StatusRuntimeProofs proofs)
     {
         try
         {
-            var s=CaptureImageDispatch();
-            return new { available=true, selectedProfileId=(string?)s.SelectedId,textIdentity=(string?)s.TextIdentity,imageIdentity=(string?)s.ImageIdentity,presets=ImagePresets };
+            proofs.Cancellation.ThrowIfCancellationRequested();
+            var s=CaptureImageDispatch(proofs);
+            var referenceInput=ReferenceAvailable(s.ImageProfile)?ReferenceInputCapability:null;
+            proofs.Cancellation.ThrowIfCancellationRequested();
+            return new { available=true, selectedProfileId=(string?)s.SelectedId,textIdentity=(string?)s.TextIdentity,imageIdentity=(string?)s.ImageIdentity,presets=ImagePresets,referenceInput };
         }
+        catch(OperationCanceledException) when(proofs.Cancellation.IsCancellationRequested){throw;}
         catch
         {
-            return new { available=false, selectedProfileId=(string?)null,textIdentity=(string?)null,imageIdentity=(string?)null,presets=ImagePresets };
+            return new { available=false, selectedProfileId=(string?)null,textIdentity=(string?)null,imageIdentity=(string?)null,presets=ImagePresets,referenceInput=(object?)null };
         }
     }
     private static bool SameDispatch(ImageDispatchSnapshot a,ImageDispatchSnapshot b) =>
@@ -158,12 +176,17 @@ public sealed partial class ModelServer
             !IsHexIdentity(args.ExpectedImageIdentity) || args.ExpectedSelectedProfileId is not {Length:32} id ||
             !Guid.TryParseExact(id,"N",out _))
             return new(1,"rejected","INVALID_IMAGE_REQUEST");
+        bool referenceMode=args.Mode=="img2img";
+        if(referenceMode ? (!ManagedImageReference.ValidDigest(args.ReferenceSha256)||args.ReferenceByteLength is not (>=45 and <=ManagedPngVerifier.MaxBytes)||args.StrengthPercent is not (>=20 and <=60)) :
+            (args.Mode is not (null or "txt2img") || args.ReferenceSha256 is not null || args.ReferenceByteLength is not null || args.StrengthPercent is not null))
+            return new(1,"rejected","INVALID_IMAGE_REFERENCE_REQUEST");
         var preset=ImagePresets.SingleOrDefault(p=>p.Id==args.PresetId);
         if(preset is null)return new(1,"rejected","INVALID_IMAGE_PRESET");
         ImageDispatchSnapshot submitted;
         try{submitted=CaptureImageDispatch();}catch{return new(1,"rejected","IMAGE_PROFILE_UNAVAILABLE");}
         if(submitted.SelectedId!=id || submitted.TextIdentity!=args.ExpectedTextIdentity || submitted.ImageIdentity!=args.ExpectedImageIdentity)
             return new(1,"rejected","IMAGE_PROFILE_IDENTITY_MISMATCH");
+        if(referenceMode&&!ReferenceAvailable(submitted.ImageProfile))return new(1,"rejected","IMAGE_REFERENCE_UNAVAILABLE");
         using var lease=await Jobs.EnterAsync("Managed image",caller).ConfigureAwait(false);
         lease.Token.ThrowIfCancellationRequested();
         ImageDispatchSnapshot current;
@@ -172,6 +195,24 @@ public sealed partial class ModelServer
         string root;
         try{root=ManagedPngVerifier.EnsureOutputRoot(store.LocalFolder);}catch{return new(1,"rejected","IMAGE_OUTPUT_ROOT_INVALID");}
 
+        ManagedImageReference? reference=null;
+        ManagedImageRuntimePin? runtimePin=null;
+        if(referenceMode)
+        {
+            try
+            {
+                if(!ReferenceAvailable(current.ImageProfile))return new(1,"rejected","IMAGE_REFERENCE_UNAVAILABLE");
+                reference=ManagedImageReference.Load(store.LocalFolder,args.ReferenceSha256!,args.ReferenceByteLength!.Value,args.StrengthPercent!.Value,lease.Token);
+            }
+            catch(OperationCanceledException){return new(1,"cancelled","IMAGE_CANCELLED");}
+            catch{return new(1,"rejected","IMAGE_REFERENCE_INVALID");}
+            try{runtimePin=ManagedImageRuntimePin.Acquire(current.ImageProfile.Executable,referenceRuntimeManifest,lease.Token);}
+            catch(OperationCanceledException){reference.Dispose();return new(1,"cancelled","IMAGE_CANCELLED");}
+            catch{reference.Dispose();return new(1,"rejected","IMAGE_REFERENCE_UNAVAILABLE");}
+        }
+
+        using var runtimeLifetime=runtimePin;
+        using var referenceLifetime=reference;
         var clock=Stopwatch.StartNew();
         bool phase=false, priorReady=false, cancelled=false, entered=false;
         ModelProfile? priorIdle=null;
@@ -200,8 +241,10 @@ public sealed partial class ModelServer
                 throw new OperationCanceledException("Image desired state changed.");
             Compute="Vulkan image engine";
             SetState("Imaging","Managed image running; text restoration is guarded.");
-            generated=await new ImageGenerator().GenerateAsync(current.ImageProfile,
-                new(args.Prompt!,preset.Width,preset.Height,preset.Steps,args.Seed.Value),root,cancellation.Token,managed:true).ConfigureAwait(false);
+            var imageRequest=new ImageRequest(args.Prompt!,preset.Width,preset.Height,preset.Steps,args.Seed.Value);
+            var generator=new ImageGenerator();
+            generated=reference is null?await generator.GenerateAsync(current.ImageProfile,imageRequest,root,cancellation.Token,managed:true).ConfigureAwait(false):
+                await generator.GenerateManagedReferenceAsync(current.ImageProfile,imageRequest,root,cancellation.Token,reference,runtimePin!).ConfigureAwait(false);
             if(generated.Verification is null)throw new IOException("Managed image verification missing.");
         }
         catch(OperationCanceledException){cancelled=true;error="IMAGE_CANCELLED";}
@@ -294,7 +337,8 @@ public sealed partial class ModelServer
         {
             var metadata=new ManagedImageJobReceipt(request.RequestId!,request.HostInstance!,preset.Id,current.ImageIdentity,
                 outputId,relative,sha,bytes,width,height,args.Seed.Value,clock.Elapsed.TotalSeconds,
-                priorReady?current.SelectedId:null,restore=="restored"?current.SelectedId:null,restore);
+                priorReady?current.SelectedId:null,restore=="restored"?current.SelectedId:null,restore,
+                reference is null?null:"img2img",reference?.Metadata.Sha256,reference?.Metadata.ByteLength,reference?.StrengthPercent);
             if(cancelled)return new(1,"cancelled","IMAGE_CANCELLED",Image:metadata);
             if(outputId is null)return new(1,"rejected",quarantined?"IMAGE_RUNTIME_QUARANTINED":error??"IMAGE_RENDER_FAILED",Image:metadata);
             if(restore is "restored" or "not_needed")return new(1,"image_completed",Image:metadata);

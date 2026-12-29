@@ -126,7 +126,7 @@ public sealed class ManagedJobPipe : IAsyncDisposable
                 result = request.Operation switch
                 {
                     "status" when request.ProfileId is null && request.Messages is null && request.MaxTokens is null && request.Reasoning is null && request.ExpectedModelBytes is null && request.ExpectedModelType is null && request.RuntimeSha256 is null && request.ModelFileSize is null && request.ModelLastWriteTicks is null && request.HostInstance is null && request.RequestId is null && request.Image is null && request.Start is null && request.Control is null
-                        => new(1, "ok", Runtime: server.BrokerStatus()),
+                        => new(1, "ok", Runtime: server.BrokerStatus(connection.Token)),
                     "byte" when request.Image is null && request.Start is null && request.Control is null && Admit(request) => await server.RunBrokerByteAsync(request, connection.Token).ConfigureAwait(false),
                     "image" when request.Start is null && request.Control is null && Admit(request) => await server.RunBrokerImageAsync(request, connection.Token).ConfigureAwait(false),
                     "start" when request.Image is null && request.Control is null && Admit(request) => await server.RunBrokerStartAsync(request, connection.Token).ConfigureAwait(false),

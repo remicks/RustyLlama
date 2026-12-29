@@ -4,7 +4,11 @@ namespace RustyLlama;
 
 public sealed record ManagedStartRequest(string? ExpectedSelectedProfileId,string? ExpectedTextIdentity);
 public sealed record ManagedStopDiagnostic(string Reason,string? ProfileId,string? RequestId,DateTimeOffset Utc,string Cleanup);
-public sealed record ManagedByteFailureDiagnostic(string RequestId,string Reason,string Phase,bool Dispatched,DateTimeOffset Utc,string Cleanup);
+public sealed record ManagedByteFailureDiagnostic(string RequestId,string Reason,string Phase,bool Dispatched,DateTimeOffset Utc,string Cleanup)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ResponseDetail { get; init; }
+}
 public sealed record ManagedStopIntent(string Reason,DateTimeOffset Utc);
 public sealed record ManagedStartFailure(string Code,string ProfileId,string? RequestId,DateTimeOffset Utc,bool RecoveryAvailable);
 
@@ -23,12 +27,12 @@ public sealed partial class ModelServer
         if(ManagedJobs)Volatile.Write(ref lastManagedStop,new(reason,profileId,requestId,DateTimeOffset.UtcNow,
             ManagedRestartRequired?"unverified":"verified"));
     }
-    private void RecordByteFailure(ManagedJobRequest request,string code,string phase,bool dispatched)
+    private void RecordByteFailure(ManagedJobRequest request,string code,string phase,bool dispatched,ByteResponseDetail? responseDetail=null)
     {
         if(ManagedJobs && Guid.TryParseExact(request.RequestId,"N",out _))
         {
             Volatile.Write(ref lastByteFailure,new(request.RequestId!,code,phase,dispatched,DateTimeOffset.UtcNow,
-                dispatched?(ManagedRestartRequired?"unverified":"verified"):"not_dispatched"));
+                dispatched?(ManagedRestartRequired?"unverified":"verified"):"not_dispatched") { ResponseDetail=responseDetail?.ToString() });
             WriteStatus();
         }
     }
@@ -36,7 +40,7 @@ public sealed partial class ModelServer
         lastStopIntent=Volatile.Read(ref lastStopIntent),lastStartFailure=Volatile.Read(ref lastStartFailure),restartRequired=ManagedRestartRequired };
 
     private sealed record StartSnapshot(long Epoch, string SelectedId,string Identity,string FileIdentity,ModelProfile Profile);
-    private StartSnapshot CaptureStart(bool requireStopped)
+    private StartSnapshot CaptureStart(bool requireStopped,StatusRuntimeProofs? statusProofs=null)
     {
         if(!ManagedJobs || GamingMode || ManagedRestartRequired || Jobs.Snapshot.Paused || ImageBusy || Volatile.Read(ref shuttingDown)!=0)
             throw new InvalidOperationException("Managed explicit start unavailable.");
@@ -49,22 +53,24 @@ public sealed partial class ModelServer
         var p=selected[0];p.Validate();
         if(requireStopped && idleProfile is { } sleeping && ProfileIdentity(sleeping)!=ProfileIdentity(p))
             throw new InvalidOperationException("Idle snapshot changed; use native start.");
-        var fileIdentity=TextDispatchIdentity(p);
+        var fileIdentity=TextDispatchIdentity(p,statusProofs);
         if(requireStopped && State=="Failed" && (Volatile.Read(ref recoverablePortFailure) is not { } prior || prior.ProfileIdentity!=ProfileIdentity(p)||prior.FileIdentity!=fileIdentity))
             throw new InvalidOperationException("Only exact verified-clean local port failure may be recovered explicitly.");
         var identity=Digest(JsonSerializer.Serialize(new {epoch,identity=fileIdentity}));
         if(epoch!=DesiredEpoch || GamingMode || Volatile.Read(ref shuttingDown)!=0)throw new InvalidOperationException("Desired start state changed.");
         return new(epoch,p.Id,identity,fileIdentity,p);
     }
-    internal object StartControlStatus()
+    private object StartControlStatus(StatusRuntimeProofs proofs)
     {
         try
         {
+            proofs.Cancellation.ThrowIfCancellationRequested();
             var q=Jobs.Snapshot;
             if(q.Active is not null||q.Queued!=0)throw new InvalidOperationException();
-            var s=CaptureStart(true);
+            var s=CaptureStart(true,proofs);
             return new {available=true,selectedProfileId=(string?)s.SelectedId,textIdentity=(string?)s.Identity,recoveryOnly=State=="Failed"};
         }
+        catch(OperationCanceledException) when(proofs.Cancellation.IsCancellationRequested){throw;}
         catch{return new {available=false,selectedProfileId=(string?)null,textIdentity=(string?)null,recoveryOnly=false};}
     }
     private static bool SameStart(StartSnapshot a,StartSnapshot b)=>a.Epoch==b.Epoch&&a.SelectedId==b.SelectedId&&a.Identity==b.Identity;

@@ -29,7 +29,7 @@ process are retired and a fresh session key is created.
 ## PowerShell 7 client
 
 Dot-source `scripts\ManagedJobClient.ps1` and call `Invoke-RustyLlamaManagedJob` with an in-memory request and
-the trusted **exact executable path** of RustyLlama v1.0.12 and the exact per-user connection.json path. The following is
+the trusted **exact executable path** of RustyLlama v1.0.14 and the exact per-user connection.json path. The following is
 a status-only example (no model generation):
 
 ```powershell
@@ -63,6 +63,14 @@ Incomplete request must finish within five seconds. Closing the pipe cancels the
 - Response: protocol=1, status=ok/draft_unverified/rejected/cancelled, optional error code, optional runtime metadata
   or draft text/promptTokens/completionTokens/tokensPerSecond. No endpoint, authentication token or private exception dump.
   The client must not automatically retry a failure.
+- A failed managed text response may expose an optional fixed `runtime.lifecycle.lastByteFailure.responseDetail`
+  on a later authenticated status request. It is omitted for failures outside response interpretation. `FinishLength`
+  means the runtime supplied a `length` finish reason; `FinishNotStop` means another non-stop reason. Other bounded
+  labels identify the first failed shape, role, tool call, content, usage, accounting or timings check. `MalformedJson`
+  denotes a completion body that could not be parsed, retaining the existing generation transport error and phase.
+  The existing reason, phase, dispatch and cleanup fields are unchanged. No raw response, prompt, token counts,
+  exception text or runtime-supplied labels are stored in this diagnostic. It is in-memory, session-local evidence,
+  not a reason to relax validation, transfer a lease early, restart a runtime or retry a failed request.
 
 Native tests use only simulated backend and public synthetic prompts. A real GPU/model test is a separate gate.
 For the optional managed image operation, see ManagedImageDispatch.md. Host version gating is explicit; no automatic migration/fallback.

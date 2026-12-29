@@ -18,14 +18,18 @@ public sealed partial class ModelServer
             throw new InvalidOperationException("Byte runtime hash changed.");
         token.ThrowIfCancellationRequested();
     }
-    internal object BrokerStatus()
+    internal object BrokerStatus(CancellationToken cancellation = default)
     {
+        cancellation.ThrowIfCancellationRequested();
+        using var proofs=new StatusRuntimeProofs(cancellation);
         var s = Jobs.Snapshot;
         var p = ActiveProfile ?? idleProfile;
-        return new { mode = "managed", profileId = p?.Id, profileName = p?.Name, context = p?.Context,
+        var status=new { mode = "managed", profileId = p?.Id, profileName = p?.Name, context = p?.Context,
             compute = Compute, state = State, gamingMode = GamingMode, active = s.Active, queued = s.Queued,
-            idleWake = idleProfile is not null, imageDispatch=ImageDispatchStatus(), startControl=StartControlStatus(), lifecycleControl=ReadyLifecycleStatus(),
+            idleWake = idleProfile is not null, imageDispatch=ImageDispatchStatus(proofs), startControl=StartControlStatus(proofs), lifecycleControl=ReadyLifecycleStatus(proofs),
             lifecycle=LifecycleDiagnostics() };
+        cancellation.ThrowIfCancellationRequested();
+        return status;
     }
     internal async Task<ManagedJobResponse> RunBrokerByteAsync(ManagedJobRequest request, CancellationToken token)
     {
@@ -53,6 +57,7 @@ public sealed partial class ModelServer
                 prefs.Profiles.Count(p => p.Id == id && ProfileIdentity(p) == identity) != 1)
                 throw new InvalidOperationException("Byte profile identity changed.");
         }
+        ByteResponseDetail? responseDetail = null;
         async Task<JsonDocument> Send(string route, object? body = null)
         {
             CheckIdentity();
@@ -61,7 +66,9 @@ public sealed partial class ModelServer
             if (body is not null) req.Content = new StringContent(JsonSerializer.Serialize(body, ManagedJobPipe.Wire), Encoding.UTF8, "application/json");
             using var reply = await http.SendAsync(req, lease.Token).ConfigureAwait(false);
             reply.EnsureSuccessStatusCode();
-            return JsonDocument.Parse(await reply.Content.ReadAsByteArrayAsync(lease.Token).ConfigureAwait(false));
+            try { return JsonDocument.Parse(await reply.Content.ReadAsByteArrayAsync(lease.Token).ConfigureAwait(false)); }
+            catch (JsonException) when (route == "/v1/chat/completions")
+            { responseDetail = ByteResponseDetail.MalformedJson; throw; }
         }
         LastUsedUtc = DateTime.UtcNow;
         bool dispatched = false;
@@ -97,19 +104,8 @@ public sealed partial class ModelServer
             using var generated = await Send("/v1/chat/completions", new { model = profile.Model, messages, temperature = 0.1,
                 seed = 42, reasoning_effort = request.Reasoning, chat_template_kwargs = kwargs, max_tokens = limit, stream = false, cache_prompt = false });
             phase="generation_identity"; CheckIdentity(); ValidateBytePinFiles(profile, request, lease.Token);
-            phase="response_validation"; var r = generated.RootElement; var choices = r.GetProperty("choices");
-            if (choices.GetArrayLength() != 1 || choices[0].GetProperty("finish_reason").GetString() != "stop")
-                throw new JsonException("Incomplete generation.");
-            var message = choices[0].GetProperty("message");
-            if (message.GetProperty("role").GetString() != "assistant" || message.TryGetProperty("tool_calls", out _)) throw new JsonException();
-            var output = message.GetProperty("content").GetString();
-            var usage = r.GetProperty("usage"); int input = usage.GetProperty("prompt_tokens").GetInt32(), completion = usage.GetProperty("completion_tokens").GetInt32();
-            if (string.IsNullOrWhiteSpace(output) || Encoding.UTF8.GetByteCount(output) > 65536 || output.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) ||
-                input <= 0 || Math.Abs((long)input - n) > 16 || completion < 1 || completion > limit || (long)input + completion > profile.Context) throw new JsonException();
-            double? rate = null;
-            if (r.TryGetProperty("timings", out var timings) && timings.TryGetProperty("predicted_per_second", out var speed) &&
-                speed.TryGetDouble(out var v) && double.IsFinite(v) && v > 0) rate = v;
-            return new(1, "draft_unverified", Text: output, PromptTokens: input, CompletionTokens: completion, TokensPerSecond: rate);
+            phase="response_validation";
+            return ValidateByteResponse(generated.RootElement, n, limit, profile.Context, ref responseDetail);
         }
         catch(Exception ex)
         {
@@ -117,7 +113,7 @@ public sealed partial class ModelServer
             // own process under the lease, never hand the GPU to the next job early.
             if (dispatched) await QuarantineFailedJobAsync(request.RequestId).ConfigureAwait(false);
             string error=ex is OperationCanceledException?"BYTE_CANCELLED":phase switch { "runtime_preflight"=>"BYTE_RUNTIME_PREFLIGHT_FAILED", "template_tokenization"=>"BYTE_TOKENIZATION_FAILED", "generation_transport"=>"BYTE_GENERATION_TRANSPORT_FAILED", "generation_identity"=>"BYTE_GENERATION_IDENTITY_FAILED", _=>"BYTE_RESPONSE_VALIDATION_FAILED" };
-            RecordByteFailure(request,error,phase,dispatched);
+            RecordByteFailure(request,error,phase,dispatched,ex is OperationCanceledException ? null : responseDetail);
             if(ex is OperationCanceledException)throw;
             return new(1,"rejected",error);
         }

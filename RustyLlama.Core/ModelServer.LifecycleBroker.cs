@@ -8,9 +8,9 @@ public sealed record ManagedLifecycleRequest(string? ExpectedSelectedProfileId,s
 public sealed partial class ModelServer
 {
     private sealed record ReadyControlSnapshot(StartSnapshot Saved,Process Owner,string OwnerIdentity);
-    private ReadyControlSnapshot CaptureReadyControl()
+    private ReadyControlSnapshot CaptureReadyControl(StatusRuntimeProofs? statusProofs=null)
     {
-        var saved=CaptureStart(false);
+        var saved=CaptureStart(false,statusProofs);
         if(!OwnedExactReady(saved.Profile)||process is not {HasExited:false} owner)
             throw new InvalidOperationException("Exact Ready owner required.");
         // Opaque owner identity changes even if an idle-unload / wake returns the same profile
@@ -20,14 +20,19 @@ public sealed partial class ModelServer
             throw new InvalidOperationException("Ready owner changed.");
         return new(saved,owner,ownerIdentity);
     }
-    internal object ReadyLifecycleStatus()
+    private object ReadyLifecycleStatus(StatusRuntimeProofs proofs)
     {
         try
         {
+            proofs.Cancellation.ThrowIfCancellationRequested();
             var q=Jobs.Snapshot;if(q.Active is not null||q.Queued!=0)throw new InvalidOperationException();
-            var s=CaptureReadyControl();
+            // An owner-less state cannot produce a Ready control proof. Avoid a full hash to
+            // prove an already unavailable capability; CaptureReadyControl still rechecks it.
+            if(!IsReady || process is null || ActiveProfile is null)throw new InvalidOperationException();
+            var s=CaptureReadyControl(proofs);
             return new {available=true,selectedProfileId=(string?)s.Saved.SelectedId,ownerIdentity=(string?)s.OwnerIdentity,operations=new[]{"stop","restart"}};
         }
+        catch(OperationCanceledException) when(proofs.Cancellation.IsCancellationRequested){throw;}
         catch{return new {available=false,selectedProfileId=(string?)null,ownerIdentity=(string?)null,operations=new[]{"stop","restart"}};}
     }
     private static bool SameReadyControl(ReadyControlSnapshot a,ReadyControlSnapshot b)=>

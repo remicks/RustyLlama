@@ -65,6 +65,8 @@ internal static class FakeServer
                 {
                     if (new string(chars).Contains("DELAY_GENERATION_UI")) await Task.Delay(15000); else if (new string(chars).Contains("DELAY_GENERATION")) await Task.Delay(5000);
                     body = "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":\"Broker draft.\"}}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":4},\"timings\":{\"predicted_per_second\":42}}";
+                    var responseFixture=Path.Combine(Path.GetDirectoryName(Value("-m"))!,"byte-response-fixture.json");
+                    if(File.Exists(responseFixture)) body=File.ReadAllText(responseFixture);
                 }
             }
             if (path == "/slots")

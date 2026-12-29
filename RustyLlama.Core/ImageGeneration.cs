@@ -41,8 +41,14 @@ public sealed class ImageTerminationUnverifiedException() : IOException("Image r
 public sealed class ImageGenerator
 {
     public static ProcessStartInfo BuildStartInfo(ImageProfile profile, ImageRequest request, string promptFile, string output)
+        => BuildStartInfo(profile,request,promptFile,output,null,null);
+
+    private static ProcessStartInfo BuildStartInfo(ImageProfile profile, ImageRequest request, string promptFile, string output,
+        string? referencePath,int? strengthPercent)
     {
         profile.Validate(); request.Validate();
+        if(referencePath is not null && (profile.Family!="SDXL" || profile.Backend!="Vulkan" || strengthPercent is not (>=20 and <=60)))
+            throw new InvalidOperationException("Managed reference generation requires reviewed SDXL Vulkan strength.");
         var info = new ProcessStartInfo(profile.Executable) { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
             RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, WorkingDirectory = Path.GetDirectoryName(profile.Executable)! };
         void Add(params string[] args) { foreach (var a in args) info.ArgumentList.Add(a); }
@@ -51,6 +57,11 @@ public sealed class ImageGenerator
             "--steps", request.Steps.ToString(CultureInfo.InvariantCulture), "--seed", request.Seed.ToString(CultureInfo.InvariantCulture), "--output", output,
             "--backend", profile.Backend == "CPU" ? "cpu" : "diffusion=vulkan0,te=cpu,vae=cpu", "--offload-to-cpu", "--disable-image-metadata");
         if (profile.Family != "SDXL") Add("--llm", profile.Encoder, "--vae", profile.Vae, "--cfg-scale", "1.0", "--sampling-method", "euler");
+        if(referencePath is not null)
+        {
+            Add("--init-img",referencePath,"--strength",(strengthPercent!.Value/100m).ToString("0.00",CultureInfo.InvariantCulture));
+            foreach(var variable in new[]{"VK_ICD_FILENAMES","VK_DRIVER_FILES","VK_ADD_DRIVER_FILES","VK_ADD_LAYER_PATH","VK_LAYER_PATH","VK_INSTANCE_LAYERS","VK_LOADER_LAYERS_ENABLE","VK_LOADER_DRIVERS_SELECT","VK_LOADER_DRIVERS_DISABLE","VK_IMPLICIT_LAYER_PATH","VK_ADD_IMPLICIT_LAYER_PATH","VK_LOADER_LAYERS_ALLOW","VK_LAYER_SETTINGS_PATH","GGML_BACKEND_PATH"})info.Environment.Remove(variable);
+        }
         info.Environment["VK_LOADER_LAYERS_DISABLE"] = "~implicit~";
         return info;
     }
@@ -77,9 +88,16 @@ public sealed class ImageGenerator
             { throw new ImageTerminationUnverifiedException(); }
         }
     }
-    public async Task<GeneratedImage> GenerateAsync(ImageProfile profile, ImageRequest request, string folder, CancellationToken token, bool managed = false, bool privatePrompt = false)
+    public Task<GeneratedImage> GenerateAsync(ImageProfile profile, ImageRequest request, string folder, CancellationToken token, bool managed = false, bool privatePrompt = false)
+        => GenerateCoreAsync(profile,request,folder,token,managed,privatePrompt,null,null);
+
+    internal Task<GeneratedImage> GenerateManagedReferenceAsync(ImageProfile profile,ImageRequest request,string folder,CancellationToken token,ManagedImageReference reference,ManagedImageRuntimePin runtimePin)
+        => GenerateCoreAsync(profile,request,folder,token,true,true,reference,runtimePin);
+
+    private async Task<GeneratedImage> GenerateCoreAsync(ImageProfile profile, ImageRequest request,string folder,CancellationToken token,bool managed,bool privatePrompt,ManagedImageReference? reference,ManagedImageRuntimePin? runtimePin)
     {
         profile.Validate(); request.Validate(); token.ThrowIfCancellationRequested();
+        if(reference is not null)runtimePin!.RequireExecutable(profile.Executable);
         if (request.Seed == -1) request = request with { Seed = RandomNumberGenerator.GetInt32(int.MaxValue) };
         bool protectedRun = managed || privatePrompt;
         if (protectedRun)
@@ -96,9 +114,11 @@ public sealed class ImageGenerator
             ProfileStore.RequirePrivateFolder(run, requireProtected:false);
         }
         var prompt = Path.Combine(run, "prompt.txt"); var output = Path.Combine(run, "image.png");
+        string? referencePath=reference is not null?Path.Combine(run,"reference.png"):null;
+        FileStream? referenceLock=null;
         var clock = Stopwatch.StartNew(); bool success = false, started = false, attached = false, promptOwned = false;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(TimeSpan.FromMinutes(30));
-        using var process = new Process { StartInfo = BuildStartInfo(profile, request, prompt, output) };
+        using var process = new Process { StartInfo = BuildStartInfo(profile,request,prompt,output,referencePath,reference?.StrengthPercent) };
         using var job = new ProcessJob();
         Task? stdout=null, stderr=null;
         try
@@ -112,10 +132,11 @@ public sealed class ImageGenerator
                     try { await promptFile.WriteAsync(bytes,timeout.Token); await promptFile.FlushAsync(timeout.Token); }
                     finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes); }
                 }
+                if(reference is not null)referenceLock=await reference.StageAsync(referencePath!,timeout.Token).ConfigureAwait(false);
                 ManagedPngVerifier.CheckOrdinaryDirectory(run);
                 ProfileStore.RequirePrivateFolder(run, requireProtected:false);
-                if(Directory.EnumerateFileSystemEntries(run).Any(p=>!string.Equals(p,prompt,StringComparison.OrdinalIgnoreCase)))
-                    throw new IOException("Managed image run directory was not empty apart from its prompt.");
+                if(Directory.EnumerateFileSystemEntries(run).Any(p=>!string.Equals(p,prompt,StringComparison.OrdinalIgnoreCase)&&!string.Equals(p,referencePath,StringComparison.OrdinalIgnoreCase)))
+                    throw new IOException("Managed image run directory was not empty apart from approved inputs.");
             }
             else {promptOwned=true;await File.WriteAllTextAsync(prompt,request.Prompt,timeout.Token);}
             timeout.Token.ThrowIfCancellationRequested();
@@ -138,7 +159,7 @@ public sealed class ImageGenerator
             if(managed)
             {
                 ManagedPngVerifier.CheckOrdinaryDirectory(run);
-                if(Directory.EnumerateFileSystemEntries(run).Any(p=>!string.Equals(p,prompt,StringComparison.OrdinalIgnoreCase)&&!string.Equals(p,output,StringComparison.OrdinalIgnoreCase)))
+                if(Directory.EnumerateFileSystemEntries(run).Any(p=>!string.Equals(p,prompt,StringComparison.OrdinalIgnoreCase)&&!string.Equals(p,output,StringComparison.OrdinalIgnoreCase)&&!string.Equals(p,referencePath,StringComparison.OrdinalIgnoreCase)))
                     throw new IOException("Managed image runtime produced unexpected files.");
                 verification=ManagedPngVerifier.Verify(folder, output, request.Width, request.Height);
             }
@@ -150,6 +171,11 @@ public sealed class ImageGenerator
         finally
         {
             Exception? cleanupFailure = null;
+            // For reference jobs, uncertainty is the default until the entire managed cleanup
+            // succeeds. Even an unexpected exception cannot bypass the quarantine handoff.
+            bool terminationVerified=!started;
+            try
+            {
             if (started)
             {
                 if(managed)
@@ -182,6 +208,23 @@ public sealed class ImageGenerator
                 catch (IOException) { /* root/job termination was checked; failed output is not published */ }
                 catch(Exception){if(managed)cleanupFailure=new ImageTerminationUnverifiedException();else throw;}
             }
+            terminationVerified=cleanupFailure is null;
+            }
+            catch(Exception) when(reference is not null)
+            { cleanupFailure=new ImageTerminationUnverifiedException();terminationVerified=false; }
+            finally
+            {
+                if(referenceLock is not null)
+                {
+                    if(!terminationVerified)runtimePin!.Quarantine();
+                    try{ManagedImageReference.CompleteLockedCopy(referenceLock,referencePath!,reference!.Metadata,terminationVerified);}
+                    catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+                    {cleanupFailure??=new IOException("Managed image reference cleanup failed.");}
+                    finally{referenceLock=null;}
+                }
+            }
+            // Never delete an input/output that an unverified native owner may still use.
+            if(reference is not null&&!terminationVerified)throw new ImageTerminationUnverifiedException();
             try
             {
                 if (promptOwned && File.Exists(prompt))

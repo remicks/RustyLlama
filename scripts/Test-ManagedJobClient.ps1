@@ -8,7 +8,7 @@ try {
   $status=Join-Path $FixtureRoot 'connection.json'
   $deadline=[DateTime]::UtcNow.AddSeconds(10)
   while(!(Test-Path -LiteralPath $status) -and [DateTime]::UtcNow -lt $deadline){Start-Sleep -Milliseconds 50}
-  $r=Invoke-RustyLlamaManagedJob -Request @{protocol=1;operation='status'} -ExpectedHostExecutable $FixtureExe -ExpectedHostVersion 1.0.12 -StatusPath $status
+  $r=Invoke-RustyLlamaManagedJob -Request @{protocol=1;operation='status'} -ExpectedHostExecutable $FixtureExe -ExpectedHostVersion 1.0.14 -StatusPath $status
   if($r -isnot [System.Collections.IDictionary] -or $r.status -cne 'ok' -or $r.runtime.mode -cne 'managed'){throw 'status contract failed'}
   'PASS: PowerShell client connected to trusted same-user process, checked version/PID and returned one typed object.'
   $fakeName='RustyLlama-Jobs-'+[Guid]::NewGuid().ToString('N').Substring(0,24).ToUpperInvariant()
@@ -23,7 +23,7 @@ try {
     $spoofPath=Join-Path $FixtureRoot 'spoof.json'; $spoof | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $spoofPath -Encoding utf8
     $wait=$fakePipe.WaitForConnectionAsync()
     $rejected=$false
-    try {Invoke-RustyLlamaManagedJob -Request @{protocol=1;operation='status'} -ExpectedHostExecutable $FixtureExe -ExpectedHostVersion 1.0.12 -StatusPath $spoofPath | Out-Null}
+    try {Invoke-RustyLlamaManagedJob -Request @{protocol=1;operation='status'} -ExpectedHostExecutable $FixtureExe -ExpectedHostVersion 1.0.14 -StatusPath $spoofPath | Out-Null}
     catch {$rejected=$true}
     if(!$rejected){throw 'spoofed peer accepted'}
     [void]$wait.Wait(3000)

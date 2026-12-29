@@ -1,6 +1,6 @@
 # Managed explicit Start
 
-The optional current-user local broker can start only the exact selected saved Vulkan text profile after explicit review. No implicit Start or fallback. Current packaged wrapper binds the approved 1.0.12 host and SHA-256. See ManagedPortRecovery.md for the bounded cooldown and explicit recovery behavior.
+The optional current-user local broker can start only the exact selected saved Vulkan text profile after explicit review. No implicit Start or fallback. Current packaged wrapper binds the approved 1.0.14 host and SHA-256. See ManagedPortRecovery.md for the bounded cooldown and explicit recovery behavior.
 
 ## Contract
 
@@ -12,10 +12,10 @@ The `start` request contains ONLY protocol, operation, timeoutSeconds (30–600 
 
 ## Client workflow
 
-In the public package, `scripts/Invoke-ManagedStart.ps1` requires exact installed 1.0.12 host SHA and expected executable/status paths; uses the same verified current-user pipe PID, host version/hash/path/start-time proof, no arbitrary raw API. Capture only when stopped. Explicit Start needs matching reviewed exact proposal SHA and creates exclusive durable attempt marker before dispatch. A completed/failed result is metadata only. Attempt without receipt is unknown/no retry; read authenticated status. Use a unique local proposal filename in an ordinary authorized directory, not an existing file. No settings change.
+In the public package, `scripts/Invoke-ManagedStart.ps1` requires exact installed 1.0.14 host SHA and expected executable/status paths; uses the same verified current-user pipe PID, host version/hash/path/start-time proof, no arbitrary raw API. Capture only when stopped. Explicit Start needs matching reviewed exact proposal SHA and creates exclusive durable attempt marker before dispatch. A completed/failed result is metadata only. Attempt without receipt is unknown/no retry; read authenticated status. Use a unique local proposal filename in an ordinary authorized directory, not an existing file. No settings change.
 
 ```powershell
-$common = @{ ExpectedHostExecutable='<exact installed 1.0.12 exe>'; ExpectedHostSha256='<reviewed exact 64hex>'; StatusPath='<current connection.json>'; ProposalFile='<new local proposal.json>' }
+$common = @{ ExpectedHostExecutable='<exact installed 1.0.14 exe>'; ExpectedHostSha256='<reviewed exact 64hex>'; StatusPath='<current connection.json>'; ProposalFile='<new local proposal.json>' }
 & .\scripts\Invoke-ManagedStart.ps1 @common -Mode Capture
 # Review profile and proposal digest; only after explicit approval:
 & .\scripts\Invoke-ManagedStart.ps1 @common -Mode Start -ConfirmProposalSha256 '<reviewed proposal SHA256>'

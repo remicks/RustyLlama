@@ -80,12 +80,15 @@ internal static class ManagedPngVerifier
     }
     [DllImport("kernel32.dll",SetLastError=true)]
     private static extern bool GetFileInformationByHandle(SafeFileHandle file,out HandleInformation information);
-    internal static void CheckSingleLink(SafeFileHandle file)
+    internal sealed record OrdinaryFileIdentity(uint Volume,uint High,uint Low);
+    internal static OrdinaryFileIdentity CheckSingleLinkIdentity(SafeFileHandle file)
     {
         if(!GetFileInformationByHandle(file,out var info)||info.NumberOfLinks!=1||
             (info.Attributes&(uint)FileAttributes.ReparsePoint)!=0)
             throw new IOException("Managed file is not a single ordinary file.");
+        return new(info.VolumeSerial,info.IndexHigh,info.IndexLow);
     }
+    internal static void CheckSingleLink(SafeFileHandle file)=>_ = CheckSingleLinkIdentity(file);
 
     // Inflater normally reads ahead in chunks. Near the end, supply only one byte per read
     // so compressed bytes after the unique zlib stream cannot disappear into an inflater buffer.
@@ -143,6 +146,23 @@ internal static class ManagedPngVerifier
         CheckOutputPath(root,path);
         using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         CheckFinalHandle(f.SafeFileHandle,path);CheckSingleLink(f.SafeFileHandle);
+        return VerifyStream(f,expectedWidth,expectedHeight);
+    }
+
+    // The reference snapshot uses the same complete CRC, zlib and decoded-pixel verification as
+    // generated output. Only bounded, ordinary 8-bit RGB/RGBA noninterlaced PNG is admitted.
+    internal static ManagedPngMetadata VerifyReference(byte[] bytes)
+    {
+        if(bytes.Length is <45 or >MaxBytes)throw new IOException("Reference image byte limit exceeded.");
+        uint width=BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16,4)),height=BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20,4));
+        if(width is <1 or >4096 || height is <1 or >4096 || (ulong)width*height>4_194_304)
+            throw new IOException("Reference image pixel limit exceeded.");
+        using var stream=new MemoryStream(bytes,writable:false);
+        return VerifyStream(stream,(int)width,(int)height);
+    }
+
+    private static ManagedPngMetadata VerifyStream(Stream f,int expectedWidth,int expectedHeight)
+    {
         if (f.Length < 45 || f.Length > MaxBytes) throw new IOException("Managed image byte limit exceeded.");
         Span<byte> sig = stackalloc byte[8]; f.ReadExactly(sig);
         if (!sig.SequenceEqual(Signature)) throw new IOException("Invalid PNG signature.");

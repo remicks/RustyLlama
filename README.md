@@ -39,6 +39,15 @@ Setup installs to the current Windows user's Degenerate Apps folder, with a Star
 | **Performance** | Available runtime measurements, model-fit guidance and explicit benchmarks; no fabricated throughput |
 | **Tray & appearance** | Single-click show/hide, model controls, configurable startup, Gaming Mode and app-suite themes |
 
+
+## Appearance preview
+
+Real 460×230 detached WPF appearance preview cards using generic sample text. These are theme previews, not the complete app window.
+
+| Grandaddy Purple · Dark | Arctic Day · Light |
+| --- | --- |
+| ![Dark appearance fixture](docs/media/RustyLlama-Grandaddy-Purple-Dark-Inter.png) | ![Light appearance fixture](docs/media/RustyLlama-Arctic-Day-Light-Inter.png) |
+
 ## What's new in v1.0.14
 
 - Optional reviewed SDXL managed image-to-image dispatch using a private SHA-256-pinned PNG reference, fixed presets and bounded strength.

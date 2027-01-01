@@ -10,7 +10,7 @@
  </PropertyGroup>
  <ItemGroup>
   <ProjectReference Include="../RustyLlama.Core/RustyLlama.Core.csproj"/>
-  <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26"/>
+  <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33"/>
   <!-- Fonts ship once, as loose files in Chat/fonts (below), which WPF and the chat page both use. Barlow, the default, is also
        embedded so the window has it even before ThemeManager runs. -->
   <Resource Include="Fonts/Barlow-*.ttf"/>
